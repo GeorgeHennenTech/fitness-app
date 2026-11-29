@@ -2848,7 +2848,7 @@ function refeedTargets(base, maintenance) {
 // enough of both and the answer is plausible, otherwise BMR × 1.5.
 async function loadMaintenance() {
   const bc = await loadBodyComp();
-  const bmr = bc?.bmr || null;
+  const bmr = bc?.bmr || (await loadCalcBmr())?.kcal || null;
   let t = null;
   try { t = await computeTDEE(); } catch (e) { t = null; }
   if (t?.ready && t.tdee > 0 && (!bmr || (t.tdee >= bmr * 1.1 && t.tdee <= bmr * 2.3))) return { cal: t.tdee, source: 'trend' };
@@ -3846,8 +3846,14 @@ function bmrCalc(input) {
 }
 // <<< BMR CALCULATOR
 
+// The calculator's best-fit result, or null when it has not been filled in.
+async function loadCalcBmr() {
+  try { return bmrCalc((await storage.get('bmr:inputs')) || {}).best; } catch (e) { return null; }
+}
+
 // Settings → BMR Calculator. Fill in whatever you know; each formula that has
-// what it needs shows a number. Saved under bmr:inputs.
+// what it needs shows a number. Saved under bmr:inputs. The best-fit number is
+// the BMR the rest of the app uses (Fuel's floor, the maintenance estimate).
 function BmrCalculator() {
   const bodyComp = useBodyComp();
   const [open, setOpen] = useState(false);
@@ -3878,7 +3884,7 @@ function BmrCalculator() {
     setForm((f) => {
       const next = { ...f, ...patch };
       if ('weight' in patch || 'bf' in patch) delete next.fromBody;
-      storage.set('bmr:inputs', next);
+      Promise.resolve(storage.set('bmr:inputs', next)).then(bustBodyComp);
       return next;
     });
   };
@@ -3891,8 +3897,13 @@ function BmrCalculator() {
       if (units === 'metric') patch.heightCm = String(Math.round(v.height));
       else { const totalIn = Math.round(v.height / BMR_CM_PER_IN); patch.heightFt = String(Math.floor(totalIn / 12)); patch.heightIn = String(totalIn % 12); }
     }
-    setForm((f) => { const next = { ...f, ...patch }; storage.set('bmr:inputs', next); return next; });
+    setForm((f) => { const next = { ...f, ...patch }; Promise.resolve(storage.set('bmr:inputs', next)).then(bustBodyComp); return next; });
   };
+  // The calculator keeps the weight you typed, so say when a newer weigh-in has moved away from it.
+  const latestLb = bodyComp?.weight > 0 ? bodyComp.weight : null;
+  const calcLb = form ? (() => { const kg = bmrNormalize(form).weight; return kg != null ? kg * BMR_LB_PER_KG : null; })() : null;
+  const stale = latestLb != null && calcLb != null && Math.abs(latestLb - calcLb) >= 2;
+  const useLatest = () => update({ weight: String(Math.round((form.units === 'metric' ? latestLb / BMR_LB_PER_KG : latestLb) * 10) / 10) });
 
   const labelClass = 'text-[11px] uppercase tracking-wider text-stone-500 mono mb-1 block';
   const inputClass = 'w-full bg-stone-950 border border-stone-800 rounded px-2.5 py-1.5 text-sm focus:border-amber-400 focus:outline-none mono';
@@ -3966,6 +3977,12 @@ function BmrCalculator() {
           {form.fromBody && (
             <div className="text-[11px] text-stone-500">Weight{form.bf !== '' ? ' and body fat' : ''} filled in from your latest {form.fromBody}. Change them if they are off.</div>
           )}
+          {stale && (
+            <div className="text-[12px] text-amber-300 flex items-center justify-between gap-3">
+              <span>Your latest {bodyComp.source} is {form.units === 'metric' ? `${Math.round((latestLb / BMR_LB_PER_KG) * 10) / 10} kg` : `${Math.round(latestLb * 10) / 10} lb`}.</span>
+              <button onClick={useLatest} className="shrink-0 mono text-[12px] px-2.5 py-1 rounded border border-amber-400/60 text-amber-300">Use it</button>
+            </div>
+          )}
           {bad.length > 0 && (
             <div className="text-[12px] text-rose-300">Check {bad.join(', ')}: that number looks out of range, so it is being ignored.</div>
           )}
@@ -3992,6 +4009,7 @@ function BmrCalculator() {
           {calc.best ? (
             <div className="text-[11px] text-stone-500 leading-relaxed">
               Best fit is {calc.best.label}{calc.best.id === 'katch' ? ' because you gave a body fat %' : ' because there is no body fat % to work from'}. These are estimates: formulas like these are commonly off by 10% or more for one person.
+              <span className="block mt-1.5 text-stone-400">The app uses {calc.best.kcal} kcal as your BMR: the floor on Fuel, and the maintenance estimate (BMR × 1.5) until your weight trend can give a real one.</span>
             </div>
           ) : (
             <div className="text-[11px] text-stone-500">{anyTyped ? 'Not enough yet. Add the items listed above for any one formula.' : 'Nothing entered yet.'}</div>
@@ -5627,6 +5645,9 @@ async function loadBodyComp() {
   }
   // Katch-McArdle when there's no measured BMR for this exact entry.
   if (!latest.bmr && latest.lean) latest.bmr = Math.round(370 + 21.6 * (latest.lean / LB_PER_KG));
+  // A number worked out in Settings → BMR Calculator outranks both.
+  const calc = await loadCalcBmr();
+  if (calc) { latest.bmr = calc.kcal; latest.bmrSource = 'calculator'; }
   return latest;
 }
 
