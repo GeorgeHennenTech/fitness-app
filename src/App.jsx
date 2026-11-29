@@ -20208,19 +20208,69 @@ function mealSwaps(foodName, grams, foods, swapIx) {
   }
   return out.sort((x, y) => (y.exact - x.exact) || Math.abs(x.delta.kcal) - Math.abs(y.delta.kcal));
 }
-// Checks the AI's free-text reading against the food table. Anything not in
-// the table is returned as unknown, never guessed.
-function mealResolveParsed(list, foods) {
+// Words of a food name for loose matching: lower case, no punctuation, plural
+// "s" dropped, filler words removed.
+const MEAL_WORD_STOP = { a: 1, an: 1, the: 1, of: 1, and: 1, with: 1, my: 1, some: 1, in: 1, for: 1 };
+function mealWords(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').split(' ')
+    .map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+    .filter((w) => w && !MEAL_WORD_STOP[w]);
+}
+// A food from outside the table (others = [{ name, tags?, cal, protein, carbs,
+// fat, from }], best source first) by exact name, else the first one that
+// contains every word typed. Within a source the name holding the most of
+// those words wins, then the shortest name.
+function mealOtherMatch(query, others) {
+  const key = String(query || '').toLowerCase().trim();
+  if (!key) return null;
+  const exact = (others || []).find((o) => o.name.toLowerCase().trim() === key);
+  if (exact) return exact;
+  const q = mealWords(query);
+  if (!q.length) return null;
+  let best = null;
+  (others || []).forEach((o) => {
+    const nameWords = mealWords(o.name); const all = new Set([...nameWords, ...mealWords(o.tags)]);
+    if (!q.every((w) => all.has(w))) return;
+    const inName = q.filter((w) => nameWords.includes(w)).length; // words found in the name itself count for more than tags
+    const c = { o, src: o.from, inName, extra: nameWords.length };
+    if (!best || (c.src === best.src && (c.inName > best.inName || (c.inName === best.inName && c.extra < best.extra)))) best = c;
+  });
+  return best ? best.o : null;
+}
+const mealPerOk = (p) => p && [p.cal, p.protein, p.carbs, p.fat].every((v) => Number.isFinite(+v) && +v >= 0) && +p.cal > 0 && +p.cal <= 3000 && +p.protein <= 300 && +p.carbs <= 600 && +p.fat <= 300;
+// Checks the AI's free-text reading. A food from the table is counted by the
+// gram. Anything else is counted by the serving, from (in order) your saved
+// foods, your log, the built-in list, and last the AI's own estimate, which is
+// labelled as one. Only a food none of those can put numbers on is unknown.
+// Items: { food, grams } or { food, servings, per: { cal, protein, carbs, fat }, from, serving?, micros? }.
+function mealResolveParsed(list, foods, others = []) {
   const ix = mealFoodIndex(foods); const lower = {};
   for (const f of foods) lower[f.name.toLowerCase()] = f.name;
   const items = [], unknown = [];
   for (const it of Array.isArray(list) ? list : []) {
-    const name = ix[it?.food] ? it.food : lower[String(it?.food || '').toLowerCase().trim()];
+    const said = String(it?.food || '').trim();
+    const name = ix[it?.food] ? it.food : lower[said.toLowerCase()];
     const grams = parseFloat(it?.grams);
-    if (name && grams > 0 && grams < 3000) items.push({ food: name, grams });
-    else unknown.push(String(it?.food || '?'));
+    if (name) {
+      if (grams > 0 && grams < 3000) items.push({ food: name, grams });
+      else unknown.push(said || '?');
+      continue;
+    }
+    let servings = parseFloat(it?.servings);
+    if (!(servings > 0 && servings <= 20)) servings = 1;
+    const o = mealOtherMatch(said, others);
+    const num = (p) => ({ cal: +p.cal, protein: +p.protein, carbs: +p.carbs, fat: +p.fat });
+    if (o && mealPerOk(o)) items.push({ food: o.name, servings, per: num(o), from: o.from, ...(o.serving ? { serving: o.serving } : {}), ...(o.micros ? { micros: o.micros } : {}) });
+    else if (said && mealPerOk(it?.est)) items.push({ food: said, servings, per: num(it.est), from: 'estimate' });
+    else unknown.push(said || '?');
   }
   return { items, unknown };
+}
+// Unrounded totals for a mix of table items (grams) and other items (servings).
+function mealMixedMacros(items, ix) {
+  let t = mealMacros((items || []).filter((x) => !x.per), ix);
+  for (const x of items || []) if (x.per) t = mealAdd(t, { kcal: x.per.cal, protein: x.per.protein, carbs: x.per.carbs, fat: x.per.fat }, parseFloat(x.servings) || 0);
+  return t;
 }
 // <<< MEAL TREE ENGINE
 
@@ -20232,25 +20282,67 @@ const MEAL_FOODS = parseFoodsCsv(MEAL_FOODS_CSV);
 const MEAL_IX = mealFoodIndex(MEAL_FOODS);
 const MEAL_SWAP_IX = mealSwapIndex([[1, MEAL_TIER1_CSV], [2, MEAL_TIER2_CSV], [3, MEAL_TIER3_CSV]]);
 const MEAL_TIER_LABEL = { 1: 'Tier 1', 2: 'Tier 2', 3: 'Tier 3', 4: 'Fits the dish' };
-const MEAL_PARSE_PROMPT = `You turn a description of what someone ate into foods and grams.
-Use ONLY food names from the list below, copied exactly, character for character.
-Rules:
-- Pick the closest food on the list. Whole eggs cooked any way are "Egg, whole boiled" (one large egg = 50 g). Toast or bread with no brand is "Brownberry 100% Whole Wheat bread (regular slice)" (one slice = 43 g).
-- Estimate grams for the amount described, using normal portion sizes when none is given.
-- If a food has no reasonable match on the list, still return it, with "food" set to the words the person used.
-Reply with ONLY a JSON array, no other text: [{"food": "exact name", "grams": 123}]
+const MEAL_PARSE_PROMPT = `You turn a description of what someone ate into a list of foods with amounts.
+There are two lists of known foods. Copy names from them exactly, character for character.
+Rules, in order:
+1. A branded or packaged product (a named shake, bar, cereal, frozen meal) goes to LIST B if it is there. Never swap a brand for a generic food. Where several LIST B foods fit, prefer the one marked [mine], then the closest name. Return {"food": "exact LIST B name without the [mine] mark", "servings": number}. One bottle, bar, can or packet is 1 serving.
+2. Otherwise pick the closest food on LIST A and return {"food": "exact LIST A name", "grams": number}. Whole eggs cooked any way are "Egg, whole boiled" (one large egg = 50 g). Toast or bread with no brand is "Brownberry 100% Whole Wheat bread (regular slice)" (one slice = 43 g). Estimate grams for the amount described, using normal portion sizes when none is given.
+3. If a food is not on LIST A and has a match on LIST B, use LIST B as in rule 1.
+4. If a food has no reasonable match on either list, still return it: {"food": "the words the person used", "servings": number, "est": {"cal": number, "protein": number, "carbs": number, "fat": number}} where est is your best estimate for ONE serving (for a brand, its published label values).
+Reply with ONLY a JSON array, no other text.
 
-FOOD LIST:
+LIST A (by the gram):
 <<<FOODS>>>
+
+LIST B (by the serving):
+<<<OTHERS>>>
 
 WHAT THEY ATE:
 <<<TEXT>>>`;
+// Foods the app knows outside the meals table, best source first: saved foods,
+// what has been logged in the last 90 days (newest first), the built-in list.
+async function loadMealOtherFoods() {
+  const out = []; const seen = new Set();
+  const add = (o) => {
+    const key = String(o?.name || '').toLowerCase().trim();
+    if (!key || seen.has(key) || !mealPerOk(o)) return;
+    seen.add(key); out.push(o);
+  };
+  try {
+    for (const k of await storage.list('food:')) {
+      const f = await storage.get(k);
+      if (f?.name) add({ name: f.name, cal: f.cal, protein: f.protein, carbs: f.carbs, fat: f.fat, serving: f.serving || '', from: 'saved', ...(f.micros ? { micros: f.micros } : {}) });
+    }
+  } catch (e) { /* saved foods are optional */ }
+  try {
+    const cut = formatDateLocal(new Date(Date.now() - 90 * 86400000));
+    const keys = (await storage.list('nutrition:')).filter((k) => k.slice(k.indexOf(':') + 1) >= cut).sort().reverse().slice(0, 90);
+    let n = 0;
+    for (const k of keys) {
+      const list = await storage.get(k);
+      for (const e of Array.isArray(list) ? [...list].reverse() : []) {
+        if (n >= 150) break;
+        if (!e?.name || (e.source === 'mealtree' && !e.servings)) continue; // table foods are already on list A
+        const d = e.servings > 0 ? e.servings : 1;
+        const before = out.length;
+        add({ name: e.source === 'mealtree' ? (e.food || e.name) : e.name, cal: e.cal / d, protein: e.protein / d, carbs: e.carbs / d, fat: e.fat / d, from: 'log', ...(e.micros && d === 1 ? { micros: e.micros } : {}) });
+        if (out.length > before) n++;
+      }
+    }
+  } catch (e) { /* the log is optional */ }
+  for (const f of FOOD_DB) add({ name: f.name, tags: f.tags, cal: f.cal, protein: f.protein, carbs: f.carbs, fat: f.fat, serving: f.serving || '', from: 'built-in' });
+  return out;
+}
 async function mealParseFreeText(text) {
-  const reply = await aiPrompt(MEAL_PARSE_PROMPT.replace('<<<FOODS>>>', () => MEAL_FOODS.map((f) => f.name).join('\n')).replace('<<<TEXT>>>', () => text));
+  const others = await loadMealOtherFoods();
+  const listB = others.map((o) => `${o.name}${o.from !== 'built-in' ? ' [mine]' : ''}`).join('\n');
+  const reply = await aiPrompt(MEAL_PARSE_PROMPT.replace('<<<FOODS>>>', () => MEAL_FOODS.map((f) => f.name).join('\n')).replace('<<<OTHERS>>>', () => listB).replace('<<<TEXT>>>', () => text));
   const a = reply.indexOf('['), b = reply.lastIndexOf(']');
   if (a < 0 || b <= a) throw new Error('Could not read that. Try describing it more simply.');
-  return mealResolveParsed(JSON.parse(reply.slice(a, b + 1)), MEAL_FOODS);
+  const list = JSON.parse(reply.slice(a, b + 1)).map((it) => ({ ...it, food: String(it?.food || '').replace(/\s*\[mine\]\s*$/, '') }));
+  return mealResolveParsed(list, MEAL_FOODS, others);
 }
+const MEAL_FROM_LABEL = { saved: 'saved food', log: 'your log', 'built-in': 'built-in list', estimate: 'AI estimate' };
 const mealFmt = (n) => Math.round(n).toLocaleString();
 
 function MealBar({ label, unit, eaten, projected, range }) {
@@ -20392,8 +20484,12 @@ function MealTreeView({ day, activeDate }) {
   const logItems = async (slot, label, items, recipeId) => {
     const base = Date.now();
     const added = items.map((it, i) => {
-      const m = mealMacros([it], MEAL_IX);
       const r1 = (v) => Math.round(v * 10) / 10;
+      if (it.per) { // a food from outside the table, counted by the serving
+        const n = it.servings; const mi = it.micros ? scaleMicros(it.micros, n) : null;
+        return { id: base + i, name: n === 1 ? it.food : `${it.food} × ${r1(n)}`, food: it.food, servings: n, cal: r1(it.per.cal * n), protein: r1(it.per.protein * n), carbs: r1(it.per.carbs * n), fat: r1(it.per.fat * n), mealSlot: slot, source: 'mealtree', from: it.from, ...(mi ? { micros: mi } : {}) };
+      }
+      const m = mealMacros([it], MEAL_IX);
       return { id: base + i, name: `${it.food} (${MEAL_UNITS[it.food] ? Math.round(it.grams) : mealRoundGrams(it.grams)} g)`, cal: r1(m.kcal), protein: r1(m.protein), carbs: r1(m.carbs), fat: r1(m.fat), mealSlot: slot, source: 'mealtree' };
     });
     const next = [...entries, ...added];
@@ -20514,20 +20610,30 @@ function MealTreeView({ day, activeDate }) {
                       {free.items && (
                         <div className="mt-3" data-meal-free-confirm>
                           <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1">Check before it is logged</div>
-                          {free.items.length === 0 && <div className="text-xs text-amber-300">Nothing matched the food table.</div>}
+                          {free.items.length === 0 && <div className="text-xs text-amber-300">Could not put numbers on any of that. Try naming the foods more plainly.</div>}
                           {free.items.map((it, k) => (
-                            <div key={k} className="flex items-center gap-2 py-1">
-                              <span className="flex-1 text-[13px] text-stone-200">{it.food}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}</span>
-                              <input type="number" inputMode="decimal" value={it.grams} onChange={(e) => setFree({ ...free, items: free.items.map((x, j) => (j === k ? { ...x, grams: e.target.value } : x)) })}
+                            <div key={k} className="flex items-center gap-2 py-1" data-meal-free-item={it.per ? it.from : 'table'}>
+                              {it.per ? (
+                                <span className="flex-1 min-w-0 text-[13px] text-stone-200">
+                                  {it.food}
+                                  <span className={`ml-1 mono text-[10px] rounded px-1 border ${it.from === 'estimate' ? 'text-amber-400 border-amber-400/40' : 'text-stone-400 border-stone-700'}`}>{MEAL_FROM_LABEL[it.from]}</span>
+                                  <span className="block mono text-[11px] text-stone-500">{mealFmt(it.per.cal)} kcal · {mealFmt(it.per.protein)} P · {mealFmt(it.per.carbs)} C · {mealFmt(it.per.fat)} F each{it.serving ? ` (${it.serving})` : ''}</span>
+                                </span>
+                              ) : (
+                                <span className="flex-1 text-[13px] text-stone-200">{it.food}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}</span>
+                              )}
+                              <input type="number" inputMode="decimal" value={it.per ? it.servings : it.grams} aria-label={it.per ? 'Servings' : 'Grams'}
+                                onChange={(e) => setFree({ ...free, items: free.items.map((x, j) => (j === k ? { ...x, [it.per ? 'servings' : 'grams']: e.target.value } : x)) })}
                                 className="w-20 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-sm mono text-right" />
-                              <span className="text-[11px] text-stone-500">g</span>
+                              <span className="text-[11px] text-stone-500 w-3">{it.per ? '×' : 'g'}</span>
                               <button onClick={() => setFree({ ...free, items: free.items.filter((_, j) => j !== k) })} className="text-stone-500" aria-label="Remove"><X size={14} /></button>
                             </div>
                           ))}
-                          {free.unknown?.length > 0 && <div className="text-xs text-amber-300 mt-1">Not in the food table, so not counted: {free.unknown.join(', ')}.</div>}
+                          {free.items.some((x) => x.from === 'estimate') && <div className="text-[11px] text-stone-500 mt-1">An AI estimate is a guess at the label. Check it before you log.</div>}
+                          {free.unknown?.length > 0 && <div className="text-xs text-amber-300 mt-1">Could not put numbers on, so not counted: {free.unknown.join(', ')}.</div>}
                           {free.items.length > 0 && (() => {
-                            const clean = free.items.map((x) => ({ food: x.food, grams: parseFloat(x.grams) || 0 })).filter((x) => x.grams > 0);
-                            const fm = mealMacros(clean, MEAL_IX);
+                            const clean = free.items.map((x) => (x.per ? { ...x, servings: parseFloat(x.servings) || 0 } : { food: x.food, grams: parseFloat(x.grams) || 0 })).filter((x) => (x.per ? x.servings : x.grams) > 0);
+                            const fm = mealMixedMacros(clean, MEAL_IX);
                             return (
                               <>
                                 <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(fm.kcal)} kcal · {mealFmt(fm.protein)} P · {mealFmt(fm.carbs)} C · {mealFmt(fm.fat)} F</div>

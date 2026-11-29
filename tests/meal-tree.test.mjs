@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -268,6 +268,48 @@ test('acceptance 4 (the checking half): parsed text only resolves to foods in th
   const r = api.mealResolveParsed([{ food: 'Egg, whole boiled', grams: 150 }, { food: 'brownberry 100% whole wheat bread (regular slice)', grams: 129 }, { food: 'Unicorn steak', grams: 100 }, { food: 'Banana', grams: -5 }], foods);
   assert.deepEqual(r.items.map((i) => i.food), ['Egg, whole boiled', 'Brownberry 100% Whole Wheat bread (regular slice)']);
   assert.deepEqual(r.unknown, ['Unicorn steak', 'Banana']);
+});
+
+const OTHERS = [
+  { name: 'Fairlife Core Power Elite 42g', cal: 230, protein: 42, carbs: 7, fat: 4, from: 'log' },
+  { name: 'Fairlife Core Power Protein Shake, Chocolate (26g)', tags: 'fairlife core power chocolate protein shake 26g', cal: 170, protein: 26, carbs: 9, fat: 4.5, serving: '1 bottle (414 ml)', from: 'built-in' },
+  { name: 'Fairlife Nutrition Plan Chocolate Shake', tags: 'fairlife nutrition plan chocolate shake protein', cal: 150, protein: 30, carbs: 6, fat: 2.5, from: 'built-in' },
+  { name: 'Quest Bar, Birthday Cake', tags: 'quest bar birthday cake protein', cal: 190, protein: 20, carbs: 22, fat: 8, from: 'built-in' },
+];
+test('a food outside the table is counted by the serving from the log or built-in list', () => {
+  const r = api.mealResolveParsed([
+    { food: 'Egg, whole boiled', grams: 100 },
+    { food: 'fairlife core power elite 42g', servings: 1 },          // exact name, any case
+    { food: 'quest bars birthday cake', servings: 2 },                // loose words, plural
+  ], foods, OTHERS);
+  assert.deepEqual(r.unknown, []);
+  assert.deepEqual(r.items[1], { food: 'Fairlife Core Power Elite 42g', servings: 1, per: { cal: 230, protein: 42, carbs: 7, fat: 4 }, from: 'log' });
+  assert.equal(r.items[2].food, 'Quest Bar, Birthday Cake');
+  assert.equal(r.items[2].servings, 2);
+  const eggs = api.mealMacros([{ food: 'Egg, whole boiled', grams: 100 }], ix);
+  const m = api.mealMixedMacros(r.items, ix);
+  assert.ok(Math.abs(m.kcal - (eggs.kcal + 230 + 380)) < 1e-9);
+  assert.ok(Math.abs(m.protein - (eggs.protein + 42 + 40)) < 1e-9);
+});
+
+test('loose matching needs every word typed, and the better source wins', () => {
+  assert.equal(api.mealOtherMatch('Fairlife protein shake', OTHERS).name, 'Fairlife Core Power Protein Shake, Chocolate (26g)');
+  assert.equal(api.mealOtherMatch('fairlife', OTHERS).name, 'Fairlife Core Power Elite 42g'); // the log comes before the built-in list
+  assert.equal(api.mealOtherMatch('fairlife strawberry shake', OTHERS), null);
+  assert.equal(api.mealOtherMatch('', OTHERS), null);
+});
+
+test('with no match anywhere the AI estimate is used and labelled, and junk is still refused', () => {
+  const r = api.mealResolveParsed([
+    { food: 'Gas station burrito', servings: 1, est: { cal: 420, protein: 15, carbs: 50, fat: 17 } },
+    { food: 'Mystery drink', servings: 1, est: { cal: -5, protein: 0, carbs: 0, fat: 0 } },
+    { food: 'No numbers at all' },
+    { food: 'Fairlife Nutrition Plan Chocolate Shake', servings: 99, est: { cal: 1, protein: 1, carbs: 1, fat: 1 } },
+  ], foods, OTHERS);
+  assert.deepEqual(r.items[0], { food: 'Gas station burrito', servings: 1, per: { cal: 420, protein: 15, carbs: 50, fat: 17 }, from: 'estimate' });
+  assert.deepEqual(r.unknown, ['Mystery drink', 'No numbers at all']);
+  assert.equal(r.items[1].from, 'built-in');   // a known food beats the estimate
+  assert.equal(r.items[1].servings, 1);        // an absurd count falls back to one
 });
 
 console.log(`\n${passed} tests passed`);
