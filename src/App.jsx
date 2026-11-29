@@ -19760,7 +19760,22 @@ function mealTargetsFor(targets, dayType, stall) {
   const d = targets[dayType] || targets.rest;
   const bump = (r, n) => ({ min: r.min + n, max: r.max + n, aim: r.aim + n });
   const add = stall ? MEAL_STALL_KCAL : 0;
-  return { kcal: bump(d.kcal, add), protein: { ...targets.protein_g }, carbs: bump(d.carbs_g, add / 4), fat: { ...targets.fat_g } };
+  return { kcal: bump(d.kcal, add), protein: { ...(d.protein_g || targets.protein_g) }, carbs: bump(d.carbs_g, add / 4), fat: { ...(d.fat_g || targets.fat_g) } };
+}
+// The same shape built from Settings → Body Goals, which holds one number per
+// macro per day type. The allowed range is a band around each number, about as
+// wide as the bands in targets.json. Null when the goals are not filled in.
+const MEAL_GOAL_BAND = { kcal: 0.05, protein: 0.08, carbs: 0.1, fat: 0.18 };
+function mealTargetsFromGoals(macros) {
+  const band = (aim, pct) => ({ min: Math.round(aim * (1 - pct)), max: Math.round(aim * (1 + pct)), aim });
+  const out = {};
+  for (const d of ['lift', 'cardio', 'rest']) {
+    const m = macros?.[d] || macros?.rest;
+    const v = { cal: parseFloat(m?.cal), protein: parseFloat(m?.protein), carbs: parseFloat(m?.carbs), fat: parseFloat(m?.fat) };
+    if (!(v.cal > 0 && v.protein > 0 && v.carbs > 0 && v.fat > 0)) return null;
+    out[d] = { kcal: band(v.cal, MEAL_GOAL_BAND.kcal), carbs_g: band(v.carbs, MEAL_GOAL_BAND.carbs), protein_g: band(v.protein, MEAL_GOAL_BAND.protein), fat_g: band(v.fat, MEAL_GOAL_BAND.fat) };
+  }
+  return out;
 }
 function mealRemaining(target, eaten) { const o = {}; for (const m of MEAL_MACROS) o[m] = target[m].aim - (eaten[m] || 0); return o; }
 
@@ -19906,6 +19921,112 @@ const MEAL_OPTIONS = {
       how: ['Toast the bread, spread the almond butter. Grapes on the side.'] },
   ],
 };
+// Builds: a dish described by its slots instead of a fixed recipe. Each slot
+// is [key, name, default food, grams, kind, other foods that fit the slot].
+// A build becomes an ordinary recipe (its default foods) that also carries the
+// pool for each slot, so the same swap and sizing code runs it.
+const MEAL_BUILDS = {
+  breakfast: [
+    { id: 'build-yogurt-bowl', effort: 'min', mins: 3, title: '{base} bowl with {fruit} and {crunch}',
+      slots: [
+        ['base', 'Base', 'Greek yogurt, 2%', 300, 'protein', ['Skyr, plain', 'Greek yogurt, nonfat', 'Cottage cheese, 2%']],
+        ['crunch', 'Crunch', 'Oats, dry', 55, 'carb', ['Granola (typical)', "Rice Krispies (Kellogg's)", 'Farm Girl cereal (Rainbow Hoops)']],
+        ['fruit', 'Fruit', 'Strawberries', 150, 'carb', ['Banana', 'Blueberries', 'Mango', 'Peach', 'Raspberries', 'Pineapple', 'Apple']],
+        ['sweet', 'Drizzle', 'Honey', 20, 'carb', ['Maple syrup', 'Jam']],
+        ['top', 'Topping', 'Walnuts', 18, 'fat', ['Almonds', 'Peanut butter', 'Almond butter', 'Chia seeds', 'Pecans', 'Hemp hearts']],
+      ],
+      how: ['Spoon the base into a bowl.', 'Add the fruit and the crunch, then the drizzle and the topping.'] },
+    { id: 'build-scramble', effort: 'mid', mins: 12, title: 'Egg scramble with {meat} and {bread}',
+      slots: [
+        ['eggs', 'Eggs', 'Egg, whole boiled', 100, 'protein', []],
+        ['meat', 'Protein', 'Breakfast sausage, chicken or turkey (cooked)', 70, 'protein', ['Egg whites', 'Canadian bacon', 'Ham, sliced deli', 'Turkey bacon, cooked']],
+        ['bread', 'Bread', 'English muffin', 114, 'carb', ['Brownberry 100% Whole Wheat bread (regular slice)', 'Bagel, plain', 'Sourdough bread, bakery loaf (generic)', 'Flour tortilla', 'Hash browns, frozen (cooked)']],
+        ['fruit', 'Fruit', 'Orange', 180, 'carb', ['Banana', 'Blueberries', 'Strawberries', 'Grapes', 'Orange juice']],
+        ['veg', 'Veg', 'Spinach, raw', 50, 'veg', ['Bell pepper, red', 'Mushrooms, white', 'Tomato, raw', 'Onion, raw']],
+        ['extra', 'Extra', 'Cheddar', 12, 'fat', ['Avocado', 'Feta', 'Butter']],
+      ],
+      how: ['Soften the veg in a non-stick pan for 2 minutes and warm the meat alongside it.', 'Add the eggs and scramble until just set. Salt, pepper, hot sauce.', 'Toast or warm the bread. Add the extra on top, fruit on the side.'] },
+  ],
+  lunch: [
+    { id: 'build-wrap', effort: 'min', mins: 5, title: '{protein} wrap with {spread}',
+      slots: [
+        ['protein', 'Protein', 'Tyson grilled chicken bites cup', 150, 'protein', ['Turkey, sliced deli', 'Tuna, canned in water', 'Ham, sliced deli', 'Chicken breast, cooked', 'Salmon packet, pink (Chicken of the Sea, 2.5 oz)']],
+        ['wrap', 'Wrap', 'Flour tortilla', 120, 'carb', ['Pita, white', 'Corn tortilla']],
+        ['fruit', 'Side', 'Grapes', 170, 'carb', ['Apple', 'Banana', 'Orange', 'Pear']],
+        ['veg', 'Veg', 'Spinach, raw', 50, 'veg', ['Romaine, raw', 'Cucumber', 'Tomato, raw', 'Bell pepper, red']],
+        ['spread', 'Spread', 'Hummus', 40, 'fat', ['Avocado', 'Cheddar', 'Swiss', 'Mayonnaise']],
+      ],
+      how: ['Warm the wrap for 20 seconds so it folds without cracking.', 'Spread first, then the protein and veg. Roll it tight. Side goes with it.'] },
+    { id: 'build-sandwich', effort: 'min', mins: 5, title: '{protein} sandwich on {bread}',
+      slots: [
+        ['protein', 'Protein', 'Ham, sliced deli', 150, 'protein', ['Turkey, sliced deli', 'Tuna, canned in water', 'Chicken breast, cooked', 'Lox / smoked salmon']],
+        ['bread', 'Bread', 'Whole wheat bread', 130, 'carb', ['Sourdough bread, bakery loaf (generic)', 'Brownberry 100% Whole Wheat bread (regular slice)', 'White bread', 'Bagel, plain', 'English muffin']],
+        ['fruit', 'Side', 'Pear', 180, 'carb', ['Apple', 'Banana', 'Orange', 'Grapes']],
+        ['veg', 'Veg', 'Cucumber', 60, 'veg', ['Tomato, raw', 'Romaine, raw', 'Spinach, raw']],
+        ['cheese', 'Cheese or spread', 'Cheddar', 18, 'fat', ['Swiss', 'Mozzarella, part-skim', 'Avocado', 'Mayonnaise']],
+      ],
+      how: ['Toast the bread if you like it toasted.', 'Layer the cheese or spread, the protein and the veg. Mustard is free. Side goes with it.'] },
+    { id: 'build-bowl', effort: 'mid', mins: 15, title: '{protein} bowl with {base}',
+      slots: [
+        ['protein', 'Protein', 'Sirloin steak, lean cooked', 120, 'protein', ['Chicken breast, cooked', 'Ground beef 93%, cooked', 'Ground turkey 93%, cooked', 'Shrimp, cooked', 'Pork tenderloin, cooked', 'Salmon (farmed), cooked', 'Tilapia, cooked', 'Chicken thigh, skinless, cooked', 'Tofu, firm']],
+        ['base', 'Base', 'Jasmine rice, cooked', 260, 'carb', ['White rice, cooked', 'Brown rice, cooked', 'Quinoa, cooked', 'Couscous, cooked', 'Sweet potato, baked', 'Potato, baked w/ skin', 'Rice noodles, cooked']],
+        ['addin', 'Add-in', 'Edamame, cooked', 80, 'fixed', ['Black beans, cooked', 'Pinto beans, cooked', 'Chickpeas, cooked', 'Corn kernels, cooked', 'Lentils, cooked']],
+        ['green', 'Greens', 'Cabbage, raw', 60, 'veg', ['Romaine, raw', 'Spinach, raw', 'Kale, raw', 'Arugula, raw']],
+        ['veg', 'Veg', 'Cucumber', 80, 'veg', ['Tomato, raw', 'Bell pepper, red', 'Carrots, raw', 'Broccoli, raw', 'Onion, raw']],
+        ['top', 'Topping', 'Avocado', 40, 'fat', ['Cheddar', 'Feta', 'Olive oil', 'Sesame seeds', 'Cashews']],
+      ],
+      how: ['Cook the protein in a hot pan with salt and pepper, then slice or break it up.', 'Warm the base and the add-in.', 'Build the bowl: base, greens, veg, protein, topping. Lime, salsa, soy sauce or hot sauce are free.'] },
+  ],
+  dinner: [
+    { id: 'build-pasta', effort: 'mid', mins: 15, title: '{pasta} with {protein}',
+      slots: [
+        ['pasta', 'Pasta', 'Whole wheat pasta, cooked', 400, 'carb', ['Pasta, cooked', 'Rice noodles, cooked', 'Barilla Protein+ pasta, DRY', 'Banza chickpea pasta, DRY']],
+        ['protein', 'Protein', 'Ground turkey 93%, cooked', 110, 'protein', ['Ground beef 93%, cooked', 'Chicken breast, cooked', 'Shrimp, cooked', 'Chicken thigh, skinless, cooked', 'Ground beef 85%, cooked']],
+        ['sauce', 'Sauce', 'Marinara sauce', 180, 'fixed', []],
+        ['veg', 'Veg', 'Zucchini, raw', 100, 'veg', ['Mushrooms, white', 'Spinach, raw', 'Broccoli, raw', 'Bell pepper, red', 'Onion, raw']],
+        ['top', 'Topping', 'Mozzarella, part-skim', 15, 'fat', ['Parmesan', 'Feta', 'Olive oil']],
+      ],
+      how: ['Boil the pasta in salted water until just tender.', 'Brown the protein in a pan, add the veg for 3 minutes, then the sauce. Simmer 5 minutes.', 'Toss the pasta through the sauce. Topping last.'] },
+    { id: 'build-stir-fry', effort: 'mid', mins: 15, title: '{protein} stir-fry with {base}',
+      slots: [
+        ['protein', 'Protein', 'Shrimp, cooked', 150, 'protein', ['Chicken breast, cooked', 'Sirloin steak, lean cooked', 'Pork tenderloin, cooked', 'Tofu, firm', 'Chicken thigh, skinless, cooked', 'Ground turkey 93%, cooked']],
+        ['base', 'Base', 'White rice, cooked', 380, 'carb', ['Jasmine rice, cooked', 'Brown rice, cooked', 'Rice noodles, cooked', 'Quinoa, cooked']],
+        ['sauce', 'Sauce', 'Simply Asia Sichuan sweet & sour sauce', 45, 'fixed', []],
+        ['veg', 'Veg', 'Green beans, raw', 120, 'veg', ['Broccoli, raw', 'Zucchini, raw', 'Cabbage, raw', 'Asparagus, raw', 'Mushrooms, white']],
+        ['veg2', 'More veg', 'Carrots, raw', 70, 'veg', ['Bell pepper, red', 'Bell pepper, green', 'Onion, raw']],
+        ['fat', 'Oil or nuts', 'Olive oil', 8, 'fat', ['Avocado oil', 'Cashews', 'Peanuts', 'Sesame seeds']],
+      ],
+      how: ['Get a pan very hot with the oil. Cook the protein until browned and take it out.', 'Stir-fry the veg for 3 to 4 minutes so it keeps some bite.', 'Protein back in with the sauce for a minute. Serve over the base. Soy sauce, garlic and ginger are free.'] },
+    { id: 'build-plate', effort: 'max', mins: 25, title: '{protein} with {starch} and {veg}',
+      slots: [
+        ['protein', 'Protein', 'Pork tenderloin, cooked', 140, 'protein', ['Sirloin steak, lean cooked', 'Chicken breast, cooked', 'Salmon (farmed), cooked', 'Cod, cooked', 'Rainbow trout, cooked', 'Turkey breast, cooked', 'Chicken thigh, skinless, cooked', 'Tilapia, cooked']],
+        ['starch', 'Starch', 'Potato, baked w/ skin', 430, 'carb', ['Sweet potato, baked', 'Potato, boiled', 'White rice, cooked', 'Brown rice, cooked', 'Quinoa, cooked', 'Couscous, cooked', 'Pasta, cooked']],
+        ['veg', 'Veg', 'Green beans, raw', 150, 'veg', ['Asparagus, raw', 'Broccoli, raw', 'Brussels sprouts, raw', 'Zucchini, raw', 'Carrots, raw', 'Cauliflower, raw']],
+        ['fat', 'Fat', 'Olive oil', 7, 'fat', ['Butter', 'Ghee']],
+      ],
+      how: ['Start the starch first: it takes the longest.', 'Season the protein well and sear, roast or grill it. Rest it 5 minutes before cutting.', 'Roast or steam the veg. Finish everything with the fat, salt and lemon.'] },
+  ],
+  snack_1: [
+    { id: 'build-snack-bowl', effort: 'min', mins: 3, title: '{base} with {fruit} and {crunch}',
+      slots: [
+        ['base', 'Base', 'Greek yogurt, nonfat', 220, 'protein', ['Skyr, plain', 'Cottage cheese, 2%', 'Greek yogurt, 2%']],
+        ['fruit', 'Fruit', 'Mango', 120, 'carb', ['Blueberries', 'Strawberries', 'Banana', 'Peach', 'Pineapple', 'Apple', 'Raspberries']],
+        ['crunch', 'Crunch', "Rice Krispies (Kellogg's)", 25, 'carb', ['Oats, dry', 'Granola (typical)']],
+      ],
+      how: ['Base in a bowl, fruit and crunch on top.'] },
+  ],
+};
+function mealBuildLabel(option, swaps) {
+  const now = {}; for (const [food, key] of Object.entries(option.slotKey)) now[key] = mealShortName((swaps && swaps[food]) || food).toLowerCase();
+  const text = option.title.replace(/\{(\w+)\}/g, (_, k) => now[k] || '');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+function mealMakeBuild(def) {
+  const o = { id: def.id, build: true, effort: def.effort, mins: def.mins, title: def.title, how: def.how, parts: [], pools: {}, slotKey: {}, slotName: {} };
+  for (const [key, name, food, grams, kind, pool] of def.slots) { o.parts.push([food, grams, kind]); o.pools[food] = pool; o.slotKey[food] = key; o.slotName[food] = name; }
+  o.label = mealBuildLabel(o, null);
+  return o;
+}
 // The Interchangeable Foods Database: tier CSVs with Food A, Food B and how
 // much B replaces A. Indexed both ways; a pair in two tiers keeps the tighter.
 // Tier 1 = same dish, 2 = same macros in a different role, 3 = looser.
@@ -19939,6 +20060,7 @@ const MEAL_NICK = {
   'Bell pepper, red': 'Red pepper', 'Bell pepper, green': 'Green pepper', 'Mozzarella, part-skim': 'Mozzarella', 'Mozzarella, whole milk': 'Whole-milk mozzarella',
 };
 const mealShortName = (name) => MEAL_NICK[name] || String(name).replace(/\s*\(.*\)$/, '').replace(/,[^,]*\bcooked$/i, '').replace(/,\s*(raw|plain|skinless|soft|dry|unsweetened|canned.*)$/i, '');
+for (const s of Object.keys(MEAL_BUILDS)) for (const def of MEAL_BUILDS[s]) MEAL_OPTIONS[s].push(mealMakeBuild(def));
 // Foods sold in pieces: [grams each, one, many]. Portions of these are
 // snapped to whole pieces and the rest of the recipe absorbs the difference.
 const MEAL_UNITS = {
@@ -19996,7 +20118,7 @@ function mealApplyVariant(option, swaps, ix, swapIx) {
     const ratio = pair ? pair.ratio : (m && ix[to][m] > 0 && ix[food][m] > 0 ? Math.min(4, Math.max(0.2, ix[food][m] / ix[to][m])) : 1);
     return [to, grams * ratio, kind];
   });
-  return { ...option, parts, swaps: map, label: mealRenamed(option, picked), baseLabel: option.label, variantLabel: picked.map(([, to]) => mealShortName(to)).join(', ') };
+  return { ...option, parts, swaps: map, label: option.build ? mealBuildLabel(option, map) : mealRenamed(option, picked), baseLabel: option.label, variantLabel: picked.map(([, to]) => mealShortName(to)).join(', ') };
 }
 // "Chicken burrito bowl" with tilapia becomes "Tilapia burrito bowl". A swap
 // the title does not mention is added after it, for the main parts only.
@@ -20023,8 +20145,9 @@ function mealIngredientOptions(base, swaps, from, want, ix, swapIx, foods, limit
   const fit = mealFit(origin);
   const ref = mealSizeOption(mealApplyVariant(base, others, ix, swapIx), want, ix);
   const out = [];
+  const pool = base.pools ? base.pools[from] || [] : null;
   for (const cand of foods) {
-    if (taken.has(cand.name) || !mealFit(cand).some((g) => fit.includes(g))) continue;
+    if (taken.has(cand.name) || (pool ? !pool.includes(cand.name) : !mealFit(cand).some((g) => fit.includes(g)))) continue;
     const sized = mealSizeOption(mealApplyVariant(base, { ...others, [from]: cand.name }, ix, swapIx), want, ix);
     const item = sized.items.find((i) => i.food === cand.name);
     if (!item) continue;
@@ -20163,10 +20286,35 @@ function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, va
   for (const s of open) {
     const want = {};
     for (const m of MEAL_MACROS) want[m] = remaining[m] * shares[s][m];
-    slots[s] = { want, options: MEAL_OPTIONS[s].map((o) => mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), want, ix)) };
+    slots[s] = { want, options: MEAL_OPTIONS[s].map((o) => { const z = mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), want, ix); z.build = !!o.build; z.fits = mealFitsWant(z.macros, want); return z; }) };
   }
   return { target, remaining, open, slots };
 }
+// A random combination for a build: one food per slot, kept only if every
+// food survives sizing and the meal lands within the swap limits of the
+// default combination. Returns { default food: chosen food } or null.
+function mealBuildRoll(option, want, ix, swapIx, rand = Math.random, avoid = null, tries = 60) {
+  if (!option.build) return null;
+  const ref = mealSizeOption(option, want, ix);
+  const same = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
+  for (let t = 0; t < tries; t++) {
+    const swaps = {}; const used = new Set(option.parts.map((p) => p[0]));
+    for (const [food] of option.parts) {
+      const list = [food, ...(option.pools[food] || []).filter((f) => ix[f] && !used.has(f))];
+      const c = list[Math.floor(rand() * list.length)];
+      if (c !== food) { swaps[food] = c; used.add(c); }
+    }
+    if (!Object.keys(swaps).length || same(swaps, avoid)) continue;
+    const sized = mealSizeOption(mealApplyVariant(option, swaps, ix, swapIx), want, ix);
+    if (!Object.values(swaps).every((f) => sized.items.some((i) => i.food === f))) continue;
+    if (['protein', 'carbs', 'fat'].some((m) => Math.abs(sized.macros[m] - ref.macros[m]) > MEAL_SWAP_LIMIT[m])) continue;
+    return swaps;
+  }
+  return null;
+}
+// Does a sized recipe land close enough to the meal's share to be worth showing?
+const MEAL_FIT_LIMIT = { protein: 10, carbs: 15, fat: 8 };
+function mealFitsWant(macros, want) { return ['protein', 'carbs', 'fat'].every((m) => Math.abs(macros[m] - Math.max(0, want[m])) <= MEAL_FIT_LIMIT[m]); }
 function mealInRange(target, total) {
   const o = {};
   for (const m of MEAL_MACROS) o[m] = total[m] < target[m].min ? 'under' : total[m] > target[m].max ? 'over' : 'ok';
@@ -20390,6 +20538,11 @@ function MealTreeView({ day, activeDate }) {
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
   const [swapFor, setSwapFor] = useState(null);
   const [free, setFree] = useState(null);    // { slot, text, busy, items, unknown, error }
+  const [targetSrc, setTargetSrc] = useState('plan'); // 'plan' = targets.json, 'goals' = Settings → Body Goals
+  const goals = useGoals();
+  const goalTargets = useMemo(() => mealTargetsFromGoals(goals?.macros), [goals]);
+  const usingGoals = targetSrc === 'goals' && !!goalTargets;
+  const targets = usingGoals ? goalTargets : MEAL_TARGETS;
   const [flow, setFlow] = useState(0);       // bumps on every log so the tree re-animates
   const nodeRefs = useRef({});
 
@@ -20403,6 +20556,7 @@ function MealTreeView({ day, activeDate }) {
       setStall(!!st?.stall);
       setEffort(st?.effort && typeof st.effort === 'object' ? st.effort : {});
       setFavs(Array.isArray(st?.favs) ? st.favs : []);
+      setTargetSrc(st?.targetSrc === 'goals' ? 'goals' : 'plan');
       setLoaded(true);
       // Extras that only change the order of suggestions and the stall note.
       const prev = await Promise.all([1, 2].map((n) => storage.get(`mealtree:${addDays(date, -n)}`)));
@@ -20425,8 +20579,8 @@ function MealTreeView({ day, activeDate }) {
   }, [entries]);
   const doneSlots = MEAL_SLOTS.filter((s) => mt.done?.[s]);
   const tree = useMemo(
-    () => mealBuildTree({ tree: MEAL_TREE_1, targets: MEAL_TARGETS, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX }),
-    [dayType, stall, eaten, doneSlots.join(','), variantOf],
+    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX }),
+    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
@@ -20442,8 +20596,11 @@ function MealTreeView({ day, activeDate }) {
   }, [pantry]);
   const optsFor = (slot) => {
     const all = tree.slots[slot].options; const e = effortOf(slot);
-    const list = e ? all.filter((o) => o.effort === e) : all;
-    return mealOrderOptions(list.length ? list : all, { favs, recent, coverage });
+    const byEffort = e ? all.filter((o) => o.effort === e) : all;
+    const list = byEffort.length ? byEffort : all;
+    // On your own goals a recipe that cannot be sized to the meal's share is left out.
+    const fit = usingGoals ? list.filter((o) => o.fits) : list;
+    return mealOrderOptions(fit.length ? fit : list, { favs, recent, coverage });
   };
   const optFor = (slot) => { const list = optsFor(slot); return list.find((o) => o.id === pick[slot]) || list[0]; };
   const itemsFor = (slot) => {
@@ -20454,7 +20611,7 @@ function MealTreeView({ day, activeDate }) {
     let t = { ...eaten };
     for (const s of tree.open) t = mealAdd(t, mealMacros(itemsFor(s), MEAL_IX));
     return t;
-  }, [tree, eaten, pick, effort, favs, recent, coverage]);
+  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals]);
   const verdict = mealInRange(tree.target, projected);
   const onTrack = MEAL_MACROS.every((m) => verdict[m] === 'ok');
 
@@ -20476,6 +20633,16 @@ function MealTreeView({ day, activeDate }) {
   const nextIdea = (slot) => {
     const list = optsFor(slot); const i = list.findIndex((o) => o.id === optFor(slot).id);
     setPick({ ...pick, [slot]: list[(i + 1) % list.length].id }); setSwapFor(null); setHowOpen(false);
+  };
+  const chooseTargets = (src) => {
+    setTargetSrc(src); setSwapFor(null); setFlow((f) => f + 1);
+    saveSettings({ targetSrc: src });
+  };
+  // A fresh combination for a build, different from the one showing.
+  const shuffleBuild = (slot, recipe, opt, want) => {
+    const swaps = mealBuildRoll(recipe, want, MEAL_IX, MEAL_SWAP_IX, Math.random, opt.swaps);
+    if (swaps) setVariantOf({ ...variantOf, [`${slot}:${opt.id}`]: swaps });
+    setSwapFor(null);
   };
   const toggleFav = (id) => {
     const next = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id];
@@ -20551,6 +20718,17 @@ function MealTreeView({ day, activeDate }) {
               : `As picked you land ${MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${verdict[m]} on ${m}`).join(', ')}. The portions are already at their limits.`}
         </div>
         <div className="text-[11px] text-stone-600">Green band = allowed range. White tick = aim. Grey = where the tree takes you.</div>
+        <div className="flex items-center justify-between gap-3 pt-2 border-t border-stone-800" data-meal-targets={usingGoals ? 'goals' : 'plan'}>
+          <span className="text-[11px] text-stone-400 min-w-0">
+            {usingGoals ? 'Targets: your goals from Settings.' : 'Targets: the lean-bulk plan.'}
+            {!usingGoals && !goalTargets && <span className="block text-stone-600">Fill in Settings → Body Goals to use your own.</span>}
+          </span>
+          {usingGoals ? (
+            <button onClick={() => chooseTargets('plan')} data-meal-targets-switch className="shrink-0 mono text-[11px] px-2.5 py-1 rounded border border-stone-700 text-stone-300">Use lean-bulk plan</button>
+          ) : goalTargets ? (
+            <button onClick={() => chooseTargets('goals')} data-meal-targets-switch className="shrink-0 mono text-[11px] px-2.5 py-1 rounded border border-stone-700 text-stone-300">Use my goals ({mealFmt((goalTargets[dayType] || goalTargets.rest).kcal.aim)} kcal)</button>
+          ) : null}
+        </div>
       </div>
 
       {/* The tree */}
@@ -20650,7 +20828,7 @@ function MealTreeView({ day, activeDate }) {
                         <div className="min-w-0">
                           <div className="text-[15px] font-semibold text-stone-100 leading-snug" data-meal-title>{opt.label}</div>
                           <div className="mono text-[11px] text-stone-500 mt-0.5">
-                            {[opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
+                            {[recipe.build ? 'build your own' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
                               pantry.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
                           </div>
                         </div>
@@ -20668,17 +20846,18 @@ function MealTreeView({ day, activeDate }) {
                             <div key={from} className="py-1.5 border-b border-stone-800/70 last:border-0">
                               <button onClick={() => setSwapFor(swapFor === key ? null : key)} className="w-full flex items-center justify-between text-left gap-2" data-meal-item={it.food}>
                                 <span className="text-[13px] text-stone-200 min-w-0">{mealShortName(it.food)}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
-                                  {from !== it.food && <span className="block text-[10px] text-stone-500">instead of {mealShortName(from).toLowerCase()}</span>}
+                                  {recipe.build ? <span className="block mono text-[10px] uppercase tracking-wider text-stone-500">{recipe.slotName[from]}</span>
+                                    : from !== it.food && <span className="block text-[10px] text-stone-500">instead of {mealShortName(from).toLowerCase()}</span>}
                                 </span>
                                 <span className="flex items-center gap-2 shrink-0"><span className="mono text-sm text-stone-100 tabular">{unit ? `${unit} · ${Math.round(it.grams)} g` : `${mealRoundGrams(it.grams)} g`}</span><RefreshCw size={12} className={swapFor === key ? 'text-amber-400' : 'text-stone-500'} /></span>
                               </button>
                               {choices && (
                                 <div className="mt-1 mb-1 pl-2 border-l border-stone-700 mt-node" data-meal-swaps={from}>
-                                  <div className="mono text-[10px] uppercase tracking-wider text-stone-500 pt-1">Instead of {mealShortName(from).toLowerCase()}</div>
+                                  <div className="mono text-[10px] uppercase tracking-wider text-stone-500 pt-1">{recipe.build ? `${recipe.slotName[from]}: pick one` : `Instead of ${mealShortName(from).toLowerCase()}`}</div>
                                   {from !== it.food && (
                                     <button onClick={() => chooseVariant(slot, opt.id, from, null)} data-meal-swap-back className="w-full text-left py-1 text-[12px] text-amber-300">Back to {mealShortName(from).toLowerCase()}</button>
                                   )}
-                                  {choices.length === 0 && <div className="text-[11px] text-stone-500 py-1">Nothing else in your food table fits here without throwing the meal off.</div>}
+                                  {choices.length === 0 && <div className="text-[11px] text-stone-500 py-1">{recipe.build ? (recipe.pools[from].length ? 'Nothing else for this part fits without throwing the meal off.' : 'This part stays as it is.') : 'Nothing else in your food table fits here without throwing the meal off.'}</div>}
                                   {choices.filter((c) => c.food !== it.food).map((c) => {
                                     const cost = mealCostText(c.delta);
                                     return (
@@ -20698,6 +20877,9 @@ function MealTreeView({ day, activeDate }) {
                       </div>
                       <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(im.kcal)} kcal · {mealFmt(im.protein)} P · {mealFmt(im.carbs)} C · {mealFmt(im.fat)} F</div>
                       <button onClick={() => logItems(slot, opt.label, items, opt.id)} data-meal-log className="mt-3 w-full bg-amber-500 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
+                      {recipe.build && (
+                        <button onClick={() => shuffleBuild(slot, recipe, opt, node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
+                      )}
                       <div className="grid grid-cols-3 gap-2 mt-2">
                         <button onClick={() => nextIdea(slot)} data-meal-next className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Another idea</button>
                         <button onClick={() => setBrowse(browse === slot ? null : slot)} data-meal-browse className={`text-[12px] font-semibold rounded-md py-2 ${browse === slot ? 'bg-amber-400/15 text-amber-300' : 'bg-stone-800 text-stone-200'}`}>All recipes</button>
@@ -20711,13 +20893,13 @@ function MealTreeView({ day, activeDate }) {
                               <ol className="mt-1.5 space-y-1.5 list-decimal pl-4 text-[12px] text-stone-300 leading-relaxed">
                                 {recipe.how.map((h, k) => <li key={k}>{h}</li>)}
                               </ol>
-                              {opt.variantLabel && <div className="text-[11px] text-stone-500 mt-1.5">Written for {opt.baseLabel.toLowerCase()}. With {opt.variantLabel.toLowerCase()} it cooks the same way.</div>}
+                              {opt.variantLabel && !recipe.build && <div className="text-[11px] text-stone-500 mt-1.5">Written for {opt.baseLabel.toLowerCase()}. With {opt.variantLabel.toLowerCase()} it cooks the same way.</div>}
                               <div className="text-[11px] text-stone-600 mt-1">Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.</div>
                             </div>
                           )}
                         </div>
                       )}
-                      <div className="text-[11px] text-stone-600 mt-2">Tap a food to swap it; the recipe re-sizes itself.</div>
+                      <div className="text-[11px] text-stone-600 mt-2">{recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
                     </div>
                   )}
                   {browse === slot && !free && (
@@ -20735,7 +20917,7 @@ function MealTreeView({ day, activeDate }) {
                           <button key={o.id} onClick={() => { setPick({ ...pick, [slot]: o.id }); setSwapFor(null); setHowOpen(false); }} data-meal-option={o.id}
                             className={`mt-opt snap-start shrink-0 w-[58%] text-left rounded-xl border p-3 ${o.id === opt.id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900'}`} style={{ '--i': oi }}>
                             <div className="text-sm font-semibold text-stone-100 leading-snug">{favs.includes(o.id) && <Star size={11} className="inline -mt-0.5 mr-1 text-amber-400 fill-amber-400" />}{o.label}</div>
-                            <div className="mono text-[11px] text-stone-400 mt-0.5">{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
+                            <div className="mono text-[11px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
                             <div className="mono text-[11px] text-stone-500">{mealFmt(o.macros.protein)} P · {mealFmt(o.macros.carbs)} C · {mealFmt(o.macros.fat)} F{recent.includes(o.id) ? ' · had recently' : ''}</div>
                           </button>
                         ))}

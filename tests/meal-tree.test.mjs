@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -181,7 +181,8 @@ test('ingredient swaps: every food offered fits the dish, covers the newer foods
     const order = choices.map((c) => c.tier); assert.deepEqual(order, [...order].sort((x, y) => x - y), `${o.id} ${from}: tier order`);
     for (const c of choices) {
       tiers[c.tier] = (tiers[c.tier] || 0) + 1; offered++;
-      assert.ok(api.mealFit(ix[c.food]).some((g) => api.mealFit(ix[from]).includes(g)), `${from} -> ${c.food} is not a fit`);
+      if (o.build) assert.ok(o.pools[from].includes(c.food), `${o.id}: ${c.food} is not in the ${from} slot`);
+      else assert.ok(api.mealFit(ix[c.food]).some((g) => api.mealFit(ix[from]).includes(g)), `${from} -> ${c.food} is not a fit`);
       assert.ok(!o.parts.some((p) => p[0] === c.food));
       for (const d of ['lift', 'cardio', 'rest']) {
         let eaten = api.mealZero(); const done = [];
@@ -310,6 +311,85 @@ test('with no match anywhere the AI estimate is used and labelled, and junk is s
   assert.deepEqual(r.unknown, ['Mystery drink', 'No numbers at all']);
   assert.equal(r.items[1].from, 'built-in');   // a known food beats the estimate
   assert.equal(r.items[1].servings, 1);        // an absurd count falls back to one
+});
+
+const builds = () => api.MEAL_SLOTS.flatMap((slot) => api.MEAL_OPTIONS[slot].filter((o) => o.build).map((o) => [slot, o]));
+test('builds: eight dishes made of slots, every slot food is in the table, and the name follows the picks', () => {
+  const all = builds();
+  assert.deepEqual(all.map(([, o]) => o.id).sort(), ['build-bowl', 'build-pasta', 'build-plate', 'build-sandwich', 'build-scramble', 'build-snack-bowl', 'build-stir-fry', 'build-wrap', 'build-yogurt-bowl']);
+  for (const [, o] of all) {
+    const defaults = o.parts.map((p) => p[0]);
+    assert.equal(new Set(defaults).size, defaults.length, `${o.id}: a food sits in two slots`);
+    for (const [food] of o.parts) {
+      assert.ok(ix[food], `${o.id}: ${food} is not in the food table`);
+      assert.ok(o.slotName[food] && o.slotKey[food]);
+      for (const alt of o.pools[food]) { assert.ok(ix[alt], `${o.id}: ${alt} is not in the food table`); assert.ok(!defaults.includes(alt), `${o.id}: ${alt} is another slot's default`); }
+    }
+    assert.ok(!/[{}]/.test(o.label) && o.label.length > 5, o.label);
+  }
+  const bowl = api.MEAL_OPTIONS.lunch.find((o) => o.id === 'build-bowl');
+  assert.equal(bowl.label, 'Steak bowl with jasmine rice');
+  const v = api.mealApplyVariant(bowl, { 'Sirloin steak, lean cooked': 'Shrimp, cooked', 'Jasmine rice, cooked': 'Quinoa, cooked' }, ix, swapIx);
+  assert.equal(v.label, 'Shrimp bowl with quinoa');
+  // A slot only offers its own pool, not everything that fits the food.
+  const want = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx }).slots.lunch.want;
+  const offered = api.mealIngredientOptions(bowl, null, 'Avocado', want, ix, swapIx, foods).map((c) => c.food);
+  assert.ok(offered.length > 0 && offered.every((f) => bowl.pools.Avocado.includes(f)), offered.join(', '));
+});
+
+test('shuffling a build: every combination rolled keeps the day inside all four ranges', () => {
+  let seed = 7; const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  let rolled = 0, none = 0; const distinct = {};
+  for (const [slot, o] of builds()) for (const d of ['lift', 'cardio', 'rest']) {
+    const want = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx }).slots[slot].want;
+    for (let k = 0; k < 15; k++) {
+      const swaps = api.mealBuildRoll(o, want, ix, swapIx, rand);
+      if (!swaps) { none++; continue; }
+      rolled++; (distinct[o.id] = distinct[o.id] || new Set()).add(JSON.stringify(swaps));
+      for (const [from, to] of Object.entries(swaps)) assert.ok(o.pools[from].includes(to), `${o.id}: ${to} is not in the ${from} slot`);
+      let eaten = api.mealZero(); const done = [];
+      for (const s of api.MEAL_SLOTS) {
+        const t = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten, doneSlots: done, ix, swapIx, variantOf: { [`${slot}:${o.id}`]: swaps } });
+        const list = t.slots[s].options;
+        const opt = s === slot ? list.find((x) => x.id === o.id) : (list.find((x) => x.effort === 'mid') || list[0]);
+        eaten = api.mealAdd(eaten, opt.macros); done.push(s);
+      }
+      assert.deepEqual(api.mealInRange(api.mealTargetsFor(targets, d, false), eaten), OK, `${d} ${o.id}: ${JSON.stringify(swaps)}: ${JSON.stringify(eaten)}`);
+    }
+  }
+  for (const [, o] of builds()) assert.ok((distinct[o.id]?.size || 0) >= 8, `${o.id} only rolled ${distinct[o.id]?.size || 0} different combinations`);
+  console.log(`   (${rolled} rolls checked, ${none} gave up; different combinations per build: ${Object.entries(distinct).map(([k, v]) => `${k.replace('build-', '')} ${v.size}`).join(', ')})`);
+  // The same roll twice in a row is refused.
+  const bowl = api.MEAL_OPTIONS.lunch.find((o) => o.id === 'build-bowl');
+  const w = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx }).slots.lunch.want;
+  const first = api.mealBuildRoll(bowl, w, ix, swapIx, () => 0.5);
+  assert.equal(api.mealBuildRoll(bowl, w, ix, swapIx, () => 0.5, first), null);
+});
+
+test('targets from Settings goals: a band around each number, and the tree still lands in range', () => {
+  const goals = { lift: { cal: 2500, protein: 215, carbs: 250, fat: 70 }, cardio: { cal: 2300, protein: 205, carbs: 200, fat: 72 }, rest: { cal: 2300, protein: 205, carbs: 200, fat: 72 } };
+  const g = api.mealTargetsFromGoals(goals);
+  const lift = api.mealTargetsFor(g, 'lift', false), rest = api.mealTargetsFor(g, 'rest', false);
+  assert.deepEqual(lift.kcal, { min: 2375, max: 2625, aim: 2500 });
+  assert.deepEqual(lift.protein, { min: 198, max: 232, aim: 215 });
+  assert.deepEqual(rest.protein, { min: 189, max: 221, aim: 205 }); // protein can differ by day type
+  assert.deepEqual(rest.carbs, { min: 180, max: 220, aim: 200 });
+  assert.equal(api.mealTargetsFor(g, 'lift', true).kcal.aim, 2650);  // the stall rule still stacks on top
+  assert.equal(api.mealTargetsFromGoals(null), null);
+  assert.equal(api.mealTargetsFromGoals({ lift: { cal: 2500, protein: 0, carbs: 250, fat: 70 } }), null);
+  // The spec file is untouched by the new per-day fields.
+  assert.deepEqual(api.mealTargetsFor(targets, 'lift', false).protein, { min: 160, max: 190, aim: 175 });
+  // Lift day on these cut numbers: every path through the recipes that fit lands in range.
+  let paths = 0;
+  const go = (eaten, done, path) => {
+    const s = api.MEAL_SLOTS[done.length];
+    if (!s) { paths++; assert.deepEqual(api.mealInRange(lift, eaten), OK, `${path.join(' > ')}: ${JSON.stringify(eaten)}`); return; }
+    const t = api.mealBuildTree({ tree, targets: g, dayType: 'lift', stall: false, eaten, doneSlots: done, ix });
+    const fit = t.slots[s].options.filter((o) => o.fits);
+    for (const o of fit.length ? fit : t.slots[s].options) go(api.mealAdd(eaten, o.macros), [...done, s], [...path, o.id]);
+  };
+  go(api.mealZero(), [], []);
+  assert.ok(paths > 20000, `walked ${paths} paths`);
 });
 
 console.log(`\n${passed} tests passed`);
