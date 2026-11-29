@@ -3781,12 +3781,223 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
 
             <CycleSetup onCycleChange={onCycleChange} />
             <GoalsEditor />
+            <BmrCalculator />
             <PriceBookManager />
             <LearnedDataManager />
             <DataManager />
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// >>> BMR CALCULATOR
+// Pure maths for Settings → BMR Calculator. Every formula that can be worked
+// out from what has been typed in gets a number; the rest say what they need.
+const BMR_LB_PER_KG = 2.20462;
+const BMR_CM_PER_IN = 2.54;
+const BMR_LIMITS = { age: [10, 100], kg: [30, 300], cm: [120, 230], bf: [3, 60] };
+const BMR_FORMULAS = [
+  { id: 'mifflin', label: 'Mifflin-St Jeor', needs: ['sex', 'age', 'weight', 'height'], note: 'The usual choice when body fat is unknown.' },
+  { id: 'harris', label: 'Harris-Benedict (revised)', needs: ['sex', 'age', 'weight', 'height'], note: 'Older formula, tends to read a little higher.' },
+  { id: 'katch', label: 'Katch-McArdle', needs: ['weight', 'bf'], note: 'Uses lean mass, so it suits a muscular build.' },
+  { id: 'cunningham', label: 'Cunningham', needs: ['weight', 'bf'], note: 'Lean-mass formula built on athletes, reads highest.' },
+];
+const BMR_NEED_LABEL = { sex: 'sex', age: 'age', weight: 'weight', height: 'height', bf: 'body fat %' };
+function bmrNum(v, range) {
+  const n = parseFloat(v);
+  return Number.isFinite(n) && n >= range[0] && n <= range[1] ? n : null;
+}
+// Turn the raw form (strings, either unit system) into metric numbers. A field
+// that is empty or outside a believable range comes back null.
+function bmrNormalize(input) {
+  const us = (input?.units || 'us') !== 'metric';
+  const w = parseFloat(input?.weight);
+  const kg = Number.isFinite(w) ? bmrNum(us ? w / BMR_LB_PER_KG : w, BMR_LIMITS.kg) : null;
+  let cm = null;
+  if (us) {
+    const ft = parseFloat(input?.heightFt), inch = parseFloat(input?.heightIn);
+    if (Number.isFinite(ft) || Number.isFinite(inch)) cm = bmrNum(((Number.isFinite(ft) ? ft : 0) * 12 + (Number.isFinite(inch) ? inch : 0)) * BMR_CM_PER_IN, BMR_LIMITS.cm);
+  } else cm = bmrNum(input?.heightCm, BMR_LIMITS.cm);
+  const sex = input?.sex === 'male' || input?.sex === 'female' ? input.sex : null;
+  return { sex, age: bmrNum(input?.age, BMR_LIMITS.age), weight: kg, height: cm, bf: bmrNum(input?.bf, BMR_LIMITS.bf) };
+}
+function bmrFormula(id, v) {
+  const lean = v.weight != null && v.bf != null ? v.weight * (1 - v.bf / 100) : null;
+  if (id === 'mifflin') return 10 * v.weight + 6.25 * v.height - 5 * v.age + (v.sex === 'male' ? 5 : -161);
+  if (id === 'harris') return v.sex === 'male'
+    ? 88.362 + 13.397 * v.weight + 4.799 * v.height - 5.677 * v.age
+    : 447.593 + 9.247 * v.weight + 3.098 * v.height - 4.33 * v.age;
+  if (id === 'katch') return 370 + 21.6 * lean;
+  if (id === 'cunningham') return 500 + 22 * lean;
+  return null;
+}
+// → { values, results: [{ id, label, note, kcal | null, missing: [labels] }], best }
+// best = Katch-McArdle when body fat is known, otherwise Mifflin-St Jeor.
+function bmrCalc(input) {
+  const values = bmrNormalize(input);
+  const results = BMR_FORMULAS.map((f) => {
+    const missing = f.needs.filter((k) => values[k] == null).map((k) => BMR_NEED_LABEL[k]);
+    return { id: f.id, label: f.label, note: f.note, kcal: missing.length ? null : Math.round(bmrFormula(f.id, values)), missing };
+  });
+  const have = (id) => results.find((r) => r.id === id && r.kcal != null) || null;
+  return { values, results, best: have('katch') || have('mifflin') };
+}
+// <<< BMR CALCULATOR
+
+// Settings → BMR Calculator. Fill in whatever you know; each formula that has
+// what it needs shows a number. Saved under bmr:inputs.
+function BmrCalculator() {
+  const bodyComp = useBodyComp();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(null);
+  const [prefilled, setPrefilled] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    storage.get('bmr:inputs').then((v) => { if (!cancelled) setForm({ units: 'us', sex: '', age: '', weight: '', heightFt: '', heightIn: '', heightCm: '', bf: '', ...(v || {}) }); });
+    return () => { cancelled = true; };
+  }, []);
+
+  // First time only: start from the latest weigh-in or scan so there is less to type.
+  useEffect(() => {
+    if (!form || prefilled || !bodyComp) return;
+    setPrefilled(true);
+    if (form.weight !== '' || form.bf !== '') return;
+    const lb = bodyComp.weight;
+    setForm((f) => ({
+      ...f,
+      weight: lb > 0 ? String(f.units === 'metric' ? Math.round((lb / BMR_LB_PER_KG) * 10) / 10 : Math.round(lb * 10) / 10) : '',
+      bf: bodyComp.bf > 0 ? String(Math.round(bodyComp.bf * 10) / 10) : '',
+      fromBody: bodyComp.source,
+    }));
+  }, [form, prefilled, bodyComp]);
+
+  const update = (patch) => {
+    setForm((f) => {
+      const next = { ...f, ...patch };
+      if ('weight' in patch || 'bf' in patch) delete next.fromBody;
+      storage.set('bmr:inputs', next);
+      return next;
+    });
+  };
+  const setUnits = (units) => {
+    if (!form || form.units === units) return;
+    const v = bmrNormalize(form);
+    const patch = { units };
+    if (v.weight != null) patch.weight = String(Math.round((units === 'metric' ? v.weight : v.weight * BMR_LB_PER_KG) * 10) / 10);
+    if (v.height != null) {
+      if (units === 'metric') patch.heightCm = String(Math.round(v.height));
+      else { const totalIn = Math.round(v.height / BMR_CM_PER_IN); patch.heightFt = String(Math.floor(totalIn / 12)); patch.heightIn = String(totalIn % 12); }
+    }
+    setForm((f) => { const next = { ...f, ...patch }; storage.set('bmr:inputs', next); return next; });
+  };
+
+  const labelClass = 'text-[11px] uppercase tracking-wider text-stone-500 mono mb-1 block';
+  const inputClass = 'w-full bg-stone-950 border border-stone-800 rounded px-2.5 py-1.5 text-sm focus:border-amber-400 focus:outline-none mono';
+  const seg = (on) => `flex-1 py-1.5 rounded text-[12px] mono border transition-colors ${on ? 'bg-amber-400 text-stone-950 border-amber-400' : 'bg-stone-950 text-stone-400 border-stone-800'}`;
+  const calc = form ? bmrCalc(form) : null;
+  const us = form?.units !== 'metric';
+  const anyTyped = form && ['age', 'weight', 'heightFt', 'heightIn', 'heightCm', 'bf'].some((k) => form[k] !== '');
+  // Typed but rejected as out of range: say so instead of silently ignoring it.
+  const bad = [];
+  if (form && calc) {
+    if (form.age !== '' && calc.values.age == null) bad.push('age');
+    if (form.weight !== '' && calc.values.weight == null) bad.push('weight');
+    if ((us ? form.heightFt !== '' || form.heightIn !== '' : form.heightCm !== '') && calc.values.height == null) bad.push('height');
+    if (form.bf !== '' && calc.values.bf == null) bad.push('body fat %');
+  }
+
+  return (
+    <div className="mt-8 border-t border-stone-900 pt-5">
+      <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center justify-between text-left">
+        <span className="text-[11px] uppercase tracking-wider text-stone-500 mono">BMR Calculator</span>
+        <span className="flex items-center gap-2">
+          {calc?.best && <span className="mono text-[12px] text-amber-300">{calc.best.kcal} kcal</span>}
+          <ChevronDown size={15} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </span>
+      </button>
+      <p className="text-sm text-stone-400 mt-2">
+        The calories your body burns at complete rest. Fill in what you know and each formula that has enough to go on shows a number.
+      </p>
+
+      {open && form && (
+        <div className="mt-4 space-y-3">
+          <div className="flex gap-2">
+            <button onClick={() => setUnits('us')} className={seg(us)}>lb / ft</button>
+            <button onClick={() => setUnits('metric')} className={seg(!us)}>kg / cm</button>
+          </div>
+          <div>
+            <span className={labelClass}>Sex</span>
+            <div className="flex gap-2">
+              <button onClick={() => update({ sex: form.sex === 'male' ? '' : 'male' })} className={seg(form.sex === 'male')}>Male</button>
+              <button onClick={() => update({ sex: form.sex === 'female' ? '' : 'female' })} className={seg(form.sex === 'female')}>Female</button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              <span className={labelClass}>Age</span>
+              <input type="number" inputMode="numeric" value={form.age} onChange={(e) => update({ age: e.target.value })} placeholder="years" className={inputClass} />
+            </label>
+            <label>
+              <span className={labelClass}>Weight ({us ? 'lb' : 'kg'})</span>
+              <input type="number" inputMode="decimal" value={form.weight} onChange={(e) => update({ weight: e.target.value })} placeholder={us ? 'lb' : 'kg'} className={inputClass} />
+            </label>
+            {us ? (
+              <div>
+                <span className={labelClass}>Height</span>
+                <div className="flex gap-2">
+                  <input type="number" inputMode="numeric" aria-label="Height, feet" value={form.heightFt} onChange={(e) => update({ heightFt: e.target.value })} placeholder="ft" className={inputClass} />
+                  <input type="number" inputMode="decimal" aria-label="Height, inches" value={form.heightIn} onChange={(e) => update({ heightIn: e.target.value })} placeholder="in" className={inputClass} />
+                </div>
+              </div>
+            ) : (
+              <label>
+                <span className={labelClass}>Height (cm)</span>
+                <input type="number" inputMode="decimal" value={form.heightCm} onChange={(e) => update({ heightCm: e.target.value })} placeholder="cm" className={inputClass} />
+              </label>
+            )}
+            <label>
+              <span className={labelClass}>Body fat % (optional)</span>
+              <input type="number" inputMode="decimal" value={form.bf} onChange={(e) => update({ bf: e.target.value })} placeholder="%" className={inputClass} />
+            </label>
+          </div>
+          {form.fromBody && (
+            <div className="text-[11px] text-stone-500">Weight{form.bf !== '' ? ' and body fat' : ''} filled in from your latest {form.fromBody}. Change them if they are off.</div>
+          )}
+          {bad.length > 0 && (
+            <div className="text-[12px] text-rose-300">Check {bad.join(', ')}: that number looks out of range, so it is being ignored.</div>
+          )}
+
+          <div className="border border-stone-800 rounded-lg bg-stone-900 divide-y divide-stone-800">
+            {calc.results.map((r) => {
+              const isBest = calc.best?.id === r.id;
+              return (
+                <div key={r.id} className="px-3 py-2.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm text-stone-200 flex items-center gap-2 flex-wrap">
+                      {r.label}
+                      {isBest && <span className="mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border border-amber-400/60 text-amber-300">Best fit</span>}
+                    </div>
+                    <div className="text-[11px] text-stone-500 mt-0.5">{r.kcal != null ? r.note : `Needs ${r.missing.join(', ')}.`}</div>
+                  </div>
+                  <div className={`mono text-sm shrink-0 ${r.kcal != null ? (isBest ? 'text-amber-300' : 'text-stone-200') : 'text-stone-600'}`}>
+                    {r.kcal != null ? `${r.kcal} kcal` : '—'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {calc.best ? (
+            <div className="text-[11px] text-stone-500 leading-relaxed">
+              Best fit is {calc.best.label}{calc.best.id === 'katch' ? ' because you gave a body fat %' : ' because there is no body fat % to work from'}. These are estimates: formulas like these are commonly off by 10% or more for one person.
+            </div>
+          ) : (
+            <div className="text-[11px] text-stone-500">{anyTyped ? 'Not enough yet. Add the items listed above for any one formula.' : 'Nothing entered yet.'}</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
