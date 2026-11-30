@@ -3618,7 +3618,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
                       <div className="grid grid-cols-[120px_1fr] gap-3 items-start">
                         <div>
                           <div className="bg-stone-950 rounded border border-stone-900 aspect-square"><ExerciseFigure exerciseName={e.name} /></div>
-                          <div className="mono text-[10px] text-stone-600 mt-1 leading-snug">{animated(e.name) ? 'Animated demo' : EXERCISE_DEMOS[e.name] ? 'Demo loads from ExerciseDB when you are online. If it cannot, you see the drawn figure.' : 'Drawn figure. Tap the pencil to paste a GIF link.'}</div>
+                          <div className="mono text-[10px] text-stone-600 mt-1 leading-snug">{animated(e.name) ? 'Animated demo' : EXERCISE_DEMOS[e.name] ? 'Demo loads when you are online. If it cannot, you see the drawn figure.' : 'Drawn figure. Tap the pencil to paste a GIF link.'}</div>
                         </div>
                         <div className="text-[12px] leading-relaxed">
                           {whyOf[e.name] && <div className="text-sky-200 mb-2" data-exlib-why><span className="mono text-[10px] uppercase tracking-wider text-sky-300 block">Why it suits {heightText(heightCm)}</span>{whyOf[e.name]}</div>}
@@ -3655,7 +3655,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
             })}
           </div>
           <div className="text-[11px] text-stone-500 leading-snug mt-3">
-            {all.filter((e) => animated(e.name)).length} exercises have the animated demo built in and {all.filter((e) => !animated(e.name) && EXERCISE_DEMOS[e.name]).length} more load it live from ExerciseDB (media © Gym visual) when you are online. The rest show a drawn figure until you paste a GIF link with the pencil. Height cues and picks are coaching conventions based on leverage, not results from studies.
+            {all.filter((e) => animated(e.name)).length} exercises have the animated demo built in and {all.filter((e) => !animated(e.name) && EXERCISE_DEMOS[e.name]).length} more load it live (media © Gym visual) when you are online. The rest show a drawn figure until you paste a GIF link with the pencil. Height cues and picks are coaching conventions based on leverage, not results from studies.
           </div>
         </div>
       )}
@@ -20209,96 +20209,85 @@ const LIBRARY_GUIDES = {
   "Jump Rope": { cues: ["Elbows close to your sides, turn the rope with your wrists", "Jump just high enough to clear the rope", "Land softly on the balls of your feet", "Keep a steady rhythm"], avoid: "Jumping too high, swinging from the shoulders" },
   "Sled Push": { cues: ["Arms straight or bent, body leaning at about 45 degrees", "Back flat, hips low", "Drive with short, powerful steps", "Keep the sled moving"], avoid: "Standing upright and pushing with the arms" },
 };
-// Demos linked live from ExerciseDB (media © Gym visual). Nothing is stored in
-// the app: an id is a demo matched by hand and loaded by its address, a query
-// is searched when the guide opens and used only if the name matches.
-const EXERCISE_DEMO_BASE = 'https://static.exercisedb.dev/media/';
-const EXERCISE_DEMO_SEARCH = '/api/food-search?source=demo&query='; // passed through the app's server; their API sends no CORS header
+// Demos linked live (media © Gym visual). Nothing is stored in the app: each
+// exercise was matched by exact name against the open exercises-dataset index,
+// and its GIF is loaded by address from ExerciseDB's media host, with the
+// dataset's GitHub copy as a backup. n is the dataset's file number.
+const EXERCISE_DEMO_HOSTS = ['https://static.exercisedb.dev/media/', 'https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/main/videos/'];
 const EXERCISE_DEMOS = {
-  "Incline Barbell Bench Press": { id: "3TZduzM" },
-  "Flat DB Bench Press": { id: "SpYC0Kp" },
-  "Decline Bench Press": { id: "GrO65fd" },
-  "Machine Chest Press": { id: "DOoWcnA" },
-  "Push-Ups": { id: "I4hDWkc" },
-  "Dips": { id: "9WTm7dq" },
-  "Cable Fly": { id: "xLYSdtg" },
-  "Rack Pull": { id: "za9Ni4z" },
-  "Chest-Supported Row": { id: "7vG5o25" },
-  "Seated Cable Row": { id: "fUBheHs" },
-  "Machine Row": { id: "7I6LNUG" },
-  "Inverted Row": { id: "bZGHsAZ" },
-  "Pull-Ups": { id: "lBDjFxJ" },
-  "Chin-Ups": { id: "T2mxWqc" },
-  "Shrugs": { id: "NJzBsGJ" },
-  "Back Extension": { id: "zhMwOwE" },
-  "Seated DB Shoulder Press": { id: "znQUdHY" },
-  "Rear Delt Fly": { id: "8DiFDVA" },
-  "Upright Row": { id: "UDlhcO8" },
-  "Barbell Curl": { id: "25GPyDY" },
-  "EZ-Bar Curl": { id: "6TG6x2w" },
-  "Preacher Curl": { id: "qOgPVf6" },
-  "Concentration Curl": { id: "gvsWLQw" },
-  "Tricep Pushdown": { id: "3ZflifB" },
-  "Tricep Kickback": { id: "W6PxUkg" },
-  "Farmer's Carry": { id: "qPEzJjA" },
-  "Running": { id: "oLrKqDH" },
-  "Straight-Arm Pulldown": { id: "x69MAlq" },
-  "Trap Bar Deadlift": { id: "jQGwmxN" },
-  "DB Fly": { q: "dumbbell fly" },
-  "One-Arm DB Row": { q: "dumbbell one arm bent-over row" },
-  "T-Bar Row": { q: "lever t bar row" },
-  "Neutral-Grip Pull-Ups": { q: "pull up (neutral grip)" },
-  "Machine Shoulder Press": { q: "lever shoulder press" },
-  "Arnold Press": { q: "dumbbell arnold press" },
-  "Front Raise": { q: "dumbbell front raise" },
-  "Cable Curl": { q: "cable curl" },
-  "Overhead Tricep Extension": { q: "cable overhead triceps extension (rope attachment)" },
-  "Skull Crushers": { q: "barbell lying triceps extension skull crusher" },
-  "Close-Grip Bench Press": { q: "barbell close-grip bench press" },
-  "Wrist Curl": { q: "dumbbell wrist curl" },
-  "Front Squat": { q: "barbell front squat" },
-  "Safety Bar Squat": { q: "barbell full squat" },
-  "Box Squat": { q: "barbell bench squat" },
-  "Goblet Squat": { q: "dumbbell goblet squat" },
-  "Hack Squat": { q: "sled hack squat" },
-  "Walking Lunges": { q: "dumbbell walking lunge" },
-  "Step-Ups": { q: "dumbbell step-up" },
-  "Leg Extension": { q: "lever leg extension" },
-  "Seated Calf Raise": { q: "lever seated calf raise" },
-  "Single-Leg RDL": { q: "dumbbell single leg deadlift" },
-  "Good Morning": { q: "barbell good morning" },
-  "Seated Leg Curl": { q: "lever seated leg curl" },
-  "Cable Pull-Through": { q: "cable pull through (with rope)" },
-  "Kettlebell Swing": { q: "kettlebell swing" },
-  "Hip Abduction Machine": { q: "lever seated hip abduction" },
-  "Cable Crunch": { q: "cable kneeling crunch" },
-  "Ab Wheel Rollout": { q: "wheel rollout" },
-  "Russian Twist": { q: "russian twist" },
-  "Jump Rope": { q: "jump rope" },
-  "Arm Circles": { q: "arm circles" },
-  "Band Pull-Aparts": { q: "band pull apart" },
-  "Pec Deck": { q: "lever pec deck fly" },
-  "Landmine Press": { q: "landmine press" },
-  "Plank": { q: "front plank" },
-  "Side Plank": { q: "side plank" },
-  "Bird Dog": { q: "bird dog" },
-  "Glute Kickback": { q: "cable kickback" },
-  "Nordic Curl": { q: "nordic hamstring curl" },
-  "Pallof Press": { q: "pallof press" },
-  "Stationary Bike": { q: "stationary bike run" },
-  "Elliptical": { q: "elliptical machine walk" },
-  "Stair Climber": { q: "stair climber" },
-  "Rowing Machine": { q: "rowing (with rowing machine)" },
-  "Sled Push": { q: "sled push" },
+  "Incline Barbell Bench Press": { id: "3TZduzM", n: "0047" }, // barbell incline bench press
+  "Flat DB Bench Press": { id: "SpYC0Kp", n: "0289" }, // dumbbell bench press
+  "Decline Bench Press": { id: "GrO65fd", n: "0033" }, // barbell decline bench press
+  "Machine Chest Press": { id: "DOoWcnA", n: "0576" }, // lever chest press
+  "Push-Ups": { id: "I4hDWkc", n: "0662" }, // push-up
+  "Dips": { id: "9WTm7dq", n: "0251" }, // chest dip
+  "Cable Fly": { id: "xLYSdtg", n: "0188" }, // cable middle fly
+  "Rack Pull": { id: "za9Ni4z", n: "0074" }, // barbell rack pull
+  "Chest-Supported Row": { id: "7vG5o25", n: "0327" }, // dumbbell incline row
+  "Seated Cable Row": { id: "fUBheHs", n: "0861" }, // cable seated row
+  "Machine Row": { id: "7I6LNUG", n: "1350" }, // lever seated row
+  "Inverted Row": { id: "bZGHsAZ", n: "0499" }, // inverted row
+  "Pull-Ups": { id: "lBDjFxJ", n: "0652" }, // pull-up
+  "Chin-Ups": { id: "T2mxWqc", n: "1326" }, // chin-up
+  "Shrugs": { id: "NJzBsGJ", n: "0406" }, // dumbbell shrug
+  "Back Extension": { id: "zhMwOwE", n: "0489" }, // hyperextension
+  "Seated DB Shoulder Press": { id: "znQUdHY", n: "0405" }, // dumbbell seated shoulder press
+  "Rear Delt Fly": { id: "8DiFDVA", n: "0378" }, // dumbbell rear fly
+  "Upright Row": { id: "UDlhcO8", n: "0120" }, // barbell upright row
+  "Barbell Curl": { id: "25GPyDY", n: "0031" }, // barbell curl
+  "EZ-Bar Curl": { id: "6TG6x2w", n: "0447" }, // ez barbell curl
+  "Preacher Curl": { id: "qOgPVf6", n: "0070" }, // barbell preacher curl
+  "Concentration Curl": { id: "gvsWLQw", n: "0297" }, // dumbbell concentration curl
+  "Tricep Pushdown": { id: "3ZflifB", n: "0201" }, // cable pushdown
+  "Tricep Kickback": { id: "W6PxUkg", n: "0333" }, // dumbbell kickback
+  "Farmer's Carry": { id: "qPEzJjA", n: "2133" }, // farmers walk
+  "Running": { id: "oLrKqDH", n: "0685" }, // run
+  "Straight-Arm Pulldown": { id: "x69MAlq", n: "0238" }, // cable straight arm pulldown
+  "Trap Bar Deadlift": { id: "jQGwmxN", n: "0811" }, // trap bar deadlift
+  "DB Fly": { id: "yz9nUhF", n: "0308" }, // dumbbell fly
+  "One-Arm DB Row": { id: "C0MA9bC", n: "0292" }, // dumbbell one arm bent-over row
+  "T-Bar Row": { id: "aaXr7ld", n: "0606" }, // lever t bar row
+  "Neutral-Grip Pull-Ups": { id: "0V2YQjW", n: "0651" }, // pull up (neutral grip)
+  "Machine Shoulder Press": { id: "67n3r98", n: "0603" }, // lever shoulder press
+  "Arnold Press": { id: "Xy4jlWA", n: "2137" }, // dumbbell arnold press
+  "Front Raise": { id: "3eGE2JC", n: "0310" }, // dumbbell front raise
+  "Cable Curl": { id: "G08RZcQ", n: "0868" }, // cable curl
+  "Overhead Tricep Extension": { id: "2IxROQ1", n: "0194" }, // cable overhead triceps extension (rope attachment)
+  "Skull Crushers": { id: "h8LFzo9", n: "0060" }, // barbell lying triceps extension skull crusher
+  "Close-Grip Bench Press": { id: "J6Dx1Mu", n: "0030" }, // barbell close-grip bench press
+  "Wrist Curl": { id: "2dImyQ8", n: "0401" }, // dumbbell seated palms up wrist curl
+  "Front Squat": { id: "zG0zs85", n: "0042" }, // barbell front squat
+  "Safety Bar Squat": { id: "qXTaZnJ", n: "0043" }, // barbell full squat
+  "Box Squat": { id: "W9pFVv1", n: "0026" }, // barbell bench squat
+  "Goblet Squat": { id: "yn8yg1r", n: "1760" }, // dumbbell goblet squat
+  "Hack Squat": { id: "Qa55kX1", n: "0743" }, // sled hack squat
+  "Walking Lunges": { id: "IZVHb27", n: "1460" }, // walking lunge
+  "Step-Ups": { id: "aXtJhlg", n: "0431" }, // dumbbell step-up
+  "Leg Extension": { id: "my33uHU", n: "0585" }, // lever leg extension
+  "Seated Calf Raise": { id: "bOOdeyc", n: "0594" }, // lever seated calf raise
+  "Single-Leg RDL": { id: "gKozT8X", n: "1757" }, // dumbbell single leg deadlift
+  "Good Morning": { id: "XlZ4lAC", n: "0044" }, // barbell good morning
+  "Seated Leg Curl": { id: "Zg3XY7P", n: "0599" }, // lever seated leg curl
+  "Cable Pull-Through": { id: "OM46QHm", n: "0196" }, // cable pull through (with rope)
+  "Kettlebell Swing": { id: "UHJlbu3", n: "0549" }, // kettlebell swing
+  "Hip Abduction Machine": { id: "CHpahtl", n: "0597" }, // lever seated hip abduction
+  "Cable Crunch": { id: "WW95auq", n: "0175" }, // cable kneeling crunch
+  "Russian Twist": { id: "XVDdcoj", n: "0687" }, // russian twist
+  "Jump Rope": { id: "e1e76I2", n: "2612" }, // jump rope
+  "Glute Kickback": { id: "HEJ6DIX", n: "0860" }, // cable kickback
+  "Ab Wheel Rollout": { id: "NAgVB3t", n: "0857" }, // wheel rollerout
+  "Pec Deck": { id: "v3xmPAR", n: "0596" }, // lever seated fly
+  "Stationary Bike": { id: "a8VDgLw", n: "0798" }, // stationary bike walk
+  "Elliptical": { id: "rjtuP6X", n: "2141" }, // walk elliptical cross trainer
+  "Stair Climber": { id: "j9Q5crt", n: "2311" }, // walking on stepmill
+  "Hip Flexor Stretch": { id: "tFGKm99", n: "1564" }, // intermediate hip flexor and quad stretch
+  "Pallof Press": { id: "9pa4H5m", n: "0979" }, // band horizontal pallof press
 };
-const demoNorm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-// The demo to use from a search reply: the first result whose name is the
-// query, or starts with it. Anything looser risks showing the wrong lift.
-function exerciseDemoPick(query, results) {
-  const q = demoNorm(query);
-  const list = (Array.isArray(results) ? results : []).filter((r) => r && r.gifUrl && /^https:\/\/static\.exercisedb\.dev\/media\/[A-Za-z0-9]+\.gif$/.test(r.gifUrl));
-  const hit = list.find((r) => demoNorm(r.name) === q) || list.find((r) => demoNorm(r.name).startsWith(q + ' '));
-  return hit ? hit.gifUrl : null;
+// The addresses to try for an exercise, in order. Empty when it has no demo.
+function exerciseDemoUrls(name) {
+  const d = EXERCISE_DEMOS[name];
+  if (!d) return [];
+  return [`${EXERCISE_DEMO_HOSTS[0]}${d.id}.gif`, ...(d.n ? [`${EXERCISE_DEMO_HOSTS[1]}${d.n}-${d.id}.gif`] : [])];
 }
 // <<< EXERCISE LIBRARY
 
@@ -20330,22 +20319,6 @@ function useHeightCm() {
   return cm;
 }
 
-// Resolves an exercise's live demo address. Results are kept in memory for the
-// session only. Returns null when there is no demo, the lookup fails or the
-// service is busy, and the drawn figure shows instead.
-const _demoCache = {};
-function exerciseDemoUrl(name) {
-  if (name in _demoCache) return _demoCache[name];
-  const d = EXERCISE_DEMOS[name];
-  if (!d) return (_demoCache[name] = Promise.resolve(null));
-  if (d.id) return (_demoCache[name] = Promise.resolve(`${EXERCISE_DEMO_BASE}${d.id}.gif`));
-  const p = fetch(EXERCISE_DEMO_SEARCH + encodeURIComponent(d.q))
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('busy'))))
-    .then((j) => exerciseDemoPick(d.q, j?.results))
-    .catch(() => { delete _demoCache[name]; return null; }); // a failed lookup may be retried next time
-  return (_demoCache[name] = p);
-}
-
 function ExerciseFigure({ exerciseName }) {
   const pose = poseForExercise(exerciseName);
   const guide = FORM_GUIDES[exerciseName];
@@ -20357,15 +20330,11 @@ function ExerciseFigure({ exerciseName }) {
   const [frameIdx, setFrameIdx] = useState(0);
   // Live demo, for exercises with no animation built in. Loaded only when the figure is on screen.
   const hasBuiltInGif = /\.gif$/i.test(FORM_GUIDES[exerciseName]?.gifUrl || '');
-  const [liveUrl, setLiveUrl] = useState(null);
-  const [liveFailed, setLiveFailed] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    setLiveUrl(null); setLiveFailed(false);
-    if (!hasBuiltInGif) exerciseDemoUrl(exerciseName).then((u) => { if (mounted) setLiveUrl(u); });
-    return () => { mounted = false; };
-  }, [exerciseName, hasBuiltInGif]);
-  const showLive = !!liveUrl && !liveFailed;
+  const liveUrls = hasBuiltInGif ? [] : exerciseDemoUrls(exerciseName);
+  const [liveTry, setLiveTry] = useState(0); // which address is being tried; past the end means none loaded
+  useEffect(() => { setLiveTry(0); }, [exerciseName]);
+  const liveUrl = liveUrls[liveTry] || null;
+  const showLive = !!liveUrl;
 
   // Load any user-set custom demo URL — lets you override any built-in demo
   useEffect(() => {
@@ -20475,7 +20444,7 @@ function ExerciseFigure({ exerciseName }) {
   if (showLive) {
     return (
       <div className="w-full h-full relative flex items-center justify-center bg-white rounded overflow-hidden" data-live-demo>
-        <img src={liveUrl} alt={exerciseName} referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain" onError={() => setLiveFailed(true)} />
+        <img src={liveUrl} alt={exerciseName} referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain" onError={() => setLiveTry((t) => t + 1)} data-live-try={liveTry} />
         <span className="absolute bottom-0 left-0 right-0 text-center text-[8px] leading-tight text-stone-500 bg-white/80">© Gym visual</span>
         {!showEditor && <EditOverlay />}
         {showEditor && <EditorPanel />}
