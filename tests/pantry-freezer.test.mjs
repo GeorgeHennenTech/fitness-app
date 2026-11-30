@@ -59,4 +59,22 @@ test('the does-not-freeze-well warning covers salad and whole eggs, not egg whit
   for (const nm of ['Egg whites', 'Chicken breast', 'Blueberries', 'Bread']) assert.ok(!FREEZER_POOR.test(nm), nm);
 });
 
+test('shelf-stable food gets a long date, fresh food keeps its short one', () => {
+  const x = src.indexOf('const SHELF_LIFE_DAYS'), y = src.indexOf('// Returns { status, daysLeft }');
+  assert.ok(x >= 0 && y > x);
+  const days = new Function('addDays', `${src.slice(x, y)}\nreturn computeExpiryDate;`)((d, k) => k);
+  const long = [['canned tuna', 'protein'], ['chunk light tuna', 'protein'], ['salmon packet pink', 'protein'], ['canned chicken breast', 'protein'], ['beef jerky', 'protein'],
+    ['canned black beans', 'protein'], ['black beans', 'other'], ['raisins', 'produce'], ['dried apricots', 'produce'], ['tomato sauce', 'other'], ['marinara sauce', 'other'],
+    ['peanut butter', 'other'], ['protein powder', 'supplements'], ['almonds', 'snacks']];
+  for (const [nm, cat] of long) assert.ok(days('x', cat, nm) >= 180, `${nm}: ${days('x', cat, nm)} days`);
+  const short = [['chicken breast', 'protein', 3], ['ground beef', 'protein', 2], ['atlantic salmon fillet', 'protein', 2], ['ahi tuna steak', 'protein', 4], ['fresh tuna', 'protein', 2], ['baby spinach', 'produce', 5],
+    ['tomato', 'produce', 7], ['greek yogurt', 'dairy', 14], ['milk', 'dairy', 7], ['bread', 'carbs', 7]];
+  for (const [nm, cat, d] of short) assert.equal(days('x', cat, nm), d, nm);
+});
+
+test('products sold frozen start in the freezer; fresh versions do not', () => {
+  for (const nm of ['Realgood lightly breaded chicken nuggets', 'chicken nuggets', 'Eggo waffles', 'pancake & sausage on a stick', 'hash browns', 'tater tots']) assert.ok(FREEZER_NAME.test(nm), nm);
+  for (const nm of ['Chicken breast', 'Blueberries', 'Potatoes', 'Pancake mix', 'Bread', 'Greek yogurt']) assert.ok(!FREEZER_NAME.test(nm), nm);
+});
+
 console.log(`\n${n} tests passed`);

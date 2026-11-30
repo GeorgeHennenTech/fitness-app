@@ -6934,6 +6934,17 @@ const SHELF_LIFE_DAYS = {
 // of lumping all "produce" into a single number. Add to this table as you find
 // items that consistently expire faster or slower than the category default.
 const SHELF_LIFE_BY_NAME = [
+  // Shelf-stable first: these outlast anything fresh, whatever food word is in
+  // the name ("canned tuna" is not fresh fish). Unopened shelf life, rough.
+  { match: /\b(canned|tinned|can of|packet|pouch|jarred|shelf.stable)\b/i, days: 365 },
+  { match: /\bjerky\b|\bbeef sticks?\b/i, days: 180 },
+  { match: /\b(dried|dehydrated|freeze.dried)\b|\b(raisins?|prunes|dates)\b/i, days: 180 },
+  { match: /^(?!.*\b(steak|fresh|ahi|sushi)\b).*\btuna\b/i, days: 365 },
+  { match: /\b(black|kidney|pinto|garbanzo|refried|baked) beans\b|\b(chickpeas|lentils)\b/i, days: 365 },
+  { match: /\b(marinara|pasta sauce|tomato (sauce|paste)|salsa|bbq sauce|broth|stock|soup)\b/i, days: 365 },
+  { match: /\b(honey|syrup|jam|jelly|peanut butter|almond butter|nut butter)\b/i, days: 365 },
+  { match: /\bprotein (powder|bars?|shakes?|cereal)\b|\bwhey\b/i, days: 180 },
+  { match: /\b(almonds|walnuts|pecans|cashews|peanuts|pistachios|chia|flax|hemp hearts|sunflower seeds|pumpkin seeds)\b/i, days: 180 },
   // Highly perishable produce
   { match: /\b(spinach|arugula|kale|spring mix|lettuce|baby greens)\b/i, days: 5 },
   { match: /\b(strawberr|raspberr|blackberr|blueberr|berries)\b/i, days: 5 },
@@ -7029,8 +7040,8 @@ const FREEZER_DAYS_BY_NAME = [
 ];
 // Foods whose texture is ruined by freezing. Only a warning; nothing is blocked.
 const FREEZER_POOR = /\b(lettuce|romaine|arugula|spring mix|cucumber|celery|radish|watermelon|mayo|mayonnaise|sour cream|eggs?(?! white))\b/i;
-// A name that says the food was bought frozen.
-const FREEZER_NAME = /\b(frozen|frzn|frz)\b|\b(ice cream|gelato|sorbet|popsicle)/i;
+// A name that says the food was bought frozen, or a product that is sold frozen.
+const FREEZER_NAME = /\b(frozen|frzn|frz)\b|\b(ice cream|gelato|sorbet|popsicles?|nuggets?|waffles?|tater tots|french fries|hash ?browns?|potstickers?|dumplings?|corn dogs?|pizza rolls|realgood)\b|on a stick/i;
 function freezerDays(category, name = '') {
   for (const r of FREEZER_DAYS_BY_NAME) if (r.match.test(name)) return r.days;
   return FREEZER_DAYS[category] ?? 90;
@@ -7062,6 +7073,59 @@ function pantryAutoFreeze(item) {
 }
 // <<< PANTRY FREEZER
 
+// Bump when the date rules above change: guessed dates are worked out again
+// once from the purchase date. A date you typed, a frozen item and a thawed
+// item are left alone.
+const PANTRY_DATE_RULES = 2;
+function pantryRefresh(p) {
+  if (!p || p.status !== 'in-stock') return p;
+  let out = p;
+  if (!out.frozen && out.expiryEstimated !== false && !out.thawedAt && out.purchasedDate && out.dateRule !== PANTRY_DATE_RULES) {
+    out = { ...out, expiresAt: computeExpiryDate(out.purchasedDate, out.category || 'other', out.name || ''), expiryEstimated: true, dateRule: PANTRY_DATE_RULES };
+  }
+  return pantryAutoFreeze(out);
+}
+// The one way every tab reads the pantry, so they all see the same dates and
+// the same freezer state.
+async function loadPantry({ inStockOnly = false } = {}) {
+  const list = [];
+  for (const k of await storage.list('pantry:')) {
+    const p = await storage.get(k);
+    if (!p) continue;
+    const r = pantryRefresh(p);
+    if (r !== p) await storage.set(k, r);
+    if (!inStockOnly || r.status === 'in-stock') list.push(r);
+  }
+  return list;
+}
+// The one way every tab decides a pantry item is a given food: the item's
+// name must contain one of the names as an adjacent phrase. When several
+// match, the one with the fewest days left that has not expired wins.
+function pantryMatch(names, pantryItems) {
+  const wanted = (Array.isArray(names) ? names : [names]).map(_normalizeRecipeWords).filter((w) => w.length);
+  if (!wanted.length) return null;
+  let best = null, bestLive = false, bestD = 0;
+  for (const p of pantryItems || []) {
+    const pw = _normalizeRecipeWords(p.name);
+    if (!pw.length || !wanted.some((n) => _containsPhrase(pw, n))) continue;
+    const e = expiryStatus(p.expiresAt); const live = e.status !== 'expired'; const d = e.daysLeft ?? 9999;
+    if (!best || (live && !bestLive) || (live === bestLive && d < bestD)) { best = p; bestLive = live; bestD = d; }
+  }
+  return best;
+}
+// Mark every in-stock pantry item that is one of these foods as used up.
+async function pantryMarkUsed(names, extra = {}) {
+  let stock = await loadPantry({ inStockOnly: true }); const done = [];
+  for (const name of names || []) {
+    for (let hit = pantryMatch([name], stock); hit; hit = pantryMatch([name], stock)) {
+      const next = { ...hit, status: 'consumed', consumedAt: Date.now(), ...extra };
+      await storage.set(`pantry:${hit.id}`, next);
+      stock = stock.filter((x) => x.id !== hit.id); done.push(next);
+    }
+  }
+  return done;
+}
+
 // Build pantry entries for each item on a receipt. Skipped if any pantry entry
 // already exists referencing this receipt (idempotent — replaying a save won't
 // double-stock).
@@ -7088,7 +7152,7 @@ async function createPantryFromReceipt(receipt) {
       expiresAt: computeExpiryDate(receipt.date, item.category || 'other', item.name.trim()),
       expiryEstimated: true,
     };
-    await storage.set(`pantry:${pid}`, pantryAutoFreeze(entry));
+    await storage.set(`pantry:${pid}`, pantryRefresh(entry));
   }
 }
 
@@ -7266,6 +7330,8 @@ const consumeShareInbox = () => { const u = SHARE_INBOX; SHARE_INBOX = null; ret
 
 function ReceiptsView() {
   const [mainTab, setMainTab] = useState('receipts'); // 'receipts' | 'pantry' | 'shopping'
+  const [orphans, setOrphans] = useState(null); // pantry ids left behind by a receipt that was just deleted
+  const [pantryTick, setPantryTick] = useState(0);
   const [view, setView] = useState('list');           // 'list' | 'intake' | 'confirm' | 'detail'
   const [receipts, setReceipts] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -7341,6 +7407,9 @@ function ReceiptsView() {
   const handleDelete = async (id) => {
     await storage.delete(`receipt:${id}`);
     await storage.delete(`receiptphoto:${id}`);
+    // Its food is still in the pantry: ask instead of guessing.
+    const left = (await loadPantry({ inStockOnly: true })).filter((p) => p.receiptId === id);
+    setOrphans(left.length ? left.map((p) => p.id) : null);
     setReceipts((prev) => prev.filter((r) => r.id !== id));
     setActiveReceipt(null);
     setView('list');
@@ -7438,8 +7507,17 @@ function ReceiptsView() {
   return (
     <div>
       {subtabSwitcher}
+      {orphans && (
+        <div className="bg-stone-900 border border-amber-400/30 rounded-xl p-3 mb-3" data-receipt-orphans>
+          <div className="text-[13px] text-stone-200">That receipt put {orphans.length} {orphans.length === 1 ? 'item' : 'items'} in your pantry that {orphans.length === 1 ? 'is' : 'are'} still in stock.</div>
+          <div className="grid grid-cols-2 gap-2 mt-2">
+            <button onClick={() => setOrphans(null)} data-receipt-orphans-keep className="bg-stone-800 text-stone-200 rounded-md py-2 mono text-xs">Keep {orphans.length === 1 ? 'it' : 'them'}</button>
+            <button onClick={async () => { for (const pid of orphans) await storage.delete(`pantry:${pid}`); setOrphans(null); setPantryTick((t) => t + 1); }} data-receipt-orphans-remove className="bg-amber-400 text-stone-950 rounded-md py-2 mono text-xs font-semibold">Remove from pantry</button>
+          </div>
+        </div>
+      )}
       {mainTab === 'pantry' ? (
-        <PantryView />
+        <PantryView key={pantryTick} />
       ) : mainTab === 'shopping' ? (
         <ShoppingView
           onConvertToReceipt={(draft) => {
@@ -8302,20 +8380,7 @@ function _normalizeRecipeWords(name) {
 }
 
 function ingredientMatchesPantry(ingredientName, pantryItems) {
-  const ingWords = _normalizeRecipeWords(ingredientName);
-  if (ingWords.length === 0) return null;
-  for (const p of pantryItems) {
-    const pWords = _normalizeRecipeWords(p.name);
-    if (pWords.length === 0) continue;
-    // A pantry item only counts if it contains the ingredient's defining words
-    // ADJACENTLY. Requiring a contiguous phrase (rather than just "all these
-    // words appear somewhere") stops "baking powder" from being satisfied by
-    // "baking cocoa ... cocoa powder", which contains both words but is a
-    // different product. Single-word ingredients ("rice", "garlic") still match
-    // liberally against any item containing that word.
-    if (_containsPhrase(pWords, ingWords)) return p;
-  }
-  return null;
+  return pantryMatch([ingredientName], pantryItems);
 }
 
 function computeRecipeCoverage(recipe, pantryItems) {
@@ -8470,7 +8535,7 @@ function PantryView() {
         expiresAt: computeExpiryDate(today(), it.category || 'other', it.name.trim()),
         expiryEstimated: true,
       };
-      entry = pantryAutoFreeze(entry);
+      entry = pantryRefresh(entry);
       await storage.set(`pantry:${id}`, entry);
       created.push(entry);
     }
@@ -8485,18 +8550,10 @@ function PantryView() {
   // When items get marked consumed (finished or expired), queue them here so
   // we can ask the user whether to add them back to the grocery list.
   const [pendingReadd, setPendingReadd] = useState([]);
+  const [reviewOpen, setReviewOpen] = useState(false); // the past-date pass
 
   const load = useCallback(async () => {
-    const keys = await storage.list('pantry:');
-    const list = [];
-    for (const k of keys) {
-      const p = await storage.get(k);
-      if (!p) continue;
-      // A name that says "frozen" starts in the freezer (saved once).
-      const sorted = p.status === 'in-stock' ? pantryAutoFreeze(p) : p;
-      if (sorted !== p) await storage.set(k, sorted);
-      list.push(sorted);
-    }
+    const list = await loadPantry();
     list.sort((a, b) => (a.expiresAt || '').localeCompare(b.expiresAt || ''));
     setItems(list);
     setLoaded(true);
@@ -8527,6 +8584,7 @@ function PantryView() {
     return s === 'soon' || s === 'expired';
   });
   const inFreezer = inStock.filter((i) => i.frozen);
+  const pastDate = inStock.filter((i) => expiryStatus(i.expiresAt).status === 'expired');
 
   const visibleBase =
     filter === 'expiring' ? expiringSoon :
@@ -8586,6 +8644,14 @@ function PantryView() {
     const next = into ? pantryFreeze(p, today()) : pantryThaw(p, today());
     await storage.set(`pantry:${id}`, next);
     setItems((prev) => prev.map((x) => (x.id === id ? next : x)).sort((a, b) => (a.expiresAt || '').localeCompare(b.expiresAt || '')));
+  };
+  // Past-date pass: thrown away is recorded as tossed and does not ask about restocking.
+  const tossItem = async (id) => {
+    const p = await storage.get(`pantry:${id}`);
+    if (!p) return;
+    const next = { ...p, status: 'consumed', consumedAt: Date.now(), tossed: true };
+    await storage.set(`pantry:${id}`, next);
+    setItems((prev) => prev.map((x) => (x.id === id ? next : x)));
   };
 
   // Persist edits from an inline expanded-row form (qty, unit, expiry date).
@@ -8729,7 +8795,7 @@ function PantryView() {
       expiresAt: computeExpiryDate(today(), draftCategory, draftName.trim()),
       expiryEstimated: true,
     };
-    entry = pantryAutoFreeze(entry);
+    entry = pantryRefresh(entry);
     await storage.set(`pantry:${id}`, entry);
     setItems((prev) => [...prev, entry].sort((a, b) => (a.expiresAt || '').localeCompare(b.expiresAt || '')));
     setDraftName('');
@@ -8763,6 +8829,33 @@ function PantryView() {
           </div>
         )}
       </div>
+
+      {pastDate.length > 0 && !selectMode && (
+        <div className="bg-stone-900 border border-rose-400/30 rounded-xl p-3 mb-4" data-pantry-pastdate>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] text-stone-200">{pastDate.length} {pastDate.length === 1 ? 'item is' : 'items are'} past {pastDate.length === 1 ? 'its' : 'their'} date. Still have {pastDate.length === 1 ? 'it' : 'them'}?</span>
+            <button onClick={() => setReviewOpen(!reviewOpen)} data-pantry-pastdate-toggle className="shrink-0 mono text-[11px] px-2.5 py-1 rounded border border-stone-700 text-stone-300">{reviewOpen ? 'Close' : 'Go through them'}</button>
+          </div>
+          {reviewOpen && (
+            <div className="mt-2 space-y-2">
+              {pastDate.map((it) => (
+                <div key={it.id} className="border-t border-stone-800 pt-2" data-pantry-pastdate-item={it.name}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-sm text-stone-100 min-w-0 truncate">{it.frozen && <Snowflake size={11} className="inline -mt-0.5 mr-1 text-sky-300" />}{it.name}</span>
+                    <span className="mono text-[11px] text-rose-400 shrink-0">{Math.abs(expiryStatus(it.expiresAt).daysLeft)}d past{it.expiryEstimated ? ' (est)' : ''}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 mt-1.5">
+                    <button onClick={() => updateItem(it.id, { expiresAt: addDays(today(), 3) })} data-pantry-pastdate-keep className="bg-stone-800 text-stone-200 rounded-md py-1.5 mono text-[11px]">Still good</button>
+                    <button onClick={() => markConsumed(it.id)} data-pantry-pastdate-finished className="bg-stone-800 text-emerald-300 rounded-md py-1.5 mono text-[11px]">Finished</button>
+                    <button onClick={() => tossItem(it.id)} data-pantry-pastdate-tossed className="bg-stone-800 text-rose-300 rounded-md py-1.5 mono text-[11px]">Tossed</button>
+                  </div>
+                </div>
+              ))}
+              <div className="text-[11px] text-stone-600">"Still good" gives it 3 more days and asks again after that.</div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Meal prep — active batches you've cooked & stocked, shown as inventory.
           Honors the search box. Consume by logging in Fuel; adjust in Library. */}
@@ -11241,13 +11334,7 @@ function RecipesView() {
   const [renameFolderText, setRenameFolderText] = useState('');
 
   const reload = useCallback(async () => {
-    const keys = await storage.list('pantry:');
-    const list = [];
-    for (const k of keys) {
-      const p = await storage.get(k);
-      if (p) list.push(p);
-    }
-    setPantryItems(list);
+    setPantryItems(await loadPantry());
 
     const favKeys = await storage.list('recipeFav:');
     const favSet = new Set();
@@ -13118,7 +13205,12 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
       <RanOutPrompt
         key={`${recipe.id}:${variantIdx}`}
         ingredients={recipe.ingredients || []}
-        onAdd={(ings) => handleAddToShoppingList(ings, 'ran-out')}
+        onAdd={async (ings) => {
+          const r = await handleAddToShoppingList(ings, 'ran-out');
+          await pantryMarkUsed(ings.map((i) => i.name)); // out means out: it leaves the pantry too
+          onLogged?.();
+          return r;
+        }}
       />
 
       {/* Notes — free-text notes the user (or the source) added to this recipe */}
@@ -13452,12 +13544,7 @@ function RanOutPrompt({ ingredients, onAdd }) {
 
 async function gatherShoppingSuggestions(existingShopItems = [], recipes = []) {
   // Pull pantry to know what's already covered
-  const pantryKeys = await storage.list('pantry:');
-  const pantryItems = [];
-  for (const k of pantryKeys) {
-    const p = await storage.get(k);
-    if (p) pantryItems.push(p);
-  }
+  const pantryItems = await loadPantry();
   const inStock = pantryItems.filter((p) => p.status === 'in-stock');
 
   const todayKey = today();
@@ -14817,12 +14904,7 @@ async function cookRecipe(recipe, servingsToCook, receipts) {
   const perServingCost = servingsToCook > 0 ? totalCost / servingsToCook : 0;
 
   // Load current pantry (only in-stock items can be deducted)
-  const pantryKeys = await storage.list('pantry:');
-  const pantryItems = [];
-  for (const k of pantryKeys) {
-    const p = await storage.get(k);
-    if (p && p.status === 'in-stock') pantryItems.push(p);
-  }
+  const pantryItems = await loadPantry({ inStockOnly: true });
 
   const deducted = [];
   const unmatched = [];
@@ -20665,7 +20747,7 @@ function mealGramPrice(f, receipts, book) {
     if (!(total > 0) || !(qty > 0)) continue;
     if (qty <= 1 && total >= 3 && /^(oz|ounce|ounces|g|gram|grams|ml)$/.test(unit)) continue; // a whole package read as "1 oz"
     let grams = toGrams(qty, unit);
-    if (!grams && unitG) grams = /^(dozen|dz)$/.test(unit) ? qty * 12 * unitG : /^(ct|count)$/.test(unit) ? qty * unitG : null;
+    if (!grams && unitG) grams = /^(dozen|doz|dz)$/.test(unit) ? qty * 12 * unitG : /^(ct|count)$/.test(unit) ? qty * unitG : null;
     if (!grams || !sane(total / grams)) continue;
     return { perGram: total / grams / y, source: 'receipt', line: hit.item.name, date: hit.receipt?.date, yield: y };
   }
@@ -20681,17 +20763,11 @@ function mealGramPrice(f, receipts, book) {
 function mealPantryIndex(pantry) {
   const out = {};
   if (!pantry?.length) return out;
-  const rows = pantry.map((p) => ({ p, words: _normalizeRecipeWords(p.name), e: expiryStatus(p.expiresAt) })).filter((r) => r.words.length);
   for (const f of MEAL_FOODS) {
-    const names = mealShopNames(f.name).map(_normalizeRecipeWords).filter((w) => w.length);
-    let best = null;
-    for (const r of rows) {
-      if (!names.some((n) => _containsPhrase(r.words, n))) continue;
-      const live = r.e.status !== 'expired';
-      const d = r.e.daysLeft ?? 9999;
-      if (!best || (live && !best.live) || (live === best.live && d < best.d)) best = { name: r.p.name, daysLeft: r.e.daysLeft, status: r.e.status, frozen: !!r.p.frozen, live, d };
-    }
-    if (best) out[f.name] = best;
+    const p = pantryMatch(mealShopNames(f.name), pantry);
+    if (!p) continue;
+    const e = expiryStatus(p.expiresAt);
+    out[f.name] = { id: p.id, name: p.name, daysLeft: e.daysLeft, status: e.status, frozen: !!p.frozen };
   }
   return out;
 }
@@ -20804,6 +20880,7 @@ function MealTreeView({ day, activeDate }) {
   const [costOpen, setCostOpen] = useState(null); // `${slot}:${optionId}` whose price breakdown is open
   const [extras, setExtras] = useState({});       // `${slot}:${optionId}` -> ingredients you added to that recipe
   const [adding, setAdding] = useState(null);     // { key, text, busy, items, unknown, error }
+  const [usedUp, setUsedUp] = useState([]);       // pantry items the meal just logged may have finished: [{ id, name }]
   const [weights, setWeights] = useState([]);
   const [howOpen, setHowOpen] = useState(false);
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
@@ -20832,12 +20909,7 @@ function MealTreeView({ day, activeDate }) {
       setLoaded(true);
       // Extras that only change the order of suggestions and the stall note.
       const prev = await Promise.all([1, 2].map((n) => storage.get(`mealtree:${addDays(date, -n)}`)));
-      const stock = [];
-      for (const k of await storage.list('pantry:')) {
-        const p = await storage.get(k); if (!(p && p.name && p.status === 'in-stock' && !p.consumedAt)) continue;
-        const sorted = pantryAutoFreeze(p); if (sorted !== p) await storage.set(k, sorted); // "frozen ..." starts in the freezer
-        stock.push(sorted);
-      }
+      const stock = (await loadPantry({ inStockOnly: true })).filter((p) => p.name && !p.consumedAt);
       const rs = [];
       for (const k of await storage.list('receipt:')) { const r = await storage.get(k); if (r?.items?.length) rs.push(r); }
       const book = await loadPriceBook();
@@ -20864,15 +20936,13 @@ function MealTreeView({ day, activeDate }) {
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
   const effortOf = (slot) => (MEAL_EFFORT_SLOTS.includes(slot) ? effort[slot] || 'mid' : null);
-  // How many of each recipe's foods look like something in the kitchen.
+  // The pantry item behind each table food, and how many of each recipe's foods are in the kitchen.
+  const stock = useMemo(() => mealPantryIndex(pantry), [pantry]);
   const coverage = useMemo(() => {
     const out = {};
-    if (!pantry.length) return out;
-    const has = {};
-    const inKitchen = (food) => (food in has ? has[food] : (has[food] = !!ingredientMatchesPantry(mealShortName(food), pantry)));
-    for (const s of MEAL_SLOTS) for (const o of MEAL_OPTIONS[s]) out[o.id] = o.parts.filter((p) => inKitchen(p[0])).length;
+    for (const sl of MEAL_SLOTS) for (const o of MEAL_OPTIONS[sl]) out[o.id] = o.parts.filter((pt) => stock[pt[0]]).length;
     return out;
-  }, [pantry]);
+  }, [stock]);
   // What a gram of each food costs, and which foods in the kitchen are about to expire.
   const prices = useMemo(() => {
     const out = {};
@@ -20880,7 +20950,6 @@ function MealTreeView({ day, activeDate }) {
     for (const f of MEAL_FOODS) { const pr = mealGramPrice(f, receipts, priceBook); if (pr) out[f.name] = pr; }
     return out;
   }, [receipts, priceBook]);
-  const stock = useMemo(() => mealPantryIndex(pantry), [pantry]);
   const urgent = useMemo(() => {
     const out = {};
     for (const f in stock) if (stock[f].status === 'soon') out[f] = stock[f].daysLeft;
@@ -20966,6 +21035,8 @@ function MealTreeView({ day, activeDate }) {
     await storage.set(`nutrition:${date}`, next);
     setEntries(next);
     await saveMt({ ...mt, done: { ...mt.done, [slot]: { label, at: Date.now(), ...(recipeId ? { id: recipeId } : {}) } } });
+    const maybe = []; for (const it of items) { const hit = stock[it.food]; if (hit && !maybe.some((x) => x.id === hit.id)) maybe.push({ id: hit.id, name: hit.name }); }
+    setUsedUp(maybe);
     setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setFlow((f) => f + 1);
     const nextSlot = MEAL_SLOTS.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
@@ -20999,6 +21070,12 @@ function MealTreeView({ day, activeDate }) {
     const list = (extras[key] || []).filter((_, j) => j !== k);
     const next = { ...extras }; if (list.length) next[key] = list; else delete next[key];
     saveExtras(next);
+  };
+  const finishPantryItem = async (id) => {
+    const p = await storage.get(`pantry:${id}`);
+    if (p) await storage.set(`pantry:${id}`, { ...p, status: 'consumed', consumedAt: Date.now() });
+    setPantry((prev) => prev.filter((x) => x.id !== id));
+    setUsedUp((prev) => prev.filter((x) => x.id !== id));
   };
   const readFree = async () => {
     setFree((f) => ({ ...f, busy: true, error: '' }));
@@ -21061,6 +21138,21 @@ function MealTreeView({ day, activeDate }) {
           ) : null}
         </div>
       </div>
+
+      {usedUp.length > 0 && (
+        <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4 mt-node" data-meal-usedup>
+          <div className="flex items-baseline justify-between gap-2 mb-2">
+            <span className="text-[13px] text-stone-200">Did that finish any of these?</span>
+            <button onClick={() => setUsedUp([])} data-meal-usedup-none className="text-[11px] mono text-stone-500 underline underline-offset-2 shrink-0">Still have them</button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {usedUp.map((x) => (
+              <button key={x.id} onClick={() => finishPantryItem(x.id)} data-meal-usedup-item={x.name} className="px-2.5 py-1.5 rounded-full border border-stone-700 text-[12px] text-stone-200 flex items-center gap-1"><Check size={12} className="text-amber-400" /> {x.name}</button>
+            ))}
+          </div>
+          <div className="text-[11px] text-stone-600 mt-2">Tap what is gone and it leaves your pantry.</div>
+        </div>
+      )}
 
       {/* The tree */}
       <div className="relative pl-7" key={flow}>
@@ -25541,11 +25633,7 @@ async function loadGapContext() {
   const history = Array.from(byName.values())
     .sort((x, y) => y.count - x.count || (y.lastDate > x.lastDate ? 1 : -1))
     .slice(0, 40);
-  const pantry = [];
-  for (const k of await storage.list('pantry:')) {
-    const it = await storage.get(k);
-    if (it && it.status === 'in-stock') pantry.push(it);
-  }
+  const pantry = await loadPantry({ inStockOnly: true });
   return { history, pantry };
 }
 
