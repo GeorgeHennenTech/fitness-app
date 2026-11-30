@@ -29189,10 +29189,40 @@ function calendarStatus(session, wo, when, inWindow) {
   if (when === 'past' && session && !rest && inWindow) return 'missed';
   return null;
 }
+// Food marks. A day is on target when calories land within 10% of the day's
+// target and protein reaches at least 90% of it.
+const CALENDAR_FOOD = { calLow: 0.9, calHigh: 1.1, protein: 0.9 };
+function calendarFoodTotals(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  let cal = 0, protein = 0;
+  for (const e of list) { cal += parseFloat(e?.cal) || 0; protein += parseFloat(e?.protein) || 0; }
+  return { cal, protein, count: list.length };
+}
+// 'hit' (both) | 'part' (one of the two) | 'off' (neither) | null (nothing
+// logged, a future day, or no target). Today is still in progress, so it is
+// only ever marked once it is a hit.
+function calendarFoodStatus(totals, target, when) {
+  if (!totals || !totals.count || !target || !(target.cal > 0) || when === 'future') return null;
+  const okCal = totals.cal >= target.cal * CALENDAR_FOOD.calLow && totals.cal <= target.cal * CALENDAR_FOOD.calHigh;
+  const okProtein = !(target.protein > 0) || totals.protein >= target.protein * CALENDAR_FOOD.protein;
+  if (okCal && okProtein) return 'hit';
+  if (when === 'today') return null;
+  return okCal || okProtein ? 'part' : 'off';
+}
+// The protein line of the daily list, from the goals: "205-215g" or "205g".
+function calendarProteinText(macros) {
+  const v = Object.values(macros || {}).map((m) => Math.round(parseFloat(m?.protein) || 0)).filter((x) => x > 0);
+  if (!v.length) return '';
+  const lo = Math.min(...v), hi = Math.max(...v);
+  return lo === hi ? `${lo}g` : `${lo}-${hi}g`;
+}
 // <<< CALENDAR DAY
 
 function CalendarView({ onPickDate, activeDate }) {
   useSchedule(); // subscribe to schedule swaps
+  const goals = useGoals();
+  const [foodMap, setFoodMap] = useState({}); // date -> calendarFoodTotals()
+  const [refeedInfo, setRefeedInfo] = useState(null); // { phase, maintenance } when the weekly refeed is on
   const todayStr = today();
   const [viewMonth, setViewMonth] = useState(() => {
     const d = new Date(activeDate + 'T12:00:00');
@@ -29231,6 +29261,19 @@ function CalendarView({ onPickDate, activeDate }) {
     }
     setEarliestEngagement(earliest);
 
+    // What was eaten each day, for the food marks.
+    const food = {};
+    for (const k of await storage.list('nutrition:')) {
+      const date = k.split(':')[1];
+      const t = calendarFoodTotals(await storage.get(k));
+      if (date && t.count) food[date] = t;
+    }
+    setFoodMap(food);
+    if (GOALS.refeed?.on) {
+      const [phase, m] = await Promise.all([storage.get('training:phase'), loadMaintenance()]);
+      setRefeedInfo({ phase, maintenance: m });
+    } else setRefeedInfo(null);
+
     setLoaded(true);
   }, []);
 
@@ -29257,6 +29300,21 @@ function CalendarView({ onPickDate, activeDate }) {
   const resolveDay = (dateStr) => calendarDayOf(workoutMap[dateStr], cycleDayFor(dateStr, cycleAnchor));
   const whenOf = (dateStr) => (dateStr < todayStr ? 'past' : dateStr === todayStr ? 'today' : 'future');
   const inWindow = (dateStr) => !!earliestEngagement && dateStr >= earliestEngagement;
+  // The same target Fuel shows for that date: the goal for its day type, raised on a refeed day.
+  const foodTargetOf = (sd) => {
+    const session = SCHEDULE[sd];
+    const base = goals.macros?.[session?.type] || goals.macros?.rest;
+    if (!base) return null;
+    if (goals.refeed?.on && refeedInfo?.phase === 'cut' && refeedInfo.maintenance && refeedDays(goals.refeed).includes(sd)) {
+      return refeedTargets(base, refeedInfo.maintenance.cal) || base;
+    }
+    return base;
+  };
+  const foodStatusOf = (dateStr) => calendarFoodStatus(foodMap[dateStr], foodTargetOf(resolveDay(dateStr)), whenOf(dateStr));
+  // Days this month that can be judged: past days with food logged, plus today once it is a hit.
+  const foodJudged = grid.filter((d) => d && foodMap[d] && (whenOf(d) === 'past' || foodStatusOf(d) === 'hit'));
+  const foodDays = foodJudged.length;
+  const foodHits = foodJudged.filter((d) => foodStatusOf(d) === 'hit').length;
 
   const goPrevMonth = () => {
     setViewMonth(({ year, month }) => month === 0 ? { year: year - 1, month: 11 } : { year, month: month - 1 });
@@ -29359,12 +29417,13 @@ function CalendarView({ onPickDate, activeDate }) {
             //   'missed'   → a past workout day with nothing checked
             //   null       → future / no marker / pre-tracking
             const status = calendarStatus(session, wo, whenOf(dateStr), inWindow(dateStr));
+            const food = foodStatusOf(dateStr);
 
             return (
               <button
                 key={dateStr}
                 onClick={() => onPickDate(dateStr)}
-                data-cal-day={dateStr} data-cal-status={status || ''} data-cal-sd={sd}
+                data-cal-day={dateStr} data-cal-status={status || ''} data-cal-sd={sd} data-cal-food={food || ''}
                 className={`relative aspect-square rounded-md flex flex-col items-center justify-center transition-all ${
                   isActive
                     ? 'ring-2 ring-amber-400 bg-stone-800'
@@ -29380,6 +29439,9 @@ function CalendarView({ onPickDate, activeDate }) {
                 <span className={`text-xs mono tabular ${isToday ? 'text-amber-400 font-semibold' : isPast ? 'text-stone-300' : 'text-stone-500'}`}>
                   {dayNum}
                 </span>
+                {food && (
+                  <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${food === 'hit' ? 'bg-sky-400' : food === 'part' ? 'border border-sky-400' : 'border border-rose-400'}`} />
+                )}
                 {status === 'complete' && (
                   <span className="absolute bottom-0.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-400">
                     <Check size={9} strokeWidth={3.5} className="text-stone-950" />
@@ -29415,6 +29477,15 @@ function CalendarView({ onPickDate, activeDate }) {
             Partial
           </span>
           <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-stone-600" />Missed</span>
+        </div>
+        <div className="flex items-center justify-center gap-3 mt-2 text-[11px] mono text-stone-500 flex-wrap" data-cal-food-legend>
+          <span className="text-stone-600">Food</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sky-400" />On target</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-sky-400" />One of two</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-rose-400" />Off</span>
+        </div>
+        <div className="text-center text-[11px] text-stone-600 mt-1.5 leading-snug" data-cal-food-note>
+          {foodDays > 0 ? `On target ${foodHits} of ${foodDays} logged days this month. ` : ''}On target means calories within 10% of that day's target and protein at 90% or more. Days with nothing logged get no mark.
         </div>
       </div>
 
@@ -29481,7 +29552,7 @@ function CalendarView({ onPickDate, activeDate }) {
           <li className="flex gap-2"><span className="text-amber-400">▸</span> No phone first 30 min</li>
           <li className="flex gap-2"><span className="text-amber-400">▸</span> Chin tucks + band pull-aparts · 5 min</li>
           <li className="flex gap-2"><span className="text-amber-400">▸</span> Cold shower finish · 60-90 sec</li>
-          <li className="flex gap-2"><span className="text-amber-400">▸</span> 200-220g protein</li>
+          {calendarProteinText(goals.macros) && <li className="flex gap-2" data-cal-protein><span className="text-amber-400">▸</span> {calendarProteinText(goals.macros)} protein</li>}
           <li className="flex gap-2"><span className="text-amber-400">▸</span> 5g creatine</li>
           <li className="flex gap-2"><span className="text-amber-400">▸</span> 3-4L water</li>
           <li className="flex gap-2"><span className="text-amber-400">▸</span> Sleep 10:00-10:30 PM → 6:00-6:30 AM</li>
