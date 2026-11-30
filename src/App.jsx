@@ -27586,18 +27586,117 @@ function NutritionView({ day, activeDate, setActiveDate }) {
 // merge is at the catalog level, so all cost/micros/prepped/composed logic is
 // preserved exactly. "Type" here is the meaningful split: one-tap meals vs.
 // individual foods; both support macro-only entries.
+// >>> PREP GUIDE
+// How long cooked, prepped food keeps. Pure data and helpers, lifted by
+// tests/prep-guide.test.mjs. fridge = [min, max] days at 40 F or below.
+// freezer = [min, max] months at 0 F or below, or null when the source says
+// not to freeze it. Freezer times are for quality only: food kept frozen stays
+// safe. src: 'usda' = FoodSafety.gov Cold Food Storage Chart (reviewed
+// 2023-09-19), 'unl' = University of Nebraska-Lincoln Home Food Storage Chart,
+// 'rule' = no row of its own in either chart, so the general leftovers rule
+// (3 to 4 days, 3 to 4 months) is used.
+const PREP_SOURCES = {
+  usda: { label: 'FoodSafety.gov chart', url: 'https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts' },
+  unl: { label: 'Univ. of Nebraska chart', url: 'https://food.unl.edu/free-resource/food-storage/' },
+  rule: { label: 'general leftovers rule', url: 'https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts' },
+};
+const PREP_GUIDE = [
+  { id: 'eggs', name: 'Hard-boiled eggs', fridge: [7, 7], freezer: null, src: 'usda', note: 'Do not freeze.' },
+  { id: 'sausage', name: 'Fully cooked sausage (chicken, turkey, pork)', fridge: [7, 7], freezer: [1, 2], src: 'usda' },
+  { id: 'muffins', name: 'Muffins and baked oat cups', fridge: [7, 10], freezer: [6, 6], src: 'unl', note: 'Chart row is for store-baked muffins; homemade may not last as long.' },
+  { id: 'bread', name: 'Bread, wraps, pitas, bagels', fridge: [14, 21], freezer: [3, 5], src: 'unl', note: 'Store-baked. Not a meal on its own, but it will not limit a prep.' },
+  { id: 'quiche', name: 'Quiche and egg bakes', fridge: [3, 5], freezer: [2, 3], src: 'usda' },
+  { id: 'deli', name: 'Deli meat, opened or sliced', fridge: [3, 5], freezer: [1, 2], src: 'usda' },
+  { id: 'meat', name: 'Cooked chicken, turkey, beef or pork', fridge: [3, 4], freezer: [2, 6], src: 'usda' },
+  { id: 'beans', name: 'Cooked beans and lentils', fridge: [3, 4], freezer: [6, 6], src: 'unl' },
+  { id: 'soup', name: 'Soups, stews and chili', fridge: [3, 4], freezer: [2, 3], src: 'usda' },
+  { id: 'eggcass', name: 'Egg casseroles and breakfast burritos', fridge: [3, 4], freezer: [2, 3], src: 'usda' },
+  { id: 'bowls', name: 'Mixed meals: rice bowls, burritos, casseroles', fridge: [3, 4], freezer: [2, 3], src: 'unl' },
+  { id: 'fish', name: 'Cooked fish and shrimp', fridge: [3, 4], freezer: [2, 3], src: 'unl', note: 'Covered by the chart row for leftovers with fish.' },
+  { id: 'nuggets', name: 'Chicken nuggets or patties, cooked', fridge: [3, 4], freezer: [1, 3], src: 'usda' },
+  { id: 'pizza', name: 'Pizza', fridge: [3, 4], freezer: [1, 2], src: 'usda' },
+  { id: 'rice', name: 'Cooked rice and grains', fridge: [3, 4], freezer: [3, 4], src: 'rule', note: 'Cool it fast and get it in the fridge within 2 hours.' },
+  { id: 'pasta', name: 'Cooked pasta', fridge: [3, 4], freezer: [3, 4], src: 'rule' },
+  { id: 'veg', name: 'Cooked vegetables and potatoes', fridge: [3, 4], freezer: [3, 4], src: 'rule', note: 'Safe to freeze, but watery vegetables turn soft.' },
+  { id: 'oats', name: 'Overnight oats and cooked oatmeal', fridge: [3, 4], freezer: [3, 4], src: 'rule' },
+  { id: 'salad', name: 'Chicken, tuna, egg or pasta salad', fridge: [3, 4], freezer: null, src: 'usda', note: 'Does not freeze well.' },
+];
+// by 'fridge': longest in the fridge first. by 'freezer': longest in the
+// freezer first, with the ones you should not freeze last. Ties keep the other
+// measure as the tiebreak, then the name.
+function prepGuideSort(list, by) {
+  const fr = (x) => x.fridge[1], fz = (x) => (x.freezer ? x.freezer[1] : -1);
+  const a = by === 'freezer' ? fz : fr, b = by === 'freezer' ? fr : fz;
+  return [...list].sort((x, y) => a(y) - a(x) || b(y) - b(x) || x.name.localeCompare(y.name));
+}
+// Servings to make for the fridge: one for every day it keeps (the top of the
+// range), times how many you eat a day. Anything past that goes in the freezer.
+function prepServings(item, perDay) { return item.fridge[1] * Math.max(1, Math.round(perDay) || 1); }
+function prepRangeText(r, unit) {
+  const u = (n) => `${unit}${n === 1 ? '' : 's'}`;
+  if (unit === 'day' && r[0] === r[1] && r[1] % 7 === 0) return `${r[1] / 7} week${r[1] === 7 ? '' : 's'}`;
+  if (unit === 'day' && r[0] % 7 === 0 && r[1] % 7 === 0) return `${r[0] / 7} to ${r[1] / 7} weeks`;
+  return r[0] === r[1] ? `${r[1]} ${u(r[1])}` : `${r[0]} to ${r[1]} ${unit}s`;
+}
+// <<< PREP GUIDE
+
+function PrepGuide() {
+  const [by, setBy] = useState('fridge');
+  const [perDay, setPerDay] = useState(1);
+  const list = prepGuideSort(PREP_GUIDE, by);
+  return (
+    <div data-prep-guide>
+      <div className="text-sm text-stone-300 leading-snug mb-3">How long prepped food keeps, so you know how many servings to cook at once and what to freeze.</div>
+      <div className="grid grid-cols-2 gap-2 mb-3">
+        <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1" role="tablist" aria-label="Order by">
+          {[['fridge', 'Fridge'], ['freezer', 'Freezer']].map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={by === id} onClick={() => setBy(id)} data-prep-sort={id}
+              className={`flex-1 mono text-[11px] py-1.5 rounded-md ${by === id ? 'bg-stone-800 text-amber-400' : 'text-stone-500'}`}>{label}</button>
+          ))}
+        </div>
+        <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1" role="tablist" aria-label="How often you eat it">
+          {[[1, 'Once a day'], [2, 'Twice a day']].map(([n, label]) => (
+            <button key={n} role="tab" aria-selected={perDay === n} onClick={() => setPerDay(n)} data-prep-perday={n}
+              className={`flex-1 mono text-[11px] py-1.5 rounded-md ${perDay === n ? 'bg-stone-800 text-amber-400' : 'text-stone-500'}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        {list.map((x) => (
+          <div key={x.id} className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5" data-prep-item={x.id}>
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="text-sm text-stone-100 leading-snug">{x.name}</div>
+              <div className="mono text-[11px] text-amber-400 shrink-0" data-prep-servings>up to {prepServings(x, perDay)} servings</div>
+            </div>
+            <div className="mono text-[11px] text-stone-400 mt-1 flex flex-wrap gap-x-3">
+              <span>Fridge <span className="text-stone-200">{prepRangeText(x.fridge, 'day')}</span></span>
+              <span className="flex items-center gap-1"><Snowflake size={10} className={x.freezer ? 'text-sky-400' : 'text-stone-600'} />{x.freezer ? <>Freezer <span className="text-stone-200">{prepRangeText(x.freezer, 'month')}</span></> : <span className="text-rose-300">Do not freeze</span>}</span>
+            </div>
+            {x.note && <div className="text-[11px] text-stone-500 mt-1 leading-snug">{x.note}</div>}
+            <div className="text-[10px] text-stone-600 mt-1">{x.src === 'rule' ? 'Not listed on its own; uses the ' : ''}<a href={PREP_SOURCES[x.src].url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{PREP_SOURCES[x.src].label}</a></div>
+          </div>
+        ))}
+      </div>
+      <div className="text-[11px] text-stone-500 leading-snug mt-3" data-prep-notes>
+        Servings are for the fridge: one for every day the food keeps, at the top of the range. Cook more than that and freeze the extra the day you make it. Fridge times assume 40°F or colder and food put away within 2 hours of cooking. Freezer times are about quality only; food kept frozen at 0°F stays safe.
+      </div>
+    </div>
+  );
+}
+
 function LibraryView() {
   const [query, setQuery] = useState('');
   // Everything you eat lives here: full recipes, saved meals, single foods.
   // The last filter is remembered between visits.
   const [typeFilter, setTypeFilterRaw] = useState(() => {
     if (SHARE_INBOX) return 'recipes';
-    try { const v = window.localStorage.getItem('sft:ui:libraryFilter'); return ['recipes', 'meals', 'foods'].includes(v) ? v : 'recipes'; } catch { return 'recipes'; }
+    try { const v = window.localStorage.getItem('sft:ui:libraryFilter'); return ['recipes', 'meals', 'foods', 'prep'].includes(v) ? v : 'recipes'; } catch { return 'recipes'; }
   });
   const setTypeFilter = (v) => { setTypeFilterRaw(v); try { window.localStorage.setItem('sft:ui:libraryFilter', v); } catch {} };
   const showRecipes = typeFilter === 'recipes';
   const showMeals = typeFilter === 'meals';
   const showFoods = typeFilter === 'foods';
+  const showPrep = typeFilter === 'prep';
 
   return (
     <div>
@@ -27607,6 +27706,7 @@ function LibraryView() {
           { id: 'recipes', label: 'Recipes' },
           { id: 'meals', label: 'Meals' },
           { id: 'foods', label: 'Foods' },
+          { id: 'prep', label: 'Prep guide' },
         ].map((s) => (
           <button
             key={s.id}
@@ -27621,7 +27721,7 @@ function LibraryView() {
       </div>
 
       {/* Shared search */}
-      {!showRecipes && (
+      {!showRecipes && !showPrep && (
       <div className="relative mb-3">
         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
         <input
@@ -27649,6 +27749,7 @@ function LibraryView() {
         </div>
       )}
       {showFoods && <FoodsLibrary externalQuery={query} compact />}
+      {showPrep && <PrepGuide />}
     </div>
   );
 }
