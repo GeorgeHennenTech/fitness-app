@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PRICE LIST'), b = src.indexOf('// <<< PRICE LIST');
 assert.ok(a >= 0 && b > a, 'could not find the PRICE LIST block');
-const P = new Function(`${src.slice(a, b)}\nreturn { WHOLE_FOODS, WHOLE_FOOD_LIST, BLS_FOODS, blsPrice, priceStamp, priceListRows, priceRefreshPlan };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { WHOLE_FOODS, WHOLE_FOOD_LIST, BLS_FOODS, blsPrice, priceStamp, priceListRows, priceRefreshPlan, priceCheckMatch, priceCheckLine, priceCheckSummary };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -66,6 +66,48 @@ test('a refresh never touches a price you typed', () => {
   assert.ok(plan.ai.includes('gochujang paste') && plan.ai.includes('greek yogurt'));
   const fresh = P.priceRefreshPlan({});
   assert.equal(fresh.bls.length + fresh.ai.length, P.WHOLE_FOOD_LIST.length);
+});
+
+const book = {
+  'chicken breast': { perGram: 4.099 / 453.6, source: 'estimate', via: 'bls' },
+  'ground beef': { perGram: 6.755 / 453.6, source: 'estimate', via: 'bls' },
+  'lean ground beef': { perGram: 8.401 / 453.6, source: 'estimate', via: 'bls' },
+  eggs: { perGram: 2.32 / 600, perEach: 2.32 / 12, source: 'estimate', via: 'bls' },
+  'greek yogurt': { perGram: 0.0055, source: 'estimate', via: 'ai' },
+  salmon: { perGram: 0.02, source: 'manual' },
+};
+
+test('a receipt line finds the most specific food on the price list', () => {
+  assert.equal(P.priceCheckMatch('Boneless Skinless Chicken Breasts', book).key, 'chicken breast');
+  assert.equal(P.priceCheckMatch('Lean Ground Beef 93/7', book).key, 'lean ground beef');
+  assert.equal(P.priceCheckMatch('Ground Beef 80/20', book).key, 'ground beef');
+  assert.equal(P.priceCheckMatch('Large Eggs', book).key, 'eggs');
+  assert.equal(P.priceCheckMatch('Atlantic Salmon Fillet', book), null); // a price you typed is not a reference
+  assert.equal(P.priceCheckMatch('Paper Towels', book), null);
+});
+
+test('paid against typical, by weight or by count', () => {
+  const chicken = P.priceCheckLine({ name: 'Chicken Breast', qty: 3.2, unit: 'lb', totalPrice: 15.97 }, book);
+  near(chicken.paid, 15.97 / 3.2, 0.001); near(chicken.typical, 4.099, 0.001);
+  assert.equal(chicken.pct, 22); assert.equal(chicken.verdict, 'over'); assert.equal(chicken.via, 'bls'); assert.equal(chicken.per, 'lb');
+  near(chicken.typicalTotal, 4.099 * 3.2, 0.01);
+  const eggs = P.priceCheckLine({ name: 'Eggs Large', qty: 1, unit: 'dozen', totalPrice: 1.99 }, book);
+  assert.equal(eggs.per, 'each'); assert.equal(eggs.pct, -14); assert.equal(eggs.verdict, 'under');
+  const yog = P.priceCheckLine({ name: 'Greek Yogurt Plain', qty: 32, unit: 'oz', totalPrice: 5.19 }, book);
+  assert.equal(yog.via, 'estimate'); assert.equal(yog.verdict, 'typical');
+  // Not comparable: no price, no usable amount, or a gap too big to be the same thing.
+  assert.equal(P.priceCheckLine({ name: 'Chicken Breast', qty: 1, unit: 'lb', totalPrice: 0 }, book), null);
+  assert.equal(P.priceCheckLine({ name: 'Chicken Breast', qty: 1, unit: 'ea', totalPrice: 12 }, book), null); // no per-item price for chicken
+  assert.equal(P.priceCheckLine({ name: 'Chicken Breast', qty: 1, unit: 'oz', totalPrice: 4 }, book), null);  // $64 a pound: a mis-read line
+  assert.equal(P.priceCheckLine({ name: 'Dish Soap', qty: 1, unit: 'ea', totalPrice: 3 }, book), null);
+});
+
+test('a basket is summed against what it would cost at typical prices', () => {
+  const sum = P.priceCheckSummary([{ items: [{ name: 'Chicken Breast', qty: 3.2, unit: 'lb', totalPrice: 15.97 }, { name: 'Eggs Large', qty: 1, unit: 'dozen', totalPrice: 1.99 }, { name: 'Dish Soap', qty: 1, unit: 'ea', totalPrice: 3 }] }, { items: [] }, null], book);
+  assert.equal(sum.lines.length, 2); assert.equal(sum.bls, 2);
+  near(sum.paid, 17.96, 0.001); near(sum.typical, 4.099 * 3.2 + 2.32, 0.01); near(sum.diff, sum.paid - sum.typical, 1e-9);
+  assert.equal(sum.pct, 16);
+  assert.deepEqual(P.priceCheckSummary([], book).lines, []); assert.equal(P.priceCheckSummary(undefined, book).pct, 0);
 });
 
 console.log(`\n${n} price list tests passed`);

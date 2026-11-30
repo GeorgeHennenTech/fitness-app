@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> BMR CALCULATOR'), b = src.indexOf('// <<< BMR CALCULATOR');
 assert.ok(a >= 0 && b > a, 'could not find the BMR CALCULATOR block');
-const { bmrCalc, bmrNormalize } = new Function(`${src.slice(a, b)}\nreturn { bmrCalc, bmrNormalize };`)();
+const { bmrCalc, bmrNormalize, bmrFollow } = new Function(`${src.slice(a, b)}\nreturn { bmrCalc, bmrNormalize, bmrFollow };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -54,6 +54,23 @@ test('empty or out-of-range entries are ignored, not calculated', () => {
   const r = bmrCalc({ units: 'us', sex: 'male', age: '300', weight: '5', heightFt: '0', heightIn: '3', bf: '90' });
   assert.deepEqual(r.values, { sex: 'male', age: null, weight: null, height: null, bf: null });
   assert.equal(r.best, null);
+});
+
+test('the calculator follows the newest scan or weigh-in unless you typed your own', () => {
+  const inputs = { units: 'us', sex: 'male', age: '27', weight: '227.4', heightFt: '6', heightIn: '5', bf: '21.2' };
+  const scan = { weight: 221.6, bf: 19.4, lean: 178.6, source: 'InBody scan' };
+  assert.deepEqual(bmrFollow(inputs, scan), { ...inputs, weight: '221.6', bf: '19.4', fromBody: 'InBody scan' });
+  // A weigh-in with no body fat keeps the body fat you had.
+  assert.deepEqual(bmrFollow(inputs, { weight: 224, bf: null, lean: 176.5, leanEstimated: true, source: 'weigh-in' }), { ...inputs, weight: '224', fromBody: 'weigh-in' });
+  // Measured lean mass with no percentage gives one.
+  assert.equal(bmrFollow(inputs, { weight: 200, bf: null, lean: 170, source: 'InBody scan' }).bf, '15');
+  // Metric calculators get kilograms.
+  assert.equal(bmrFollow({ ...inputs, units: 'metric', weight: '103.1' }, scan).weight, '100.5');
+  // No change, following off, or a calculator that was never filled in: nothing to save.
+  assert.equal(bmrFollow({ ...inputs, weight: '221.6', bf: '19.4' }, scan), null);
+  assert.equal(bmrFollow({ ...inputs, follow: false }, scan), null);
+  assert.equal(bmrFollow({ ...inputs, weight: '' }, scan), null);
+  assert.equal(bmrFollow(null, scan), null); assert.equal(bmrFollow(inputs, null), null);
 });
 
 console.log(`\n${n} BMR tests passed`);

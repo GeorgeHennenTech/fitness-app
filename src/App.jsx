@@ -3701,7 +3701,58 @@ function oneRmRows(planTracked, estimates, tested) {
   return names.map((name) => ({ name, inPlan: inPlan.has(name), est: estimates?.[name] || null, tested: tested?.[name] || null }))
     .filter((r) => r.inPlan || r.est || r.tested);
 }
+// Best estimate per day for each lift, oldest first: { name: [{ date, value }] }.
+function oneRmSeries(workouts) {
+  const by = {};
+  for (const { date, entry } of workouts || []) {
+    const sets = entry?.sets || entry || {};
+    for (const name of Object.keys(sets)) {
+      if (!Array.isArray(sets[name])) continue;
+      let best = 0;
+      for (const st of sets[name]) best = Math.max(best, oneRmEstimate(st?.weight, st?.reps));
+      if (best > 0) (by[name] = by[name] || []).push({ date, value: Math.round(best) });
+    }
+  }
+  for (const name of Object.keys(by)) by[name].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return by;
+}
 // <<< ONE REP MAX
+// >>> BODY EXTRAS
+// Pure helpers for the Body tab, lifted by tests/body-extras.test.mjs.
+// Four checkpoints between the baseline and target weight in Body goals, each
+// with whether it is reached and, at the goal pace, about when it would be.
+function goalMilestones(goals, latestWeight, todayStr, addDaysFn) {
+  const b = parseFloat(goals?.baseline), t = parseFloat(goals?.target);
+  if (!(b > 0) || !(t > 0) || b === t) return [];
+  const losing = t < b;
+  const pace = ((parseFloat(goals.weeklyLossMin) || 0) + (parseFloat(goals.weeklyLossMax) || 0)) / 2;
+  const cur = latestWeight > 0 ? latestWeight : b;
+  return [0.25, 0.5, 0.75, 1].map((f) => {
+    const weight = Math.round((b + (t - b) * f) * 10) / 10;
+    const hit = latestWeight > 0 && (losing ? latestWeight <= weight : latestWeight >= weight);
+    const weeks = pace > 0 ? Math.abs(cur - weight) / pace : null;
+    return { pct: Math.round(f * 100), weight, hit, eta: !hit && weeks != null && addDaysFn ? addDaysFn(todayStr, Math.round(weeks * 7)) : null };
+  });
+}
+// Tape measurements from the weigh-in log: the newest value of each, and how far it has moved.
+const TAPE_FIELDS = [['waist', 'Waist'], ['chest', 'Chest'], ['hips', 'Hips'], ['arm', 'Arm'], ['thigh', 'Thigh'], ['neck', 'Neck']];
+function tapeSummary(entries) {
+  const out = [];
+  for (const [key, label] of TAPE_FIELDS) {
+    const series = (entries || []).map((e) => ({ date: e?.date, value: parseFloat(e?.[key]) })).filter((x) => x.date && x.value > 0)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    if (!series.length) continue;
+    const first = series[0], latest = series[series.length - 1];
+    out.push({ key, label, latest: latest.value, latestDate: latest.date, first: first.value, firstDate: first.date, change: series.length > 1 ? Math.round((latest.value - first.value) * 10) / 10 : null, series });
+  }
+  return out;
+}
+// The muscles furthest under their weekly set minimum, worst first.
+function underTargetMuscles(counts, targets, limit = 6) {
+  return Object.keys(targets || {}).map((m) => ({ muscle: m, sets: counts?.[m] || 0, min: targets[m].min, short: targets[m].min - (counts?.[m] || 0) }))
+    .filter((x) => x.min > 0 && x.short > 0).sort((a, b) => b.short - a.short || a.muscle.localeCompare(b.muscle)).slice(0, limit);
+}
+// <<< BODY EXTRAS
 let ONE_RM = {};
 const _oneRmListeners = new Set();
 async function loadOneRm() { const v = await storage.get('lifts:1rm'); ONE_RM = v && typeof v === 'object' ? v : {}; _oneRmListeners.forEach((fn) => fn()); return ONE_RM; }
@@ -4278,6 +4329,20 @@ function bmrCalc(input) {
   const have = (id) => results.find((r) => r.id === id && r.kcal != null) || null;
   return { values, results, best: have('katch') || have('mifflin') };
 }
+// Keeps the calculator's weight and body fat in step with the newest scan or
+// weigh-in. latest: { weight (lb), bf (%), lean (lb), leanEstimated, source }.
+// Returns the inputs to save, or null when nothing should change: following is
+// off, the calculator has never been filled in, or the numbers already match.
+function bmrFollow(inputs, latest) {
+  if (!inputs || inputs.follow === false || !latest || !(latest.weight > 0)) return null;
+  if (String(inputs.weight ?? '') === '') return null;
+  const r1 = (v) => String(Math.round(v * 10) / 10);
+  const weight = r1(inputs.units === 'metric' ? latest.weight / 2.20462 : latest.weight);
+  const pct = latest.bf > 0 ? latest.bf : latest.lean > 0 && !latest.leanEstimated ? (1 - latest.lean / latest.weight) * 100 : null;
+  const bf = pct != null && pct > 0 && pct < 70 ? r1(pct) : String(inputs.bf ?? '');
+  if (weight === String(inputs.weight) && bf === String(inputs.bf ?? '')) return null;
+  return { ...inputs, weight, bf, fromBody: latest.source || 'entry' };
+}
 // <<< BMR CALCULATOR
 
 // The calculator's best-fit result, or null when it has not been filled in.
@@ -4317,7 +4382,7 @@ function BmrCalculator() {
   const update = (patch) => {
     setForm((f) => {
       const next = { ...f, ...patch };
-      if ('weight' in patch || 'bf' in patch) delete next.fromBody;
+      if ('weight' in patch || 'bf' in patch) { delete next.fromBody; if (!('follow' in patch)) next.follow = false; } // your own numbers stay put
       Promise.resolve(storage.set('bmr:inputs', next)).then(bustBodyComp);
       return next;
     });
@@ -4408,9 +4473,24 @@ function BmrCalculator() {
               <input type="number" inputMode="decimal" value={form.bf} onChange={(e) => update({ bf: e.target.value })} placeholder="%" className={inputClass} />
             </label>
           </div>
-          {form.fromBody && (
-            <div className="text-[11px] text-stone-500">Weight{form.bf !== '' ? ' and body fat' : ''} filled in from your latest {form.fromBody}. Change them if they are off.</div>
-          )}
+          <div className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5" data-bmr-follow={form.follow === false ? 'off' : 'on'}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] text-stone-200">Follow my newest scan or weigh-in</span>
+              <div className="flex gap-1 shrink-0">
+                <button data-bmr-follow-on onClick={() => {
+                  const synced = bmrFollow({ ...form, follow: true, weight: form.weight === '' ? '0' : form.weight }, bodyComp);
+                  update(synced ? { follow: true, weight: synced.weight, bf: synced.bf, fromBody: synced.fromBody } : { follow: true });
+                }} className={seg(form.follow !== false)} style={{ flex: 'none', padding: '4px 12px' }}>On</button>
+                <button data-bmr-follow-off onClick={() => update({ follow: false })} className={seg(form.follow === false)} style={{ flex: 'none', padding: '4px 12px' }}>Off</button>
+              </div>
+            </div>
+            <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">
+              {form.follow === false
+                ? 'Off: weight and body fat stay as you typed them.'
+                : form.fromBody ? `On: weight${form.bf !== '' ? ' and body fat' : ''} came from your latest ${form.fromBody} and will update with each new one. Typing your own turns this off.`
+                : 'On: weight and body fat update with each new scan or weigh-in. Typing your own turns this off.'}
+            </div>
+          </div>
           {stale && (
             <div className="text-[12px] text-amber-300 flex items-center justify-between gap-3">
               <span>Your latest {bodyComp.source} is {form.units === 'metric' ? `${Math.round((latestLb / BMR_LB_PER_KG) * 10) / 10} kg` : `${Math.round(latestLb * 10) / 10} lb`}.</span>
@@ -4732,6 +4812,49 @@ function priceRefreshPlan(book) {
   const blsNames = new Set(BLS_FOODS.map((f) => f.name));
   const ai = [...new Set([...WHOLE_FOOD_LIST.map((f) => f.name), ...Object.keys(b)])].filter((n) => !blsNames.has(n) && !mine(n));
   return { bls, ai };
+}
+// Price check: what you paid on a receipt against the price list.
+const PRICE_CHECK = { band: 10, low: 0.25, high: 4 }; // within ±10% is "about typical"; outside 0.25x to 4x is treated as a bad match
+const PRICE_UNIT_GRAMS = { lb: 453.6, lbs: 453.6, pound: 453.6, pounds: 453.6, oz: 28.35, ounce: 28.35, ounces: 28.35, g: 1, gram: 1, grams: 1, kg: 1000, ml: 1, l: 1000, liter: 1000, gal: 3900, gallon: 3900, 'fl oz': 30.6, qt: 975, pt: 490 };
+const PRICE_COUNT_UNITS = { ea: 1, each: 1, ct: 1, count: 1, '': 1, pc: 1, piece: 1, pieces: 1, whole: 1, dozen: 12, doz: 12, dz: 12 };
+const priceTokens = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9% ]+/g, ' ').split(/\s+/).filter(Boolean).map((w) => (w.length > 3 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 3 && w.endsWith('es') && !w.endsWith('ses') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+// The price list entry for a receipt line: the longest list name whose every
+// word appears in the line. Prices you typed are skipped (they are your own).
+function priceCheckMatch(itemName, book) {
+  const have = new Set(priceTokens(itemName));
+  let best = null;
+  for (const key of Object.keys(book || {})) {
+    const e = book[key];
+    if (!e || e.source === 'manual' || !((e.perGram > 0) || (e.perEach > 0))) continue;
+    const words = priceTokens(key);
+    if (!words.length || !words.every((w) => have.has(w))) continue;
+    if (!best || words.length > best.words || (words.length === best.words && key.length > best.key.length)) best = { key, entry: e, words: words.length };
+  }
+  return best;
+}
+// One receipt line. Null when it cannot be compared (no match, no usable amount, or a mismatch too big to believe).
+function priceCheckLine(item, book) {
+  const total = parseFloat(item?.totalPrice), qty = parseFloat(item?.qty) || 1;
+  if (!(total > 0)) return null;
+  const m = priceCheckMatch(item.name, book);
+  if (!m) return null;
+  const unit = String(item.unit || '').toLowerCase().trim();
+  let paid = null, typical = null, per = '';
+  if (PRICE_UNIT_GRAMS[unit] && m.entry.perGram > 0) { paid = total / (qty * PRICE_UNIT_GRAMS[unit]) * 453.6; typical = m.entry.perGram * 453.6; per = 'lb'; }
+  else if (unit in PRICE_COUNT_UNITS && m.entry.perEach > 0) { paid = total / (qty * PRICE_COUNT_UNITS[unit]); typical = m.entry.perEach; per = 'each'; }
+  if (!(paid > 0) || !(typical > 0)) return null;
+  const ratio = paid / typical;
+  if (ratio < PRICE_CHECK.low || ratio > PRICE_CHECK.high) return null;
+  const pct = Math.round((ratio - 1) * 100);
+  return { name: item.name, food: m.key, paid, typical, per, pct, verdict: pct > PRICE_CHECK.band ? 'over' : pct < -PRICE_CHECK.band ? 'under' : 'typical',
+    via: m.entry.via === 'bls' ? 'bls' : 'estimate', paidTotal: total, typicalTotal: total / ratio };
+}
+// A set of receipts: the comparable lines, and what the same basket would cost at typical prices.
+function priceCheckSummary(receipts, book) {
+  const lines = [];
+  for (const r of receipts || []) for (const it of r?.items || []) { const l = priceCheckLine(it, book); if (l) lines.push(l); }
+  const paid = lines.reduce((t, l) => t + l.paidTotal, 0), typical = lines.reduce((t, l) => t + l.typicalTotal, 0);
+  return { lines, paid, typical, diff: paid - typical, pct: typical > 0 ? Math.round((paid / typical - 1) * 100) : 0, bls: lines.filter((l) => l.via === 'bls').length };
 }
 // <<< PRICE LIST
 
@@ -6205,6 +6328,11 @@ async function loadBodyComp() {
   }
   // Katch-McArdle when there's no measured BMR for this exact entry.
   if (!latest.bmr && latest.lean) latest.bmr = Math.round(370 + 21.6 * (latest.lean / LB_PER_KG));
+  // The calculator follows the newest scan or weigh-in unless you typed your own numbers.
+  try {
+    const synced = bmrFollow(await storage.get('bmr:inputs'), latest);
+    if (synced) await storage.set('bmr:inputs', synced);
+  } catch (e) { /* the calculator just keeps its old numbers */ }
   // A number worked out in Settings → BMR Calculator outranks both.
   const calc = await loadCalcBmr();
   if (calc) { latest.bmr = calc.kcal; latest.bmrSource = 'calculator'; }
@@ -8150,6 +8278,7 @@ function ReceiptList({ receipts, loaded, onAddNew, onPick }) {
         </div>
       ) : (
         <>
+          {thisMonth.length > 0 && <PriceCheckCard receipts={thisMonth} title="Price check · this month" />}
           <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2 px-1">All Receipts</div>
           {receipts.map((r) => (
             <button
@@ -8674,6 +8803,56 @@ function ItemEditor({ item, onChange, onRemove }) {
 // ─────────────────────────────────────────────────────────────────────────────
 // ReceiptDetail — view + edit a saved receipt
 // ─────────────────────────────────────────────────────────────────────────────
+// Spend: how what you paid compares with the price list in Settings.
+function PriceCheckCard({ receipts, title, showLines }) {
+  const [book, setBook] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { let c = false; loadPriceBook().then((b) => { if (!c) setBook(b); }); return () => { c = true; }; }, []);
+  if (!book) return null;
+  const hasPrices = Object.values(book).some((e) => e && e.source !== 'manual' && ((e.perGram > 0) || (e.perEach > 0)));
+  const sum = priceCheckSummary(receipts, book);
+  const itemCount = (receipts || []).reduce((t, r) => t + (r?.items?.length || 0), 0);
+  const tone = (v) => (v === 'over' ? 'text-rose-300 border-rose-400/40' : v === 'under' ? 'text-emerald-300 border-emerald-400/40' : 'text-stone-400 border-stone-700');
+  const overall = sum.pct > PRICE_CHECK.band ? 'over' : sum.pct < -PRICE_CHECK.band ? 'under' : 'typical';
+  return (
+    <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3" data-price-check={sum.lines.length}>
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">{title}</div>
+      {!hasPrices ? (
+        <div className="text-[12px] text-stone-400 mt-1.5 leading-snug">No reference prices yet. Open Settings → Food and prices → Ingredient prices and tap "Refresh current prices".</div>
+      ) : sum.lines.length === 0 ? (
+        <div className="text-[12px] text-stone-400 mt-1.5 leading-snug">None of these {itemCount} items could be compared. A line needs a food from the price list and a weight or count.</div>
+      ) : (
+        <>
+          <div className="flex items-baseline gap-2 mt-1" data-price-check-headline>
+            <span className={`display text-2xl font-semibold tabular ${overall === 'over' ? 'text-rose-300' : overall === 'under' ? 'text-emerald-300' : 'text-stone-100'}`}>{sum.pct > 0 ? '+' : ''}{sum.pct}%</span>
+            <span className="text-[13px] text-stone-300">{overall === 'typical' ? 'about typical prices' : `${fmtMoney(Math.abs(sum.diff))} ${sum.diff > 0 ? 'more' : 'less'} than typical`}</span>
+          </div>
+          <div className="mono text-[11px] text-stone-500 mt-1">{sum.lines.length} of {itemCount} items compared · {sum.bls} against US averages, {sum.lines.length - sum.bls} against estimates</div>
+          {showLines && (
+            <>
+              <button onClick={() => setOpen(!open)} data-price-check-toggle className="mono text-[11px] text-stone-400 underline underline-offset-2 mt-2">{open ? 'Hide the items' : 'Show the items'}</button>
+              {open && (
+                <div className="mt-2 divide-y divide-stone-800/70" data-price-check-lines>
+                  {[...sum.lines].sort((a, b) => b.pct - a.pct).map((l, i) => (
+                    <div key={i} className="py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13px] text-stone-200 truncate">{l.name}</div>
+                        <div className="mono text-[11px] text-stone-500">{fmtMoney(l.paid)}/{l.per} paid · {fmtMoney(l.typical)}/{l.per} {l.via === 'bls' ? 'US average' : 'estimate'}</div>
+                      </div>
+                      <span className={`mono text-[11px] rounded px-1.5 py-0.5 border shrink-0 ${tone(l.verdict)}`}>{l.pct > 0 ? '+' : ''}{l.pct}%</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          <div className="text-[11px] text-stone-600 mt-2 leading-snug">Compared with the prices in Settings. US averages are national, so your area may run higher or lower; estimates are rougher still. Brand, organic and sale items will swing this.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReceiptDetail({ receipt, onBack, onDelete, onUpdate }) {
   const [editing, setEditing] = useState(false);
   const [photo, setPhoto] = useState(null);
@@ -8775,6 +8954,8 @@ function ReceiptDetail({ receipt, onBack, onDelete, onUpdate }) {
           </div>
         )}
       </div>
+
+      <PriceCheckCard receipts={[receipt]} title="Price check" showLines />
 
       {/* Items grouped by category */}
       <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2 px-1">Line Items</div>
@@ -24324,11 +24505,12 @@ function BodyMapView() {
         ))}
       </div>
 
-      {/* Figure */}
-      <div className="bg-gradient-to-b from-stone-900/60 to-stone-900/20 border border-stone-800 rounded-xl p-4 mb-4">
+      {/* Figure, with the muscles furthest under target listed beside it */}
+      <div className="bg-gradient-to-b from-stone-900/60 to-stone-900/20 border border-stone-800 rounded-xl p-3 mb-4">
+        <div className="grid grid-cols-[minmax(0,150px)_1fr] gap-3 items-start">
         <svg
           viewBox="0 0 240 500"
-          className="w-full max-w-[250px] mx-auto block select-none"
+          className="w-full max-w-[150px] mx-auto block select-none"
           style={{ height: 'auto', touchAction: 'none', cursor: drag.current.active ? 'grabbing' : 'grab' }}
           onPointerDown={onFigDown}
           onPointerMove={onFigMove}
@@ -24377,6 +24559,20 @@ function BodyMapView() {
           </g>
           </g>
         </svg>
+        <div data-under-target>
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1.5">Most under target</div>
+          {underTargetMuscles(data.counts, MUSCLE_TARGETS).length === 0 ? (
+            <div className="text-[12px] text-emerald-300 leading-snug">Every muscle is at or above its weekly minimum.</div>
+          ) : underTargetMuscles(data.counts, MUSCLE_TARGETS).map((u) => (
+            <button key={u.muscle} onClick={() => setSelected(u.muscle)} data-under-muscle={u.muscle}
+              className={`w-full flex items-center justify-between gap-2 text-left rounded-md px-2 py-1.5 mb-1 border ${selected === u.muscle ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900/70'}`}>
+              <span className="text-[12px] text-stone-200 truncate capitalize">{MUSCLE_LABELS[u.muscle] || u.muscle}</span>
+              <span className="mono text-[11px] text-amber-300 shrink-0">{u.sets % 1 ? u.sets.toFixed(1) : u.sets}/{u.min}</span>
+            </button>
+          ))}
+          <div className="text-[10px] text-stone-600 leading-snug mt-1">Sets in the last 7 days against the weekly minimum.</div>
+        </div>
+        </div>
         <div className="flex items-center justify-center gap-3 mt-2 flex-wrap text-[11px] mono uppercase tracking-wider text-stone-500">
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm inline-block" style={{ background: '#34d399' }} /> On target</span>
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm inline-block" style={{ background: '#fbbf24' }} /> Under</span>
@@ -24456,14 +24652,38 @@ function BodyMapView() {
         </div>
       </div>
 
+      {/* Training panels (moved here from Measure) */}
+      <VolumePanel />
+      <StrengthTrend />
+      <DeloadCheck />
+      <WeeklyReview />
+    </div>
+  );
+}
+
+// Scans: what each InBody number means, with its trend once there are two scans.
+function BiomarkerGlossary() {
+  const [scans, setScans] = useState([]);
+  const [openBio, setOpenBio] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const list = (await Promise.all((await storage.list('scan:')).map((k) => storage.get(k)))).filter(Boolean).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      if (!cancelled) setScans(list);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const latest = scans[scans.length - 1] || null;
+  return (
+    <div data-biomarkers>
       {/* Biomarkers with trend graphs */}
       <div className="mb-4">
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">What your numbers mean</div>
         <div className="space-y-1.5">
           {BIOMARKERS.map((b) => {
-            const val = L ? _bnum(L[b.key]) : null;
+            const val = latest ? _bnum(latest[b.key]) : null;
             const isOpen = openBio === b.key;
-            const series = data.scans
+            const series = scans
               .map((s) => ({ value: _bnum(s[b.key]), date: s.date }))
               .filter((p) => p.value != null);
             return (
@@ -24495,6 +24715,85 @@ function BodyMapView() {
           })}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Map: estimated one-rep max over time for the lifts with the most history.
+function StrengthTrend() {
+  const [series, setSeries] = useState(null);
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const list = [];
+      for (const k of await storage.list('workout:')) { const entry = await storage.get(k); if (entry) list.push({ date: k.split(':')[1], entry }); }
+      if (!cancelled) setSeries(oneRmSeries(list));
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  if (!series) return null;
+  const lifts = Object.keys(series).filter((n) => series[n].length >= 2).sort((a, b) => series[b].length - series[a].length).slice(0, 8);
+  return (
+    <div className="mb-5" data-strength-trend>
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Strength trend</div>
+      {lifts.length === 0 ? (
+        <div className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-3 text-[12px] text-stone-500">Shows the estimated one-rep max for each lift once it has been logged on two or more days.</div>
+      ) : (
+        <div className="space-y-1.5">
+          {lifts.map((n) => {
+            const d = series[n]; const first = d[0].value, last = d[d.length - 1].value; const diff = last - first;
+            return (
+              <div key={n} className="bg-stone-900 border border-stone-800 rounded-lg overflow-hidden" data-strength-lift={n}>
+                <button onClick={() => setOpen(open === n ? null : n)} className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
+                  <span className="text-sm text-stone-200 truncate">{n}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="mono tabular text-sm text-stone-100">~{last} lb</span>
+                    <span className={`mono text-[11px] ${diff > 0 ? 'text-emerald-400' : diff < 0 ? 'text-rose-400' : 'text-stone-500'}`}>{diff > 0 ? '+' : ''}{diff}</span>
+                    <ChevronDown size={14} className={`text-stone-500 transition-transform ${open === n ? 'rotate-180' : ''}`} />
+                  </span>
+                </button>
+                {open === n && <div className="px-3 pb-3 border-t border-stone-800 pt-2"><MiniChart data={d} label={`${n}: estimated 1RM, ${d.length} sessions since ${fmtDate(d[0].date)}`} unit=" lb" color="#fbbf24" /></div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="text-[11px] text-stone-600 mt-1.5 leading-snug">Estimated from your best set each day (12 reps or fewer). The change is from your first logged day to your latest.</div>
+    </div>
+  );
+}
+
+// Measure: tape measurements from the weigh-in log.
+function TapeTrend({ entries }) {
+  const [open, setOpen] = useState(null);
+  const rows = tapeSummary(entries);
+  return (
+    <div className="mb-5" data-tape-trend>
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Tape measurements</div>
+      {rows.length === 0 ? (
+        <div className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-3 text-[12px] text-stone-500">None yet. Tap "Add entry" above and fill in waist (and any others) alongside your weight.</div>
+      ) : (
+        <div className="space-y-1.5">
+          {rows.map((r) => (
+            <div key={r.key} className="bg-stone-900 border border-stone-800 rounded-lg overflow-hidden" data-tape-row={r.key}>
+              <button onClick={() => setOpen(open === r.key ? null : r.key)} className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
+                <span className="text-sm text-stone-200">{r.label}</span>
+                <span className="flex items-center gap-2 shrink-0">
+                  <span className="mono tabular text-sm text-stone-100">{r.latest} in</span>
+                  {r.change != null && <span className={`mono text-[11px] ${r.change === 0 ? 'text-stone-500' : 'text-amber-300'}`}>{r.change > 0 ? '+' : ''}{r.change}</span>}
+                  <ChevronDown size={14} className={`text-stone-500 transition-transform ${open === r.key ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
+              {open === r.key && (
+                <div className="px-3 pb-3 border-t border-stone-800 pt-2">
+                  {r.series.length >= 2 ? <MiniChart data={r.series} label={`${r.label} since ${fmtDate(r.firstDate)}`} unit=" in" color="#fbbf24" /> : <div className="text-[12px] mono text-stone-600">One measurement so far ({fmtDate(r.latestDate)}). Add another to see the trend.</div>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -24965,65 +25264,11 @@ function MeasurementsView() {
         </div>
       </div>
 
-      {/* TDEE — real maintenance calories back-calculated from logged data */}
-      <TDEEPanel />
-
-      {/* Composition projection — where you'll be at 4/8/12 weeks if rate holds */}
-      <CompositionProjection />
-
-      {/* Weekly lifting volume — sets/muscle vs hypertrophy targets */}
-      <VolumePanel />
-
-      {/* Deload check — flags stalled lifts, but only when tracking is consistent */}
-      <DeloadCheck />
-
-      {/* Weekly review — Claude reads your week */}
-      <WeeklyReview />
-
-      {/* Milestones */}
-      <div className="mb-5">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Milestones</div>
-        {MILESTONES.map((m) => {
-          const past = new Date(m.date) < new Date();
-          const hit = latest && latest.weight <= m.weight;
-          return (
-            <div key={m.date} className="flex items-center justify-between py-2 border-b border-stone-900">
-              <div className="flex items-center gap-3">
-                <div className={`w-2 h-2 rounded-full ${hit ? 'bg-emerald-400' : past ? 'bg-rose-400' : 'bg-stone-700'}`} />
-                <div>
-                  <div className="text-sm mono">{fmtDateLong(m.date)}</div>
-                  <div className="text-xs text-stone-500">{m.weight} lb · ~{m.bf}% BF</div>
-                </div>
-              </div>
-              {hit && <span className="text-[11px] mono text-emerald-400">Hit</span>}
-            </div>
-          );
-        })}
+      {/* Logging comes first: it is what this tab is opened for most */}
+      <div className="grid grid-cols-2 gap-2 mb-4" data-measure-actions>
+        <button onClick={() => { setShowAdd(!showAdd); setShowHealth(false); }} data-measure-add className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Plus size={15} /> Add entry</button>
+        <button onClick={() => { setShowHealth(!showHealth); setShowAdd(false); }} data-health-open className="bg-stone-900 border border-stone-800 text-stone-200 rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Activity size={15} className="text-amber-400" /> Import from Health</button>
       </div>
-
-      {/* Chart */}
-      {trend.length > 1 && <WeightChart data={trend} />}
-
-      {/* Entries list */}
-      <div className="flex items-center justify-between mb-2 mt-5">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Log</div>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => setShowHealth(!showHealth)}
-            data-health-open
-            className="text-xs mono text-amber-400 flex items-center gap-1 hover:text-amber-300"
-          >
-            <Activity size={12} /> Health
-          </button>
-          <button
-            onClick={() => setShowAdd(!showAdd)}
-            className="text-xs mono text-amber-400 flex items-center gap-1 hover:text-amber-300"
-          >
-            <Plus size={12} /> Entry
-          </button>
-        </div>
-      </div>
-
       {showHealth && <HealthImportPanel onDone={load} onClose={() => setShowHealth(false)} />}
 
       {showAdd && (
@@ -25044,6 +25289,40 @@ function MeasurementsView() {
           </button>
         </div>
       )}
+
+      {/* TDEE — real maintenance calories back-calculated from logged data */}
+      <TDEEPanel />
+
+      {/* Composition projection — where you'll be at 4/8/12 weeks if rate holds */}
+      <CompositionProjection />
+
+      {/* Milestones */}
+      <div className="mb-5">
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Milestones</div>
+        {goalMilestones(GOALS, latest?.weight, today(), addDays).length === 0 && <div className="text-[12px] text-stone-500">Set a baseline and target weight in Settings → Body and goals.</div>}
+        {goalMilestones(GOALS, latest?.weight, today(), addDays).map((m) => (
+          <div key={m.pct} className="flex items-center justify-between py-2 border-b border-stone-900" data-milestone={m.pct}>
+            <div className="flex items-center gap-3">
+              <div className={`w-2 h-2 rounded-full ${m.hit ? 'bg-emerald-400' : 'bg-stone-700'}`} />
+              <div>
+                <div className="text-sm mono">{m.weight} lb <span className="text-stone-500">· {m.pct}% of the way</span></div>
+                <div className="text-xs text-stone-500">{m.hit ? 'Reached' : m.eta ? `About ${fmtDateLong(m.eta)} at your goal pace` : 'Set a weekly pace in Body goals for a date'}</div>
+              </div>
+            </div>
+            {m.hit && <span className="text-[11px] mono text-emerald-400">Hit</span>}
+          </div>
+        ))}
+      </div>
+
+      {/* Chart */}
+      {trend.length > 1 && <WeightChart data={trend} />}
+
+      <TapeTrend entries={entries} />
+
+      {/* Entries list */}
+      <div className="flex items-center justify-between mb-2 mt-5">
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Log</div>
+      </div>
 
       <div className="space-y-1">
         {entries.slice().reverse().map((e) => {
@@ -25618,6 +25897,7 @@ IMPORTANT:
             <SymmetryCallouts scan={symScan} />
             <VisceralFatGauge scan={vfScan} />
             <BMIDial scan={bmiScan} />
+            <BiomarkerGlossary />
           </>
         );
       })()}
@@ -26388,26 +26668,10 @@ function BMIDial({ scan }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3 flex items-center justify-between">
-        <span>BMI & Body Fat Zones</span>
+        <span>Body Fat Zone</span>
         <span className="text-stone-600 normal-case tracking-normal">{fmtDate(scan.date)}</span>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <ZoneBar
-          label="BMI"
-          value={bmi}
-          unit=""
-          zones={[
-            { max: 18.5, label: 'Under', color: '#60a5fa' },
-            { max: 25, label: 'Healthy', color: '#10b981' },
-            { max: 30, label: 'Over', color: '#f59e0b' },
-            { max: 40, label: 'Obese', color: '#f43f5e' },
-          ]}
-          rangeMin={15}
-          rangeMax={40}
-          zoneLabel={bmiZone}
-          zoneColor={bmiColor}
-          note="BMI is rough — ignore if SMM is high"
-        />
+      <div className="grid grid-cols-1 gap-3">
         <ZoneBar
           label="Body Fat %"
           value={bf}
@@ -26423,7 +26687,7 @@ function BMIDial({ scan }) {
           rangeMax={35}
           zoneLabel={bfZone}
           zoneColor={bfColor}
-          note="Target: 10-11% for sharp aesthetic"
+          note={GOALS?.bfTarget > 0 ? `Your target: ${GOALS.bfTarget}% (from Body goals)` : 'Set a body-fat target in Settings → Body and goals'}
         />
       </div>
     </div>
@@ -30480,10 +30744,10 @@ function PhotosView() {
           ))}
         </div>
         <label className="block">
-          <input type="file" accept="image/*" capture="environment" onChange={handleUpload} className="hidden" />
+          <input type="file" accept="image/*" onChange={handleUpload} className="hidden" data-photo-input />
           <div className="bg-stone-950 border border-dashed border-stone-700 rounded-lg p-6 text-center cursor-pointer hover:border-amber-400 transition-colors">
             <ImageIcon size={24} className="mx-auto text-stone-600 mb-2" />
-            <div className="text-xs mono text-stone-400">Tap to upload · {angle.toUpperCase()}</div>
+            <div className="text-xs mono text-stone-400">Take a photo or pick one · {angle.toUpperCase()}</div>
           </div>
         </label>
       </div>
