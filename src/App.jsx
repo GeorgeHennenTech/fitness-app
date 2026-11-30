@@ -20773,6 +20773,41 @@ function mealMixedMacros(items, ix) {
   for (const x of items || []) if (x.per) t = mealAdd(t, { kcal: x.per.cal, protein: x.per.protein, carbs: x.per.carbs, fat: x.per.fat }, parseFloat(x.servings) || 0);
   return t;
 }
+// What each meal still to come is aiming for, without sizing any recipes.
+function mealSlotWants({ tree, targets, dayType, stall, eaten, doneSlots, ix, slotList }) {
+  const remaining = mealRemaining(mealTargetsFor(targets, dayType, stall), eaten);
+  const open = (slotList || MEAL_SLOTS).filter((s) => !doneSlots.includes(s));
+  const shares = mealSlotShares(tree, dayType, ix, open);
+  const out = {};
+  for (const s of open) { out[s] = {}; for (const m of MEAL_MACROS) out[s][m] = remaining[m] * shares[s][m]; }
+  return out;
+}
+// Food logged outside the tree stands in for the open meal it is closest to in
+// calories, if it is between 35% and 175% of what that meal was aiming for.
+// Size decides, not the macro split: rice cakes are a snack even with no
+// protein. Meals within about 10% of each other go to the earlier one.
+const MEAL_CLAIM = { low: 0.35, high: 1.75, tie: 0.1, sittingMs: 20 * 60 * 1000 };
+function mealClaimSlot(logged, wants) {
+  let best = null;
+  for (const s of Object.keys(wants || {})) {
+    const w = wants[s]?.kcal;
+    if (!(w > 0) || !(logged?.kcal > 0)) continue;
+    const ratio = logged.kcal / w;
+    if (ratio < MEAL_CLAIM.low || ratio > MEAL_CLAIM.high) continue;
+    const d = Math.abs(Math.log(ratio));
+    if (!best || d < best.d - MEAL_CLAIM.tie) best = { slot: s, d, ratio };
+  }
+  return best ? { slot: best.slot, ratio: best.ratio } : null;
+}
+// Food logged within 20 minutes of a meal that Fuel filled is part of that meal.
+function mealClaimSitting(done, now) {
+  let hit = null;
+  for (const s of Object.keys(done || {})) {
+    const d = done[s];
+    if (d?.from === 'fuel' && now - (d.at || 0) >= 0 && now - d.at < MEAL_CLAIM.sittingMs && (!hit || d.at > done[hit].at)) hit = s;
+  }
+  return hit;
+}
 // <<< MEAL TREE ENGINE
 
 // ── Meals tab: the tree ──────────────────────────────────────────────────────
@@ -20877,6 +20912,38 @@ function mealLibSig(r) {
   let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return `${text.length}:${h}`;
 }
+// Fuel calls this after logging food that did not come from the tree. If the
+// food stands in for an open meal, that meal is marked done and its slot is
+// returned so the entries can be tagged. Null when it is not a tree meal.
+async function mealTreeClaim(date, scheduleType, before, added) {
+  const [m, st] = await Promise.all([storage.get(`mealtree:${date}`), storage.get('mealtree:settings')]);
+  const mt = m && typeof m === 'object' ? { done: {}, ...m } : { done: {} };
+  const slotList = mealSlotList(mt.extraSnacks);
+  const sum = (list) => { const t = mealZero(); for (const e of list) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; } return t; };
+  const openAfter = (slot) => slotList.filter((s) => s !== slot && !mt.done?.[s]);
+  const now = Date.now();
+  const sitting = mealClaimSitting(mt.done, now);
+  if (sitting && slotList.includes(sitting)) return { slot: sitting, joined: true, open: openAfter(sitting) };
+  const targets = (st?.targetSrc === 'goals' && mealTargetsFromGoals(GOALS?.macros)) || MEAL_TARGETS;
+  const wants = mealSlotWants({ tree: MEAL_TREE_1, targets, dayType: mt.dayType || scheduleType, stall: !!st?.stall, eaten: sum(before), doneSlots: slotList.filter((s) => mt.done?.[s]), ix: MEAL_IX, slotList });
+  const c = mealClaimSlot(sum(added), wants);
+  if (!c) return null;
+  const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Fuel';
+  await storage.set(`mealtree:${date}`, { ...mt, done: { ...mt.done, [c.slot]: { label, at: now, from: 'fuel' } } });
+  return { slot: c.slot, joined: false, open: openAfter(c.slot) };
+}
+// Move a Fuel-filled meal to another open meal (to), or back out of the tree (to = null).
+// keepFrom leaves the old meal done, for when other food still counts as it.
+async function mealTreeReclaim(date, from, to, keepFrom) {
+  const m = await storage.get(`mealtree:${date}`);
+  const mt = m && typeof m === 'object' ? { done: {}, ...m } : { done: {} };
+  const done = { ...mt.done }; const was = done[from];
+  if (was?.from === 'fuel' && !keepFrom) delete done[from];
+  if (to && !done[to]) done[to] = { label: was?.label || 'Logged in Fuel', at: Date.now(), from: 'fuel' };
+  await storage.set(`mealtree:${date}`, { ...mt, done });
+  return mealSlotList(mt.extraSnacks).filter((s) => !done[s]);
+}
+
 async function loadMealLibrary() {
   const recipes = (await loadAllRecipes()).filter((r) => parseFloat(r.macros?.cal) > 0);
   const conv = {};
@@ -21187,7 +21254,8 @@ function MealTreeView({ day, activeDate }) {
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
   const undoSlot = async (slot) => {
-    const next = entries.filter((e) => !(e.source === 'mealtree' && e.mealSlot === slot));
+    // Food the tree logged is removed. Food logged in Fuel stays in the log and just stops counting as this meal.
+    const next = entries.filter((e) => !(e.source === 'mealtree' && e.mealSlot === slot)).map((e) => { if (e.mealSlot !== slot) return e; const { mealSlot, ...restOf } = e; return restOf; });
     await storage.set(`nutrition:${date}`, next);
     setEntries(next);
     const done = { ...mt.done }; delete done[slot];
@@ -21327,7 +21395,7 @@ function MealTreeView({ day, activeDate }) {
           const isCurrent = slot === current;
           if (done) {
             const m = mealZero();
-            for (const e of entries) if (e.source === 'mealtree' && e.mealSlot === slot) { m.kcal += e.cal; m.protein += e.protein; m.carbs += e.carbs; m.fat += e.fat; }
+            for (const e of entries) if (e.mealSlot === slot) { m.kcal += parseFloat(e.cal) || 0; m.protein += parseFloat(e.protein) || 0; m.carbs += parseFloat(e.carbs) || 0; m.fat += parseFloat(e.fat) || 0; }
             return (
               <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-4 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state="done">
                 <div className="absolute -left-7 top-0 bottom-[-16px] w-5 flex justify-center"><div className="w-0.5 h-full bg-amber-400" /></div>
@@ -21335,9 +21403,9 @@ function MealTreeView({ day, activeDate }) {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-sm text-stone-300">{MEAL_SLOT_LABELS[slot]} · <span className="text-stone-100">{done.label}</span></div>
-                    <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F</div>
+                    <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Fuel' : ''}</div>
                   </div>
-                  <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="text-[11px] mono text-stone-500 underline underline-offset-2">Undo</button>
+                  <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="text-[11px] mono text-stone-500 underline underline-offset-2">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
                 </div>
               </div>
             );
@@ -26359,9 +26427,43 @@ function NutritionView({ day, activeDate, setActiveDate }) {
     })();
   }, [key]);
 
+  // Food logged here that is the size of a meal still open in the Meals tree
+  // fills that meal there. treeTags remembers which entry went to which meal,
+  // so a later save built from older state cannot drop the link.
+  const treeSeen = useRef(new Set());
+  const treeTags = useRef({});
+  const [treeClaim, setTreeClaim] = useState(null); // { slot, ids, open, joined }
+  useEffect(() => { treeSeen.current = new Set(); treeTags.current = {}; setTreeClaim(null); }, [key]);
+  const withTreeTags = (list) => list.map((e) => (treeTags.current[e.id] && !e.mealSlot ? { ...e, mealSlot: treeTags.current[e.id] } : e));
   const save = async (next) => {
+    const had = new Set(entries.map((e) => e.id));
+    const added = next.filter((e) => !had.has(e.id) && !treeSeen.current.has(e.id) && !e.mealSlot && e.source !== 'mealtree');
+    added.forEach((e) => treeSeen.current.add(e.id));
+    setEntries(withTreeTags(next));
+    if (added.length) {
+      try {
+        const ids = new Set(added.map((e) => e.id));
+        const c = await mealTreeClaim(dateForKey, SCHEDULE[day]?.type || 'rest', next.filter((e) => !ids.has(e.id)), added);
+        if (c) {
+          for (const e of added) treeTags.current[e.id] = c.slot;
+          setTreeClaim({ slot: c.slot, ids: [...ids], open: c.open, joined: c.joined });
+          setEntries((cur) => withTreeTags(cur));
+        } else setTreeClaim(null); // the note is only ever about the food just logged
+      } catch (e) { console.warn('Could not match the tree:', e); }
+    }
+    await storage.set(key, withTreeTags(next));
+  };
+  // Change which meal the food just logged counts as, or take it out of the tree.
+  const moveTreeClaim = async (to) => {
+    if (!treeClaim) return;
+    const { slot, ids } = treeClaim;
+    const others = entries.some((e) => e.mealSlot === slot && !ids.includes(e.id));
+    const open = await mealTreeReclaim(dateForKey, slot, to, others);
+    for (const id of ids) { if (to) treeTags.current[id] = to; else delete treeTags.current[id]; }
+    const next = entries.map((e) => { if (!ids.includes(e.id)) return e; const { mealSlot, ...restOf } = e; return to ? { ...restOf, mealSlot: to } : restOf; });
     setEntries(next);
     await storage.set(key, next);
+    setTreeClaim(to ? { slot: to, ids, open, joined: false } : null);
   };
 
   // Fill missing nutrients for this day's log (and quietly for the six days
@@ -26535,7 +26637,17 @@ function NutritionView({ day, activeDate, setActiveDate }) {
     return next;
   };
 
-  const removeMeal = (id) => save(entries.filter((m) => m.id !== id));
+  const removeMeal = async (id) => {
+    const gone = entries.find((m) => m.id === id);
+    const next = entries.filter((m) => m.id !== id);
+    delete treeTags.current[id];
+    if (treeClaim?.ids.includes(id)) setTreeClaim(null);
+    await save(next);
+    // The last Fuel-logged food for a tree meal is gone: that meal is open again.
+    if (gone?.mealSlot && gone.source !== 'mealtree' && !next.some((m) => m.mealSlot === gone.mealSlot)) {
+      try { await mealTreeReclaim(dateForKey, gone.mealSlot, null); } catch {}
+    }
+  };
 
   const totals = entries.reduce(
     (acc, m) => ({
@@ -27333,6 +27445,22 @@ function NutritionView({ day, activeDate, setActiveDate }) {
           onClose={() => setShowFuelScan(false)}
           onPick={logSearchedFood}
         />
+      )}
+
+      {treeClaim && (
+        <div className="bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2.5 mb-3" data-tree-claim={treeClaim.slot}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-[13px] text-stone-100">{treeClaim.joined ? 'Added to' : 'Counted as'} <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[treeClaim.slot]}</span> in Meals.</div>
+            <button onClick={() => setTreeClaim(null)} className="text-stone-500 shrink-0" aria-label="Dismiss"><X size={14} /></button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {treeClaim.open.length > 0 && <span className="text-[11px] text-stone-500">Wrong meal?</span>}
+            {treeClaim.open.map((s) => (
+              <button key={s} onClick={() => moveTreeClaim(s)} data-tree-claim-move={s} className="text-[11px] mono rounded-md px-2 py-1 bg-stone-800 border border-stone-700 text-stone-200">{MEAL_SLOT_LABELS[s]}</button>
+            ))}
+            <button onClick={() => moveTreeClaim(null)} data-tree-claim-drop className="text-[11px] mono rounded-md px-2 py-1 border border-stone-700 text-stone-400">Not a tree meal</button>
+          </div>
+        </div>
       )}
 
       {/* Meal list */}

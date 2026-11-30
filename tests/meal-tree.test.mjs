@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -575,6 +575,54 @@ test('targets from Settings goals: a band around each number, and the tree still
   };
   go(api.mealZero(), [], []);
   assert.ok(paths > 20000, `walked ${paths} paths`);
+});
+
+test('food logged outside the tree fills the open meal it is closest to in size', () => {
+  const wantsFor = (dayType, done, eaten) => api.mealSlotWants({ tree, targets, dayType, stall: false, eaten, doneSlots: done, ix });
+  // The wants are the same numbers the tree itself sizes recipes to.
+  for (const d of ['lift', 'cardio', 'rest']) {
+    const eaten = api.mealMacros(tree.days[d].meals.breakfast, ix);
+    const w = wantsFor(d, ['breakfast'], eaten), t = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten, doneSlots: ['breakfast'], ix });
+    assert.deepEqual(Object.keys(w), ['lunch', 'dinner', 'snack_1', 'snack_2']);
+    for (const s of Object.keys(w)) near(w[s].kcal, t.slots[s].want.kcal, 0.01, `${d} ${s}`);
+  }
+  const eaten = api.mealMacros(tree.days.lift.meals.breakfast, ix);
+  const w = wantsFor('lift', ['breakfast'], eaten);
+  const claim = (kcal, wants = w) => api.mealClaimSlot({ kcal }, wants)?.slot || null;
+  // Only breakfast eaten: rice cakes are a snack, a full plate is a meal.
+  const snack = claim(140);
+  assert.ok(snack === 'snack_1' || snack === 'snack_2', `140 kcal went to ${snack}`);
+  assert.equal(claim(w.dinner.kcal), 'dinner');
+  assert.equal(claim(w.lunch.kcal * 0.95), 'lunch');
+  // Too small to be any meal (a splash of creamer), or far too big.
+  assert.equal(claim(25), null);
+  assert.equal(claim(Math.max(...Object.values(w).map((x) => x.kcal)) * 2), null);
+  assert.equal(api.mealClaimSlot({ kcal: 0 }, w), null);
+  assert.equal(api.mealClaimSlot({ kcal: 400 }, {}), null);
+});
+
+test('with one meal left, a portion that size fills it and a bite does not', () => {
+  const done = ['breakfast', 'lunch', 'snack_1', 'snack_2'];
+  let eaten = api.mealZero();
+  for (const s of done) eaten = api.mealAdd(eaten, api.mealMacros(tree.days.lift.meals[s], ix));
+  const w = api.mealSlotWants({ tree, targets, dayType: 'lift', stall: false, eaten, doneSlots: done, ix });
+  assert.deepEqual(Object.keys(w), ['dinner']);
+  assert.equal(api.mealClaimSlot({ kcal: w.dinner.kcal * 0.8 }, w).slot, 'dinner');
+  assert.equal(api.mealClaimSlot({ kcal: w.dinner.kcal * 1.5 }, w).slot, 'dinner');
+  assert.equal(api.mealClaimSlot({ kcal: w.dinner.kcal * 0.2 }, w), null);
+  // Nothing left to eat today: nothing is claimed.
+  assert.equal(api.mealClaimSlot({ kcal: 500 }, { dinner: { kcal: -40 } }), null);
+});
+
+test('near-equal meals go to the earlier one, and food within 20 minutes joins the same meal', () => {
+  assert.equal(api.mealClaimSlot({ kcal: 250 }, { snack_1: { kcal: 240 }, snack_2: { kcal: 250 } }).slot, 'snack_1');
+  assert.equal(api.mealClaimSlot({ kcal: 250 }, { snack_1: { kcal: 150 }, snack_2: { kcal: 250 } }).slot, 'snack_2');
+  const now = 1_000_000_000;
+  assert.equal(api.mealClaimSitting({ lunch: { from: 'fuel', at: now - 5 * 60000 } }, now), 'lunch');
+  assert.equal(api.mealClaimSitting({ lunch: { from: 'fuel', at: now - 21 * 60000 } }, now), null);
+  assert.equal(api.mealClaimSitting({ lunch: { at: now - 60000 } }, now), null); // logged in the tree, not Fuel
+  assert.equal(api.mealClaimSitting({ lunch: { from: 'fuel', at: now - 9 * 60000 }, dinner: { from: 'fuel', at: now - 60000 } }, now), 'dinner');
+  assert.equal(api.mealClaimSitting({}, now), null);
 });
 
 console.log(`\n${passed} tests passed`);
