@@ -3663,6 +3663,130 @@ function ExerciseLibraryPanel({ onPlanChange }) {
   );
 }
 
+// >>> ONE REP MAX
+// Pure rules for Settings → One-rep maxes, lifted by tests/one-rep-max.test.mjs.
+// Epley: 1RM ≈ weight × (1 + reps / 30). Sets over 12 reps are left out
+// because the estimate drifts too far.
+function oneRmEstimate(weight, reps) {
+  const w = parseFloat(weight) || 0, r = parseInt(reps) || 0;
+  if (w <= 0 || r <= 0 || r > 12) return 0;
+  return r === 1 ? w : w * (1 + r / 30);
+}
+// The best estimate for every exercise across stored workouts.
+// workouts: [{ date, entry }] where entry is a workout:{date} value.
+// Returns { name: { est, weight, reps, date } }.
+function oneRmFromWorkouts(workouts) {
+  const out = {};
+  for (const { date, entry } of workouts || []) {
+    const sets = entry?.sets || entry || {};
+    for (const name of Object.keys(sets)) {
+      if (!Array.isArray(sets[name])) continue;
+      for (const st of sets[name]) {
+        const est = oneRmEstimate(st?.weight, st?.reps);
+        if (est > 0 && (!out[name] || est > out[name].est)) out[name] = { est, weight: parseFloat(st.weight), reps: parseInt(st.reps), date };
+      }
+    }
+  }
+  return out;
+}
+// The number the app should use: one you tested beats an estimate.
+function oneRmBest(tested, est) {
+  if (tested?.lb > 0) return { lb: tested.lb, tested: true };
+  return est > 0 ? { lb: Math.round(est), tested: false } : null;
+}
+// The rows to show: tracked lifts in the plan first, then anything else with a number.
+function oneRmRows(planTracked, estimates, tested) {
+  const names = [...new Set([...(planTracked || []), ...Object.keys(tested || {}), ...Object.keys(estimates || {})])];
+  const inPlan = new Set(planTracked || []);
+  return names.map((name) => ({ name, inPlan: inPlan.has(name), est: estimates?.[name] || null, tested: tested?.[name] || null }))
+    .filter((r) => r.inPlan || r.est || r.tested);
+}
+// <<< ONE REP MAX
+let ONE_RM = {};
+const _oneRmListeners = new Set();
+async function loadOneRm() { const v = await storage.get('lifts:1rm'); ONE_RM = v && typeof v === 'object' ? v : {}; _oneRmListeners.forEach((fn) => fn()); return ONE_RM; }
+async function saveOneRm(name, lb) {
+  const next = { ...ONE_RM };
+  if (lb > 0) next[name] = { lb, date: today() }; else delete next[name];
+  ONE_RM = next; await storage.set('lifts:1rm', next); _oneRmListeners.forEach((fn) => fn());
+}
+function useOneRm() {
+  const [, force] = useState(0);
+  useEffect(() => { const fn = () => force((x) => x + 1); _oneRmListeners.add(fn); return () => { _oneRmListeners.delete(fn); }; }, []);
+  return ONE_RM;
+}
+
+function OneRepMaxPanel() {
+  useSchedule();
+  const tested = useOneRm();
+  const [open, setOpen] = useState(false);
+  const [est, setEst] = useState({});
+  const [edits, setEdits] = useState({});
+  const [adding, setAdding] = useState('');
+  const [extra, setExtra] = useState([]); // lifts added here that have no number yet
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      const list = [];
+      for (const k of await storage.list('workout:')) { const entry = await storage.get(k); if (entry) list.push({ date: k.split(':')[1], entry }); }
+      if (!cancelled) setEst(oneRmFromWorkouts(list));
+    })();
+    return () => { cancelled = true; };
+  }, [open]);
+  const planTracked = [...new Set(Object.values(SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => (b.exercises || []).filter((e) => e.track).map((e) => e.name))))];
+  const rows = oneRmRows([...planTracked, ...extra], est, tested);
+  const others = EXERCISE_LIBRARY.filter((e) => e.group !== 'Cardio' && !rows.some((r) => r.name === e.name)).map((e) => e.name);
+  const save = async (name) => { const v = parseFloat(edits[name]); await saveOneRm(name, v > 0 ? Math.round(v * 10) / 10 : 0); setEdits((p) => { const n = { ...p }; delete n[name]; return n; }); };
+  return (
+    <div className="mt-8 border-t border-stone-900 pt-5" data-one-rm>
+      <button onClick={() => setOpen(!open)} data-one-rm-open className="w-full flex items-center justify-between text-left">
+        <span className="text-[11px] uppercase tracking-wider text-stone-500 mono">One-rep maxes</span>
+        <ChevronDown size={15} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <p className="text-sm text-stone-400 mt-2">Your estimated max for each lift, worked out from the sets you have logged. If you have tested a true max, enter it and the app uses that instead.</p>
+      {open && (
+        <div className="mt-3">
+          <div className="space-y-1.5">
+            {rows.map((r) => {
+              const dirty = edits[r.name] !== undefined;
+              return (
+                <div key={r.name} className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5" data-one-rm-row={r.name}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="text-sm text-stone-100 min-w-0 truncate">{r.name}</div>
+                    <div className="mono text-sm tabular shrink-0" data-one-rm-best>
+                      {r.tested ? <span className="text-amber-400">{r.tested.lb} lb</span> : r.est ? <span className="text-stone-200">~{Math.round(r.est.est)} lb</span> : <span className="text-stone-600">no data</span>}
+                    </div>
+                  </div>
+                  <div className="mono text-[11px] text-stone-500 mt-0.5" data-one-rm-basis>
+                    {r.est ? `Estimated ~${Math.round(r.est.est)} lb from ${r.est.weight} × ${r.est.reps} on ${fmtDate(r.est.date)}` : 'No sets of 12 reps or fewer logged yet'}
+                    {r.tested ? ` · tested ${fmtDate(r.tested.date)}` : ''}
+                  </div>
+                  <div className="flex items-center gap-2 mt-2">
+                    <input type="number" inputMode="decimal" placeholder="Tested max, lb" aria-label={`Tested one-rep max for ${r.name}, pounds`} data-one-rm-input
+                      value={edits[r.name] ?? (r.tested ? String(r.tested.lb) : '')} onChange={(e) => setEdits((p) => ({ ...p, [r.name]: e.target.value }))}
+                      className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono" />
+                    <button onClick={() => save(r.name)} disabled={!dirty} data-one-rm-save className="bg-amber-400 disabled:bg-stone-800 disabled:text-stone-600 text-stone-950 font-semibold rounded px-3 py-1.5 text-[12px]">Save</button>
+                    {r.tested && <button onClick={() => saveOneRm(r.name, 0)} data-one-rm-clear className="text-[11px] text-stone-500 underline underline-offset-2">Clear</button>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2 mt-3">
+            <select value={adding} onChange={(e) => setAdding(e.target.value)} data-one-rm-add className="flex-1 min-w-0 bg-stone-900 border border-stone-800 rounded px-2 py-2 text-sm text-stone-200">
+              <option value="">Add another lift…</option>
+              {others.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <button disabled={!adding} onClick={() => { setExtra((x) => [...x, adding]); setAdding(''); }} className="bg-stone-800 text-stone-200 disabled:opacity-40 rounded px-3 py-2 text-[12px]">Add</button>
+          </div>
+          <div className="text-[11px] text-stone-500 leading-snug mt-2">Estimates use the Epley formula (weight × (1 + reps ÷ 30)) on your best set of 12 reps or fewer. They are rough, and less reliable the more reps the set had. A tested max shows in amber and is what Today uses for the "% of 1RM" line.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Settings → Preferences. Every control saves as you change it.
 function PreferencesPanel() {
   const prefs = usePrefs();
@@ -4015,6 +4139,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
               </ul>
             </div>
             <CycleSetup onCycleChange={onCycleChange} />
+            <OneRepMaxPanel />
             <ExerciseLibraryPanel onPlanChange={reload} />
           </>
         )}
@@ -15573,6 +15698,7 @@ export default function FitnessTracker() {
         if (entry?.data) setActiveSchedule(entry.data);
       }
       await loadPrefs();
+      await loadOneRm();
       const savedGoals = await storage.get('goals:active');
       if (savedGoals && typeof savedGoals === 'object') setActiveGoals({ ...DEFAULT_GOALS, ...savedGoals, macros: { ...DEFAULT_GOALS.macros, ...(savedGoals.macros || {}) } });
     })();
@@ -23734,7 +23860,8 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
     const lastWeight = parseFloat(lastTop.weight) || 0;
     if (lastWeight <= 0) return null;
 
-    const est1RM = bestEstimated1RM(history);
+    const testedMax = ONE_RM[exercise.name]?.lb > 0 ? ONE_RM[exercise.name].lb : 0;
+    const est1RM = testedMax || bestEstimated1RM(history);
 
     // Target comes from the phase-aware engine so the number here, the badge in
     // the header, and the note all agree.
@@ -23751,6 +23878,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
       targetWeight,
       shouldIncrease,
       est1RM: est1RM > 0 ? Math.round(est1RM) : null,
+      tested1RM: testedMax > 0,
       targetPercent: pct,
       note: prog?.note || null,
       progType: prog?.type || null,
@@ -23876,7 +24004,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               </div>
               {rec.targetPercent != null && rec.est1RM != null && (
                 <div className="mono text-[11px] text-stone-500 mt-1.5 pl-[70px]">
-                  ~{rec.targetPercent}% of est 1RM ({rec.est1RM} lb)
+                  ~{rec.targetPercent}% of {rec.tested1RM ? 'tested' : 'est'} 1RM ({rec.est1RM} lb)
                 </div>
               )}
               {rec.note && (
