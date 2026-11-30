@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -317,6 +317,44 @@ function useGoals() {
 
 // Legacy const kept as a fallback reference; live consumers use useGoals() instead.
 const NUTRITION_TARGETS = DEFAULT_GOALS.macros;
+
+// >>> APP PREFS
+// Preferences set in Settings → Preferences, kept in app:prefs. Pure part,
+// lifted by tests/prefs.test.mjs.
+const PREF_DEFAULTS = {
+  weekStart: 0,        // 0 = Sunday, 1 = Monday (Calendar)
+  extraSnacks: 0,      // snack slots added to every day in Meals (0 to 2)
+  foodCal: 10,         // Calendar food mark: calories within this % of target
+  foodProtein: 90,     // ...and protein at least this % of target
+  treeMatch: true,     // food logged in Fuel fills the matching open meal
+  matchLow: 35,        // ...when it is between these % of what the meal aimed for
+  matchHigh: 175,
+  restSec: 90,         // rest timer length
+  restAuto: true,      // start it when you log a set today
+};
+const PREF_LIMITS = { extraSnacks: [0, 2], foodCal: [5, 25], foodProtein: [70, 100], matchLow: [10, 90], matchHigh: [110, 300], restSec: [15, 600] };
+function prefsClean(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const out = { ...PREF_DEFAULTS };
+  out.weekStart = Number(r.weekStart) === 1 ? 1 : 0;
+  for (const k of Object.keys(PREF_LIMITS)) { const v = Math.round(Number(r[k])); const [lo, hi] = PREF_LIMITS[k]; if (Number.isFinite(v) && r[k] !== null && r[k] !== '' && r[k] !== undefined) out[k] = Math.min(hi, Math.max(lo, v)); }
+  if (typeof r.treeMatch === 'boolean') out.treeMatch = r.treeMatch;
+  if (typeof r.restAuto === 'boolean') out.restAuto = r.restAuto;
+  return out;
+}
+// Calendar helpers for a week that starts on Sunday (0) or Monday (1).
+function weekdayLetters(weekStart) { const d = ['S', 'M', 'T', 'W', 'T', 'F', 'S']; return weekStart === 1 ? [...d.slice(1), d[0]] : d; }
+function weekLeadingBlanks(firstDow, weekStart) { return (firstDow - (weekStart === 1 ? 1 : 0) + 7) % 7; }
+// <<< APP PREFS
+let PREFS = { ...PREF_DEFAULTS };
+const _prefsListeners = new Set();
+async function loadPrefs() { PREFS = prefsClean(await storage.get('app:prefs')); _prefsListeners.forEach((fn) => fn()); return PREFS; }
+async function savePrefs(patch) { PREFS = prefsClean({ ...PREFS, ...patch }); await storage.set('app:prefs', PREFS); _prefsListeners.forEach((fn) => fn()); }
+function usePrefs() {
+  const [, force] = useState(0);
+  useEffect(() => { const fn = () => force((x) => x + 1); _prefsListeners.add(fn); return () => { _prefsListeners.delete(fn); }; }, []);
+  return PREFS;
+}
 
 // ============================================================================
 // REST TIMER — global pub/sub, accessible from any component
@@ -3625,6 +3663,69 @@ function ExerciseLibraryPanel({ onPlanChange }) {
   );
 }
 
+// Settings → Preferences. Every control saves as you change it.
+function PreferencesPanel() {
+  const prefs = usePrefs();
+  const [targetSrc, setTargetSrc] = useState('plan');
+  useEffect(() => { storage.get('mealtree:settings').then((st) => setTargetSrc(st?.targetSrc === 'goals' ? 'goals' : 'plan')); }, []);
+  const saveTargetSrc = async (src) => { setTargetSrc(src); const cur = (await storage.get('mealtree:settings')) || {}; await storage.set('mealtree:settings', { ...cur, targetSrc: src }); };
+  const Seg = ({ value, options, onPick, name }) => (
+    <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1" role="tablist" data-pref={name}>
+      {options.map(([v, label]) => (
+        <button key={String(v)} role="tab" aria-selected={value === v} onClick={() => onPick(v)} data-pref-option={String(v)}
+          className={`flex-1 text-[12px] py-1.5 px-2 rounded-md ${value === v ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{label}</button>
+      ))}
+    </div>
+  );
+  const Num = ({ k, unit, step = 5 }) => {
+    const [lo, hi] = PREF_LIMITS[k];
+    return (
+      <div className="flex items-center gap-1.5 shrink-0" data-pref={k}>
+        <button onClick={() => savePrefs({ [k]: prefs[k] - step })} disabled={prefs[k] <= lo} aria-label="Less" className="w-8 h-8 rounded-md bg-stone-800 text-stone-200 disabled:opacity-30 flex items-center justify-center"><Minus size={14} /></button>
+        <span className="mono text-sm text-stone-100 w-16 text-center tabular" data-pref-value>{prefs[k]}{unit}</span>
+        <button onClick={() => savePrefs({ [k]: prefs[k] + step })} disabled={prefs[k] >= hi} aria-label="More" className="w-8 h-8 rounded-md bg-stone-800 text-stone-200 disabled:opacity-30 flex items-center justify-center"><Plus size={14} /></button>
+      </div>
+    );
+  };
+  const Row = ({ label, hint, children, stack }) => (
+    <div className={`py-3 border-b border-stone-800/70 last:border-b-0 ${stack ? '' : 'flex items-center justify-between gap-3'}`}>
+      <div className={`min-w-0 ${stack ? 'mb-2' : ''}`}>
+        <div className="text-[13px] text-stone-100">{label}</div>
+        {hint && <div className="text-[11px] text-stone-500 leading-snug mt-0.5">{hint}</div>}
+      </div>
+      {children}
+    </div>
+  );
+  const Group = ({ title, children }) => (
+    <div className="mb-4">
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1">{title}</div>
+      <div className="bg-stone-900 border border-stone-800 rounded-xl px-3">{children}</div>
+    </div>
+  );
+  const isDefault = Object.keys(PREF_DEFAULTS).every((k) => prefs[k] === PREF_DEFAULTS[k]);
+  return (
+    <div data-preferences>
+      <Group title="Calendar">
+        <Row label="Week starts on" stack><Seg name="weekStart" value={prefs.weekStart} options={[[0, 'Sunday'], [1, 'Monday']]} onPick={(v) => savePrefs({ weekStart: v })} /></Row>
+        <Row label="Food mark: calories within" hint="How close to the day's calorie target counts as on target."><Num k="foodCal" unit="%" /></Row>
+        <Row label="Food mark: protein at least" hint="Share of the day's protein target you need to reach."><Num k="foodProtein" unit="%" /></Row>
+      </Group>
+      <Group title="Meals">
+        <Row label="Targets come from" hint="The built-in lean-bulk plan, or the numbers in Body and goals." stack><Seg name="targetSrc" value={targetSrc} options={[['plan', 'Built-in plan'], ['goals', 'My goals']]} onPick={saveTargetSrc} /></Row>
+        <Row label="Extra snacks every day" hint="Added to the three meals and two snacks. You can still add or remove one on any day."><Num k="extraSnacks" unit="" step={1} /></Row>
+        <Row label="Fuel logs fill the tree" hint="Food logged in Fuel marks the matching open meal done." stack><Seg name="treeMatch" value={prefs.treeMatch} options={[[true, 'On'], [false, 'Off']]} onPick={(v) => savePrefs({ treeMatch: v })} /></Row>
+        {prefs.treeMatch && <Row label="Smallest that counts" hint="As a share of what the meal was aiming for."><Num k="matchLow" unit="%" /></Row>}
+        {prefs.treeMatch && <Row label="Largest that counts"><Num k="matchHigh" unit="%" step={25} /></Row>}
+      </Group>
+      <Group title="Rest timer">
+        <Row label="Rest length"><Num k="restSec" unit=" s" step={15} /></Row>
+        <Row label="Start when I log a set" hint="Only for today's workout." stack><Seg name="restAuto" value={prefs.restAuto} options={[[true, 'On'], [false, 'Off']]} onPick={(v) => savePrefs({ restAuto: v })} /></Row>
+      </Group>
+      {!isDefault && <button onClick={() => savePrefs({ ...PREF_DEFAULTS })} data-pref-reset className="text-[12px] text-stone-500 underline underline-offset-2">Put these back to the defaults</button>}
+    </div>
+  );
+}
+
 // One row of the Settings page: a card with an icon, a title and a line saying
 // what is inside. Only one is open at a time, and the page remembers which.
 function SettingsSection({ id, icon: Icon, title, about, openId, onToggle, children }) {
@@ -3928,6 +4029,10 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
         <SettingsSection id="food" icon={Utensils} title="Food and prices" about="Ingredient prices and what the app has learned from your receipts" {...sec}>
           <PriceBookManager />
           <LearnedDataManager />
+        </SettingsSection>
+
+        <SettingsSection id="prefs" icon={SlidersHorizontal} title="Preferences" about="Week start, meal defaults, food marks and the rest timer" {...sec}>
+          <PreferencesPanel />
         </SettingsSection>
 
         <SettingsSection id="look" icon={Palette} title="Appearance" about="Accent color and background" {...sec}>
@@ -15467,6 +15572,7 @@ export default function FitnessTracker() {
         const entry = await storage.get(`schedule:saved:${activeId}`);
         if (entry?.data) setActiveSchedule(entry.data);
       }
+      await loadPrefs();
       const savedGoals = await storage.get('goals:active');
       if (savedGoals && typeof savedGoals === 'object') setActiveGoals({ ...DEFAULT_GOALS, ...savedGoals, macros: { ...DEFAULT_GOALS.macros, ...(savedGoals.macros || {}) } });
     })();
@@ -15990,8 +16096,8 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
 
     // Auto-start rest timer when reps goes from empty → non-empty on today's
     // workout. Backfilling a previous day's reps shouldn't trigger it.
-    if (field === 'reps' && !prevReps && parseInt(value) > 0 && isToday) {
-      startRest(90);
+    if (PREFS.restAuto && field === 'reps' && !prevReps && parseInt(value) > 0 && isToday) {
+      startRest(PREFS.restSec);
     }
   };
 
@@ -21618,13 +21724,13 @@ function mealSlotWants({ tree, targets, dayType, stall, eaten, doneSlots, ix, sl
 // Size decides, not the macro split: rice cakes are a snack even with no
 // protein. Meals within about 10% of each other go to the earlier one.
 const MEAL_CLAIM = { low: 0.35, high: 1.75, tie: 0.1, sittingMs: 20 * 60 * 1000 };
-function mealClaimSlot(logged, wants) {
+function mealClaimSlot(logged, wants, limits = MEAL_CLAIM) {
   let best = null;
   for (const s of Object.keys(wants || {})) {
     const w = wants[s]?.kcal;
     if (!(w > 0) || !(logged?.kcal > 0)) continue;
     const ratio = logged.kcal / w;
-    if (ratio < MEAL_CLAIM.low || ratio > MEAL_CLAIM.high) continue;
+    if (ratio < limits.low || ratio > limits.high) continue;
     const d = Math.abs(Math.log(ratio));
     if (!best || d < best.d - MEAL_CLAIM.tie) best = { slot: s, d, ratio };
   }
@@ -21749,7 +21855,8 @@ function mealLibSig(r) {
 async function mealTreeClaim(date, scheduleType, before, added) {
   const [m, st] = await Promise.all([storage.get(`mealtree:${date}`), storage.get('mealtree:settings')]);
   const mt = m && typeof m === 'object' ? { done: {}, ...m } : { done: {} };
-  const slotList = mealSlotList(mt.extraSnacks);
+  if (!PREFS.treeMatch) return null;
+  const slotList = mealSlotList(mt.extraSnacks ?? PREFS.extraSnacks);
   const sum = (list) => { const t = mealZero(); for (const e of list) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; } return t; };
   const openAfter = (slot) => slotList.filter((s) => s !== slot && !mt.done?.[s]);
   const now = Date.now();
@@ -21757,7 +21864,7 @@ async function mealTreeClaim(date, scheduleType, before, added) {
   if (sitting && slotList.includes(sitting)) return { slot: sitting, joined: true, open: openAfter(sitting) };
   const targets = (st?.targetSrc === 'goals' && mealTargetsFromGoals(GOALS?.macros)) || MEAL_TARGETS;
   const wants = mealSlotWants({ tree: MEAL_TREE_1, targets, dayType: mt.dayType || scheduleType, stall: !!st?.stall, eaten: sum(before), doneSlots: slotList.filter((s) => mt.done?.[s]), ix: MEAL_IX, slotList });
-  const c = mealClaimSlot(sum(added), wants);
+  const c = mealClaimSlot(sum(added), wants, { low: PREFS.matchLow / 100, high: PREFS.matchHigh / 100 });
   if (!c) return null;
   const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Fuel';
   await storage.set(`mealtree:${date}`, { ...mt, done: { ...mt.done, [c.slot]: { label, at: now, from: 'fuel' } } });
@@ -21772,7 +21879,7 @@ async function mealTreeReclaim(date, from, to, keepFrom) {
   if (was?.from === 'fuel' && !keepFrom) delete done[from];
   if (to && !done[to]) done[to] = { label: was?.label || 'Logged in Fuel', at: Date.now(), from: 'fuel' };
   await storage.set(`mealtree:${date}`, { ...mt, done });
-  return mealSlotList(mt.extraSnacks).filter((s) => !done[s]);
+  return mealSlotList(mt.extraSnacks ?? PREFS.extraSnacks).filter((s) => !done[s]);
 }
 
 async function loadMealLibrary() {
@@ -21882,6 +21989,7 @@ function MealBar({ label, unit, eaten, projected, range }) {
 
 function MealTreeView({ day, activeDate }) {
   useSchedule();
+  const prefs = usePrefs();
   const date = activeDate || today();
   const scheduleType = SCHEDULE[day]?.type || 'rest';
   const [entries, setEntries] = useState([]);
@@ -21955,7 +22063,7 @@ function MealTreeView({ day, activeDate }) {
     for (const e of entries) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; }
     return t;
   }, [entries]);
-  const slotList = mealSlotList(mt.extraSnacks);
+  const slotList = mealSlotList(mt.extraSnacks ?? prefs.extraSnacks);
   const doneSlots = slotList.filter((s) => mt.done?.[s]);
   // Built-in recipes and builds, plus every Library recipe that has macros.
   const allOptions = useMemo(() => mealAllOptions(lib.recipes.map((r) => mealLibOption(r, lib.conv[r.id], MEAL_IX))), [lib]);
@@ -22047,7 +22155,7 @@ function MealTreeView({ day, activeDate }) {
     setPick({ ...pick, [slot]: list[(i + 1) % list.length].id }); setSwapFor(null); setHowOpen(false);
   };
   // One more snack for today, or take the last added one away again (only while it is not eaten).
-  const setExtraSnacks = (n) => { saveMt({ ...mt, extraSnacks: n || undefined }); setOpenSlot(null); setBrowse(null); setSwapFor(null); setFree(null); setFlow((f) => f + 1); };
+  const setExtraSnacks = (n) => { saveMt({ ...mt, extraSnacks: Math.max(0, n || 0) }); setOpenSlot(null); setBrowse(null); setSwapFor(null); setFree(null); setFlow((f) => f + 1); };
   const chooseTargets = (src) => {
     setTargetSrc(src); setSwapFor(null); setFlow((f) => f + 1);
     saveSettings({ targetSrc: src });
@@ -23828,7 +23936,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               can start rest at any time (the timer also auto-starts when you
               enter reps for the first time on a set). */}
           <button
-            onClick={() => startRest(90)}
+            onClick={() => startRest(PREFS.restSec)}
             className="w-full mt-2 flex items-center justify-center gap-1.5 bg-stone-950/60 border border-stone-800 hover:border-amber-400/40 rounded-md py-2 text-[12px] mono text-stone-400 hover:text-amber-400 transition-colors active:scale-[0.98]"
           >
             <Clock size={12} />
@@ -30411,10 +30519,10 @@ function calendarFoodTotals(entries) {
 // 'hit' (both) | 'part' (one of the two) | 'off' (neither) | null (nothing
 // logged, a future day, or no target). Today is still in progress, so it is
 // only ever marked once it is a hit.
-function calendarFoodStatus(totals, target, when) {
+function calendarFoodStatus(totals, target, when, limits = CALENDAR_FOOD) {
   if (!totals || !totals.count || !target || !(target.cal > 0) || when === 'future') return null;
-  const okCal = totals.cal >= target.cal * CALENDAR_FOOD.calLow && totals.cal <= target.cal * CALENDAR_FOOD.calHigh;
-  const okProtein = !(target.protein > 0) || totals.protein >= target.protein * CALENDAR_FOOD.protein;
+  const okCal = totals.cal >= target.cal * limits.calLow && totals.cal <= target.cal * limits.calHigh;
+  const okProtein = !(target.protein > 0) || totals.protein >= target.protein * limits.protein;
   if (okCal && okProtein) return 'hit';
   if (when === 'today') return null;
   return okCal || okProtein ? 'part' : 'off';
@@ -30430,6 +30538,8 @@ function calendarProteinText(macros) {
 
 function CalendarView({ onPickDate, activeDate }) {
   useSchedule(); // subscribe to schedule swaps
+  const prefs = usePrefs();
+  const foodLimits = { calLow: 1 - prefs.foodCal / 100, calHigh: 1 + prefs.foodCal / 100, protein: prefs.foodProtein / 100 };
   const goals = useGoals();
   const [foodMap, setFoodMap] = useState({}); // date -> calendarFoodTotals()
   const [refeedInfo, setRefeedInfo] = useState(null); // { phase, maintenance } when the weekly refeed is on
@@ -30493,7 +30603,7 @@ function CalendarView({ onPickDate, activeDate }) {
   const grid = useMemo(() => {
     const { year, month } = viewMonth;
     const firstOfMonth = new Date(year, month, 1);
-    const firstDayOfWeek = firstOfMonth.getDay(); // 0 = Sun
+    const firstDayOfWeek = weekLeadingBlanks(firstOfMonth.getDay(), prefs.weekStart); // blanks before the 1st
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const cells = [];
     // Leading padding
@@ -30503,7 +30613,7 @@ function CalendarView({ onPickDate, activeDate }) {
       cells.push(dateStr);
     }
     return cells;
-  }, [viewMonth]);
+  }, [viewMonth, prefs.weekStart]);
 
   // Same answer as the Today view: a date with a saved workout shows the day
   // that workout was saved as; every other date follows the cycle.
@@ -30520,7 +30630,7 @@ function CalendarView({ onPickDate, activeDate }) {
     }
     return base;
   };
-  const foodStatusOf = (dateStr) => calendarFoodStatus(foodMap[dateStr], foodTargetOf(resolveDay(dateStr)), whenOf(dateStr));
+  const foodStatusOf = (dateStr) => calendarFoodStatus(foodMap[dateStr], foodTargetOf(resolveDay(dateStr)), whenOf(dateStr), foodLimits);
   // Days this month that can be judged: past days with food logged, plus today once it is a hit.
   const foodJudged = grid.filter((d) => d && foodMap[d] && (whenOf(d) === 'past' || foodStatusOf(d) === 'hit'));
   const foodDays = foodJudged.length;
@@ -30602,7 +30712,7 @@ function CalendarView({ onPickDate, activeDate }) {
       {/* Calendar grid */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4">
         <div className="grid grid-cols-7 gap-1 mb-2">
-          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+          {weekdayLetters(prefs.weekStart).map((d, i) => (
             <div key={i} className="text-center text-[11px] mono text-stone-600 uppercase py-1">{d}</div>
           ))}
         </div>
@@ -30695,7 +30805,7 @@ function CalendarView({ onPickDate, activeDate }) {
           <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-rose-400" />Off</span>
         </div>
         <div className="text-center text-[11px] text-stone-600 mt-1.5 leading-snug" data-cal-food-note>
-          {foodDays > 0 ? `On target ${foodHits} of ${foodDays} logged days this month. ` : ''}On target means calories within 10% of that day's target and protein at 90% or more. Days with nothing logged get no mark.
+          {foodDays > 0 ? `On target ${foodHits} of ${foodDays} logged days this month. ` : ''}On target means calories within {prefs.foodCal}% of that day's target and protein at {prefs.foodProtein}% or more. Days with nothing logged get no mark.
         </div>
       </div>
 
