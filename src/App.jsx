@@ -20274,6 +20274,72 @@ const MEAL_NICK = {
 };
 const mealShortName = (name) => MEAL_NICK[name] || String(name).replace(/\s*\(.*\)$/, '').replace(/,[^,]*\bcooked$/i, '').replace(/,\s*(raw|plain|skinless|soft|dry|unsweetened|canned.*)$/i, '');
 for (const s of Object.keys(MEAL_BUILDS)) for (const def of MEAL_BUILDS[s]) MEAL_OPTIONS[s].push(mealMakeBuild(def));
+// Dish types: the folders a recipe is filed under in the browser. The first
+// rule that matches the recipe's name wins; builds are filed by hand.
+const MEAL_DISH_TYPES = [['bowl', 'Bowls'], ['handheld', 'Wraps and sandwiches'], ['eggs', 'Eggs'], ['pasta', 'Pasta and noodles'], ['plate', 'Plates'],
+  ['yogurt', 'Yogurt and dairy bowls'], ['oats', 'Oats and cereal'], ['bake', 'Pancakes and bakes'], ['shake', 'Shakes and smoothies'], ['other', 'Snacks and other']];
+const MEAL_DISH_RULES = [
+  ['shake', /shake|smoothie/i],
+  ['bake', /pancake|waffle|french toast|baked oats|brownie|cookie|banana bread|(?<!rice )\bcake|casserole|lasagna|meatloaf|\bpie\b|\bbars?\b/i],
+  ['eggs', /^eggs?\b|scramble|omelet|shakshuka|frittata|hash with eggs/i],
+  ['handheld', /wraps?\b|sandwich|burritos?(?! bowl)|tacos?\b|pitas?\b|quesadilla|bagel|muffins?\b|toast\b|burger|on sourdough|\bsub\b/i],
+  ['yogurt', /yogurt|skyr|cottage cheese|parfait/i],
+  ['oats', /\boats\b|oatmeal|cereal|granola|cream of rice/i],
+  ['pasta', /pasta|spaghetti|noodles|bolognese|penne|\bmac\b|ramen|lo mein/i],
+  ['bowl', /bowl|curry|stir.fry|chili|stew|soup/i],
+  ['plate', /plate|potato|asparagus|green beans|salmon|steak|chicken|pork|shrimp|turkey|beef|fish|tilapia|cod\b/i],
+];
+const MEAL_BUILD_TYPE = { 'build-yogurt-bowl': 'yogurt', 'build-scramble': 'eggs', 'build-wrap': 'handheld', 'build-sandwich': 'handheld', 'build-bowl': 'bowl', 'build-pasta': 'pasta', 'build-stir-fry': 'bowl', 'build-plate': 'plate', 'build-snack-bowl': 'yogurt' };
+function mealDishType(name) { for (const [id, re] of MEAL_DISH_RULES) if (re.test(name || '')) return id; return 'other'; }
+for (const s of Object.keys(MEAL_OPTIONS)) for (const o of MEAL_OPTIONS[s]) o.type = MEAL_BUILD_TYPE[o.id] || mealDishType(o.label);
+// Recipes from your Library. A recipe book recipe becomes a tree recipe in
+// one of two forms. Adjustable: its ingredients were matched to the food
+// table (by the conversion step), so it sizes, swaps and prices like a
+// built-in recipe; what could not be matched (sauce, seasoning) rides along
+// as a fixed "rest of the recipe" with the leftover macros. Set: kept whole
+// and scaled only by servings, in half steps. A recipe is set when it has no
+// conversion yet, the conversion says it should not be altered, or the
+// matched ingredients do not add up to the recipe's own macros.
+const MEAL_LIB_SLOTS = { breakfast: ['breakfast'], lunch: ['lunch'], dinner: ['dinner'], snack: ['snack_1', 'snack_2'], 'post-workout': ['snack_1'] };
+const MEAL_LIB_FIT = { low: 0.5, high: 1.15, restShare: 0.05, restKcal: 15 };
+function mealLibEffort(r) {
+  const t = parseFloat(r.totalTime) || 0;
+  if (r.difficulty === 'hard' || t > 30) return 'max';
+  if (t > 0 && t <= 10 && r.difficulty !== 'medium') return 'min';
+  return 'mid';
+}
+function mealLibOption(recipe, conv, ix) {
+  const num = (v) => parseFloat(v) || 0;
+  const per = { cal: num(recipe?.macros?.cal), protein: num(recipe?.macros?.protein), carbs: num(recipe?.macros?.carbs), fat: num(recipe?.macros?.fat) };
+  if (!recipe?.id || !(per.cal > 0)) return null; // no macros, nothing to plan with
+  const types = MEAL_DISH_TYPES.map((t) => t[0]);
+  const slots = [...new Set((Array.isArray(recipe.mealType) && recipe.mealType.length ? recipe.mealType : ['lunch']).flatMap((t) => MEAL_LIB_SLOTS[t] || []))];
+  const base = { id: `lib:${recipe.id}`, lib: true, label: recipe.name || 'Recipe', effort: mealLibEffort(recipe), mins: parseFloat(recipe.totalTime) || null,
+    how: Array.isArray(recipe.instructions) ? recipe.instructions : [], type: types.includes(conv?.type) ? conv.type : mealDishType(recipe.name), slots };
+  const whole = (why) => ({ ...base, fixed: true, why, parts: [], per });
+  if (!conv) return whole('new');
+  if (conv.alter === false) return whole('set');
+  const seen = new Set(); const parts = [];
+  for (const pt of Array.isArray(conv.parts) ? conv.parts : []) {
+    const g = parseFloat(pt?.grams);
+    if (!ix[pt?.food] || seen.has(pt.food) || !(g >= 1 && g <= 1500) || !['protein', 'carb', 'fat', 'veg', 'fixed'].includes(pt.kind)) continue;
+    seen.add(pt.food); parts.push([pt.food, g, pt.kind]);
+  }
+  const m = mealMacros(parts.map(([food, grams]) => ({ food, grams })), ix);
+  if (!parts.some((pt) => pt[2] === 'protein' || pt[2] === 'carb' || pt[2] === 'fat') || m.kcal < per.cal * MEAL_LIB_FIT.low || m.kcal > per.cal * MEAL_LIB_FIT.high) return whole('mismatch');
+  const rest = { cal: Math.max(0, per.cal - m.kcal), protein: Math.max(0, per.protein - m.protein), carbs: Math.max(0, per.carbs - m.carbs), fat: Math.max(0, per.fat - m.fat) };
+  return { ...base, parts, rest: rest.cal >= per.cal * MEAL_LIB_FIT.restShare && rest.cal >= MEAL_LIB_FIT.restKcal ? rest : null };
+}
+// { slot: [built-in recipes, builds, then Library recipes] }
+function mealAllOptions(libOptions) {
+  const out = {};
+  for (const s of MEAL_SLOTS) out[s] = [...MEAL_OPTIONS[s], ...(libOptions || []).filter((o) => o && o.slots.includes(s))];
+  return out;
+}
+// The folders for a list of sized options: [{ id, label, options }], empty ones left out.
+function mealFolders(options) {
+  return MEAL_DISH_TYPES.map(([id, label]) => ({ id, label, options: options.filter((o) => (o.type || 'other') === id) })).filter((f) => f.options.length);
+}
 // Foods sold in pieces: [grams each, one, many]. Portions of these are
 // snapped to whole pieces and the rest of the recipe absorbs the difference.
 const MEAL_UNITS = {
@@ -20493,7 +20559,7 @@ function mealSizeOption(option, want, ix) {
 }
 // The tree for the rest of the day: for every meal not yet eaten, each option
 // sized to that meal's share of what is left.
-function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, variantOf, swapIx, extrasOf }) {
+function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, variantOf, swapIx, extrasOf, optionsOf }) {
   const target = mealTargetsFor(targets, dayType, stall);
   const remaining = mealRemaining(target, eaten);
   const open = MEAL_SLOTS.filter((s) => !doneSlots.includes(s));
@@ -20502,14 +20568,23 @@ function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, va
   for (const s of open) {
     const want = {};
     for (const m of MEAL_MACROS) want[m] = remaining[m] * shares[s][m];
-    slots[s] = { want, options: MEAL_OPTIONS[s].map((o) => {
+    slots[s] = { want, options: (optionsOf || MEAL_OPTIONS)[s].map((o) => {
       // Ingredients you added stay at the amount you gave; the recipe is sized to what is left of the meal's share.
-      const extras = extrasOf?.[`${s}:${o.id}`] || [];
-      const em = extras.length ? mealMixedMacros(extras, ix) : null;
-      const net = {}; for (const m of MEAL_MACROS) net[m] = em ? Math.max(0, want[m] - em[m]) : want[m];
-      const z = mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), net, ix);
-      z.want = net; z.extras = extras; if (em) z.macros = mealAdd(z.macros, em);
-      z.build = !!o.build; z.fits = mealFitsWant(z.macros, want); return z;
+      const mine = extrasOf?.[`${s}:${o.id}`] || [];
+      let z;
+      if (o.fixed) {
+        // A set recipe is kept whole: only the number of servings moves, in half steps.
+        const n = Math.min(3, Math.max(0.5, Math.round((Math.max(0, want.kcal) / o.per.cal) * 2) / 2));
+        const extras = [{ food: o.label, servings: n, per: o.per, from: 'saved', whole: true }, ...mine];
+        z = { id: o.id, label: o.label, baseLabel: o.label, effort: o.effort, mins: o.mins, swaps: null, variantLabel: null, items: [], extras, want, macros: mealMixedMacros(extras, ix) };
+      } else {
+        const extras = [...(o.rest ? [{ food: `${o.label}: sauce and seasoning`, servings: 1, per: o.rest, from: 'saved', rest: true }] : []), ...mine];
+        const em = extras.length ? mealMixedMacros(extras, ix) : null;
+        const net = {}; for (const m of MEAL_MACROS) net[m] = em ? Math.max(0, want[m] - em[m]) : want[m];
+        z = mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), net, ix);
+        z.want = net; z.extras = extras; if (em) z.macros = mealAdd(z.macros, em);
+      }
+      z.build = !!o.build; z.lib = !!o.lib; z.fixed = !!o.fixed; z.type = o.type || 'other'; z.fits = mealFitsWant(z.macros, want); return z;
     }) };
   }
   return { target, remaining, open, slots };
@@ -20772,6 +20847,48 @@ function mealPantryIndex(pantry) {
   return out;
 }
 const mealDaysText = (d) => (d <= 0 ? 'use today' : d === 1 ? '1 day left' : `${d} days left`);
+// Library recipes in the tree. The conversion for each is kept under
+// mealtree:lib:{recipe id} with a signature of the recipe, so an edited
+// recipe is converted again.
+const MEAL_LIB_PROMPT = `You convert one recipe into parts for a meal planner that re-sizes ingredients to hit macro targets.
+
+FOOD TABLE (use these names exactly, nothing else):
+<<<FOODS>>>
+
+RECIPE:
+<<<RECIPE>>>
+
+Reply with JSON only, no prose:
+{"type": "<one of: <<<TYPES>>>>", "alter": true or false, "parts": [{"food": "<exact name from the food table>", "grams": <number>, "kind": "protein" | "carb" | "fat" | "veg" | "fixed"}]}
+
+Rules:
+- grams are for ONE serving, weighed the way the table name says: if the name says cooked, give the cooked weight; if it says dry, the dry weight. Convert cups, pieces and ounces to grams.
+- kind: protein = the main protein foods. carb = the main starch, fruit or sweet foods. fat = oil, butter, nuts, nut butter, cheese, avocado. veg = non-starchy vegetables. fixed = anything else worth counting whose amount should not change.
+- Leave out any ingredient with no close match in the food table (spices, sauces, stock, seasoning). Never force a match. Use each table food at most once.
+- alter = false when changing one ingredient's amount would ruin the dish or makes no sense: anything baked or set from a batter or dough (bread, muffins, cookies, cakes, bars, egg bakes, casseroles, meatloaf), a slow-cooked pot where everything cooks together (soup, chili, stew), and anything bought ready-made. Otherwise alter = true.`;
+function mealLibSig(r) {
+  const text = [r.name, r.servings, r.macros?.cal, r.macros?.protein, r.macros?.carbs, r.macros?.fat, ...(r.ingredients || []).map((i) => `${i.qty} ${i.unit} ${i.name}`)].join('|');
+  let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.length}:${h}`;
+}
+async function loadMealLibrary() {
+  const recipes = (await loadAllRecipes()).filter((r) => parseFloat(r.macros?.cal) > 0);
+  const conv = {};
+  for (const r of recipes) { const c = await storage.get(`mealtree:lib:${r.id}`); if (c && c.sig === mealLibSig(r)) conv[r.id] = c; }
+  return { recipes, conv };
+}
+async function mealConvertRecipe(recipe) {
+  const text = [`${recipe.name} (makes ${recipe.servings || 1} servings)`, `Per serving: ${recipe.macros.cal} kcal, ${recipe.macros.protein} g protein, ${recipe.macros.carbs} g carbs, ${recipe.macros.fat} g fat`,
+    'Ingredients for the whole recipe:', ...(recipe.ingredients || []).map((i) => `- ${i.qty} ${i.unit} ${i.name}`)].join('\n');
+  const reply = await aiPrompt(MEAL_LIB_PROMPT.replace('<<<FOODS>>>', () => MEAL_FOODS.map((f) => f.name).join('\n')).replace('<<<TYPES>>>', () => MEAL_DISH_TYPES.map((t) => t[0]).join(', ')).replace('<<<RECIPE>>>', () => text));
+  const a = reply.indexOf('{'), b = reply.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('No conversion came back.');
+  const j = JSON.parse(reply.slice(a, b + 1));
+  const conv = { sig: mealLibSig(recipe), type: String(j.type || ''), alter: j.alter !== false, parts: Array.isArray(j.parts) ? j.parts.map((pt) => ({ food: String(pt?.food || ''), grams: parseFloat(pt?.grams) || 0, kind: String(pt?.kind || '') })) : [], at: Date.now() };
+  await storage.set(`mealtree:lib:${recipe.id}`, conv);
+  return conv;
+}
+const MEAL_LIB_WHY = { new: 'Not converted yet, so it is kept whole.', set: 'Kept whole: changing one ingredient would not work for this dish.', mismatch: 'Kept whole: its ingredients did not add up to its macros when matched to your food table.' };
 const MEAL_PARSE_PROMPT = `You turn a description of what someone ate into a list of foods with amounts.
 There are two lists of known foods. Copy names from them exactly, character for character.
 Rules, in order:
@@ -20880,6 +20997,9 @@ function MealTreeView({ day, activeDate }) {
   const [costOpen, setCostOpen] = useState(null); // `${slot}:${optionId}` whose price breakdown is open
   const [extras, setExtras] = useState({});       // `${slot}:${optionId}` -> ingredients you added to that recipe
   const [adding, setAdding] = useState(null);     // { key, text, busy, items, unknown, error }
+  const [lib, setLib] = useState({ recipes: [], conv: {} }); // Library recipes and their conversions
+  const [libBusy, setLibBusy] = useState(null);     // { done, total, failed } while converting
+  const [folder, setFolder] = useState({});         // slot -> dish type whose folder is open
   const [usedUp, setUsedUp] = useState([]);       // pantry items the meal just logged may have finished: [{ id, name }]
   const [weights, setWeights] = useState([]);
   const [howOpen, setHowOpen] = useState(false);
@@ -20917,7 +21037,9 @@ function MealTreeView({ day, activeDate }) {
       for (const k of await storage.list('body:')) { const b = await storage.get(k); if (b?.date && parseFloat(b.weight) > 0) ws.push({ date: b.date, weight: b.weight }); }
       if (cancelled) return;
       setRecent(prev.flatMap((d) => Object.values(d?.done || {}).map((x) => x?.id).filter(Boolean)));
-      setPantry(stock); setWeights(ws); setReceipts(rs); setPriceBook(book);
+      const library = await loadMealLibrary();
+      if (cancelled) return;
+      setPantry(stock); setWeights(ws); setReceipts(rs); setPriceBook(book); setLib(library);
     })();
     return () => { cancelled = true; };
   }, [date]);
@@ -20929,9 +21051,22 @@ function MealTreeView({ day, activeDate }) {
     return t;
   }, [entries]);
   const doneSlots = MEAL_SLOTS.filter((s) => mt.done?.[s]);
+  // Built-in recipes and builds, plus every Library recipe that has macros.
+  const allOptions = useMemo(() => mealAllOptions(lib.recipes.map((r) => mealLibOption(r, lib.conv[r.id], MEAL_IX))), [lib]);
+  const libPending = lib.recipes.filter((r) => !lib.conv[r.id]);
+  const convertLibrary = async () => {
+    const todo = libPending; let failed = 0; const conv = { ...lib.conv };
+    setLibBusy({ done: 0, total: todo.length, failed: 0 });
+    for (let i = 0; i < todo.length; i++) {
+      try { conv[todo[i].id] = await mealConvertRecipe(todo[i]); } catch { failed++; }
+      setLibBusy({ done: i + 1, total: todo.length, failed });
+      setLib((cur) => ({ ...cur, conv: { ...conv } }));
+    }
+    setLibBusy(failed ? { done: todo.length, total: todo.length, failed, finished: true } : null);
+  };
   const tree = useMemo(
-    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras }),
-    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras],
+    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions }),
+    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras, allOptions],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
@@ -20940,9 +21075,9 @@ function MealTreeView({ day, activeDate }) {
   const stock = useMemo(() => mealPantryIndex(pantry), [pantry]);
   const coverage = useMemo(() => {
     const out = {};
-    for (const sl of MEAL_SLOTS) for (const o of MEAL_OPTIONS[sl]) out[o.id] = o.parts.filter((pt) => stock[pt[0]]).length;
+    for (const sl of MEAL_SLOTS) for (const o of allOptions[sl]) out[o.id] = o.parts.filter((pt) => stock[pt[0]]).length;
     return out;
-  }, [stock]);
+  }, [stock, allOptions]);
   // What a gram of each food costs, and which foods in the kitchen are about to expire.
   const prices = useMemo(() => {
     const out = {};
@@ -20955,7 +21090,7 @@ function MealTreeView({ day, activeDate }) {
     for (const f in stock) if (stock[f].status === 'soon') out[f] = stock[f].daysLeft;
     return out;
   }, [stock]);
-  const urgencyOf = (slot, o) => mealUrgency(MEAL_OPTIONS[slot].find((x) => x.id === o.id), o.swaps, urgent);
+  const urgencyOf = (slot, o) => mealUrgency(allOptions[slot].find((x) => x.id === o.id), o.swaps, urgent);
   const optsFor = (slot) => {
     const all = tree.slots[slot].options; const e = effortOf(slot);
     const byEffort = e ? all.filter((o) => o.effort === e) : all;
@@ -21180,7 +21315,7 @@ function MealTreeView({ day, activeDate }) {
           const node = tree.slots[slot];
           const opts = optsFor(slot);
           const opt = optFor(slot);
-          const recipe = MEAL_OPTIONS[slot].find((o) => o.id === opt.id);
+          const recipe = allOptions[slot].find((o) => o.id === opt.id);
           const slotEffort = effortOf(slot);
           const items = itemsFor(slot);
           const im = mealMixedMacros(items, MEAL_IX);
@@ -21251,8 +21386,8 @@ function MealTreeView({ day, activeDate }) {
                         <div className="min-w-0">
                           <div className="text-[15px] font-semibold text-stone-100 leading-snug" data-meal-title>{opt.label}</div>
                           <div className="mono text-[11px] text-stone-500 mt-0.5">
-                            {[recipe.build ? 'build your own' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
-                              pantry.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
+                            {[recipe.build ? 'build your own' : null, recipe.lib ? 'from your Library' : null, recipe.fixed ? 'kept whole' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
+                              pantry.length && recipe.parts.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
                           </div>
                           {(() => {
                             const u = urgencyOf(slot, opt);
@@ -21311,9 +21446,18 @@ function MealTreeView({ day, activeDate }) {
                         })}
                       </div>
                       {(() => {
-                        const ek = `${slot}:${opt.id}`; const mine = opt.extras || []; const open = adding?.key === ek;
+                        const ek = `${slot}:${opt.id}`; const mine = (opt.extras || []).filter((x) => !x.rest && !x.whole); const open = adding?.key === ek;
                         return (
                           <div data-meal-extras>
+                            {(opt.extras || []).filter((x) => x.rest || x.whole).map((x) => (
+                              <div key={x.food} className="flex items-center justify-between gap-2 py-1.5 border-t border-stone-800/70 first:border-0" data-meal-libpart={x.whole ? 'whole' : 'rest'}>
+                                <span className="text-[13px] text-stone-200 min-w-0">{x.whole ? x.food : 'Sauce, seasoning and the rest'}
+                                  <span className="block text-[10px] text-stone-500">{x.whole ? `${mealFmt(x.per.cal)} kcal · ${mealFmt(x.per.protein)} P · ${mealFmt(x.per.carbs)} C · ${mealFmt(x.per.fat)} F a serving` : `not in your food table, so not re-sized · ${mealFmt(x.per.cal)} kcal`}</span>
+                                </span>
+                                <span className="mono text-sm text-stone-100 tabular shrink-0">{x.whole ? `${x.servings} ${x.servings === 1 ? 'serving' : 'servings'}` : 'as written'}</span>
+                              </div>
+                            ))}
+                            {recipe.fixed && <div className="text-[11px] text-stone-500 py-1" data-meal-libwhy={recipe.why}>{MEAL_LIB_WHY[recipe.why]}</div>}
                             {mine.map((x, k) => (
                               <div key={k} className="flex items-center justify-between gap-2 py-1.5 border-t border-stone-800/70" data-meal-extra={x.food}>
                                 <span className="text-[13px] text-stone-200 min-w-0">{x.per ? x.food : mealShortName(x.food)}
@@ -21415,7 +21559,7 @@ function MealTreeView({ day, activeDate }) {
                           )}
                         </div>
                       )}
-                      <div className="text-[11px] text-stone-600 mt-2">{recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
+                      <div className="text-[11px] text-stone-600 mt-2">{recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
                     </div>
                   )}
                   {browse === slot && !free && (
@@ -21428,25 +21572,58 @@ function MealTreeView({ day, activeDate }) {
                           ))}
                         </div>
                       )}
-                      <div className="flex gap-2 overflow-x-auto snap-x mt-2 pb-1 -mr-4 pr-4" key={slotEffort || 'all'}>
-                        {opts.map((o, oi) => (
-                          <button key={o.id} onClick={() => { setPick({ ...pick, [slot]: o.id }); setSwapFor(null); setHowOpen(false); }} data-meal-option={o.id}
-                            className={`mt-opt snap-start shrink-0 w-[58%] text-left rounded-xl border p-3 ${o.id === opt.id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900'}`} style={{ '--i': oi }}>
-                            <div className="text-sm font-semibold text-stone-100 leading-snug">{favs.includes(o.id) && <Star size={11} className="inline -mt-0.5 mr-1 text-amber-400 fill-amber-400" />}{o.label}</div>
-                            <div className="mono text-[11px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
-                            <div className="mono text-[11px] text-stone-500">{mealFmt(o.macros.protein)} P · {mealFmt(o.macros.carbs)} C · {mealFmt(o.macros.fat)} F{recent.includes(o.id) ? ' · had recently' : ''}</div>
-                            {(() => {
-                              const c = mealCost(o.items, prices); const u = urgencyOf(slot, o);
-                              return (
-                                <>
-                                  {c.priced > 0 && <div className="mono text-[11px] text-stone-500">about {fmtMoney(c.total)}{c.missing.length ? ` + ${c.missing.length} not priced` : ''}</div>}
-                                  {u.score > 0 && <div className="text-[10px] text-amber-300 mt-0.5" data-meal-option-useup>{u.score === 2 ? 'Uses up' : 'Can use up'} {mealShortName(u.score === 2 ? u.uses[0] : u.can[0].food).toLowerCase()}</div>}
-                                </>
-                              );
-                            })()}
-                          </button>
-                        ))}
-                      </div>
+                      {(() => {
+                        const folders = mealFolders(opts);
+                        const openId = folders.some((f) => f.id === folder[slot]) ? folder[slot] : (folders.find((f) => f.options.some((o) => o.id === opt.id)) || folders[0])?.id;
+                        return (
+                          <div className="mt-2 space-y-1.5" key={slotEffort || 'all'} data-meal-folders>
+                            {folders.map((f) => (
+                              <div key={f.id} className="rounded-xl border border-stone-800 bg-stone-900/60" data-meal-folder={f.id} data-open={f.id === openId ? '1' : '0'}>
+                                <button onClick={() => setFolder({ ...folder, [slot]: f.id === openId ? '__none__' : f.id })} data-meal-folder-toggle className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
+                                  <span className="text-[13px] font-semibold text-stone-100">{f.label}{f.options.some((o) => o.id === opt.id) && <span className="ml-1.5 mono text-[10px] text-amber-400">showing</span>}</span>
+                                  <span className="flex items-center gap-1.5 mono text-[11px] text-stone-500">{f.options.length}<ChevronDown size={14} className={`transition-transform ${f.id === openId ? 'rotate-180 text-amber-400' : ''}`} /></span>
+                                </button>
+                                {f.id === openId && (
+                                  <div className="flex gap-2 overflow-x-auto snap-x px-2 pb-2 mt-node">
+                                    {f.options.map((o, oi) => (
+                                      <button key={o.id} onClick={() => { setPick({ ...pick, [slot]: o.id }); setSwapFor(null); setHowOpen(false); setAdding(null); }} data-meal-option={o.id}
+                                        className={`mt-opt snap-start shrink-0 w-[62%] text-left rounded-xl border p-3 ${o.id === opt.id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900'}`} style={{ '--i': oi }}>
+                                        <div className="text-sm font-semibold text-stone-100 leading-snug">{favs.includes(o.id) && <Star size={11} className="inline -mt-0.5 mr-1 text-amber-400 fill-amber-400" />}{o.label}</div>
+                                        <div className="mono text-[11px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.lib ? 'yours · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
+                                        <div className="mono text-[11px] text-stone-500">{mealFmt(o.macros.protein)} P · {mealFmt(o.macros.carbs)} C · {mealFmt(o.macros.fat)} F{recent.includes(o.id) ? ' · had recently' : ''}</div>
+                                        {(() => {
+                                          const c = mealCost(o.items, prices); const u = urgencyOf(slot, o);
+                                          return (
+                                            <>
+                                              {o.lib && !o.fits && <div className="text-[10px] text-amber-300" data-meal-option-off>does not fit this meal well</div>}
+                                              {o.fixed && <div className="mono text-[11px] text-stone-500">kept whole · {o.extras[0].servings} {o.extras[0].servings === 1 ? 'serving' : 'servings'}</div>}
+                                              {c.priced > 0 && <div className="mono text-[11px] text-stone-500">about {fmtMoney(c.total)}{c.missing.length ? ` + ${c.missing.length} not priced` : ''}</div>}
+                                              {u.score > 0 && <div className="text-[10px] text-amber-300 mt-0.5" data-meal-option-useup>{u.score === 2 ? 'Uses up' : 'Can use up'} {mealShortName(u.score === 2 ? u.uses[0] : u.can[0].food).toLowerCase()}</div>}
+                                            </>
+                                          );
+                                        })()}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                            {(libPending.length > 0 || libBusy) && (
+                              <div className="rounded-xl border border-stone-800 p-3" data-meal-lib-convert>
+                                {libBusy && !libBusy.finished ? (
+                                  <div className="text-[12px] text-stone-300 flex items-center gap-2"><Loader2 size={12} className="animate-spin" /> Matching your recipes to the food table: {libBusy.done} of {libBusy.total}</div>
+                                ) : (
+                                  <>
+                                    <div className="text-[12px] text-stone-300">{libPending.length} of your Library {libPending.length === 1 ? 'recipe is' : 'recipes are'} kept whole for now.</div>
+                                    <button onClick={convertLibrary} data-meal-lib-convert-go className="mt-2 w-full bg-stone-800 text-amber-300 text-[12px] font-semibold rounded-md py-2 flex items-center justify-center gap-1.5"><Sparkles size={12} /> Make {libPending.length === 1 ? 'it' : 'them'} adjustable</button>
+                                    <div className="text-[10px] text-stone-600 mt-1.5 leading-relaxed">Uses one AI request per recipe to match its ingredients to your food table. Baked and one-pot dishes stay whole.{libBusy?.failed ? ` ${libBusy.failed} could not be read; tap to try again.` : ''}</div>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </>

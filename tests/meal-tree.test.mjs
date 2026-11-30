@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -467,6 +467,61 @@ test('added ingredients: kept at the amount given, the recipe re-sizes around th
   }
   assert.ok(checked > 60, `${checked} recipes checked`);
   console.log(`   (${checked} recipe and day-type pairs with 30 g feta and banana peppers added, every day in range)`);
+});
+
+test('dish types: every built-in recipe and build is filed, and the folders cover each effort level', () => {
+  const ids = api.MEAL_DISH_TYPES.map((t) => t[0]); const by = {};
+  for (const s of api.MEAL_SLOTS) for (const o of api.MEAL_OPTIONS[s]) { assert.ok(ids.includes(o.type), `${o.id}: ${o.type}`); (by[o.type] = by[o.type] || []).push(o.label); }
+  const expect = { 'Chicken burrito bowl': 'bowl', 'Breakfast burritos': 'handheld', 'Greek yogurt, granola and banana': 'yogurt', 'Lox bagel with skyr and an orange': 'handheld', 'Eggs, toast and a banana': 'eggs',
+    'Shakshuka with feta and sourdough': 'eggs', 'Spaghetti bolognese': 'pasta', 'Shrimp rice noodles with peanuts': 'pasta', 'Steak, sweet potato and asparagus': 'plate', 'Protein shake and a banana': 'shake',
+    'Chocolate banana baked oats': 'bake', 'Overnight protein oats': 'oats', 'Coconut chicken curry with rice': 'bowl', 'Turkey and Swiss on sourdough, with an apple': 'handheld', 'Chicken parmesan with spaghetti': 'pasta' };
+  for (const [name, type] of Object.entries(expect)) assert.equal(api.mealDishType(name), type, name);
+  // Main meals never land in the catch-all folder.
+  for (const s of ['breakfast', 'lunch', 'dinner']) for (const o of api.MEAL_OPTIONS[s]) assert.notEqual(o.type, 'other', `${s} ${o.label}`);
+  const t = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx });
+  const f = api.mealFolders(t.slots.lunch.options.filter((o) => o.effort === 'mid'));
+  assert.ok(f.length >= 2 && f.every((x) => x.options.length > 0)); assert.equal(f.reduce((n, x) => n + x.options.length, 0), t.slots.lunch.options.filter((o) => o.effort === 'mid').length);
+  console.log(`   (${Object.entries(by).map(([k, v]) => `${k} ${v.length}`).join(', ')})`);
+});
+
+test('Library recipes: adjustable when the conversion explains the macros, kept whole otherwise', () => {
+  const r = { id: 'r1', name: 'Honey garlic chicken and rice', mealType: ['dinner', 'lunch'], totalTime: 25, difficulty: 'easy', servings: 4, macros: { cal: 700, protein: 56, carbs: 86, fat: 15 }, instructions: ['Cook it.'], ingredients: [] };
+  const good = { parts: [{ food: 'Chicken breast, cooked', grams: 150, kind: 'protein' }, { food: 'Jasmine rice, cooked', grams: 220, kind: 'carb' }, { food: 'Broccoli, raw', grams: 80, kind: 'veg' }, { food: 'Olive oil', grams: 5, kind: 'fat' }, { food: 'Not a food', grams: 50, kind: 'fat' }, { food: 'Olive oil', grams: 9, kind: 'fat' }], alter: true, type: 'bowl' };
+  const o = api.mealLibOption(r, good, ix);
+  assert.equal(o.id, 'lib:r1'); assert.ok(!o.fixed); assert.equal(o.parts.length, 4); assert.equal(o.type, 'bowl'); assert.equal(o.effort, 'mid'); assert.deepEqual(o.slots, ['dinner', 'lunch']);
+  assert.ok(o.rest && o.rest.cal > 15 && o.rest.cal < 700 * 0.5, JSON.stringify(o.rest)); // the sauce rides along
+  assert.equal(api.mealLibOption(r, null, ix).why, 'new');
+  assert.equal(api.mealLibOption(r, { ...good, alter: false }, ix).why, 'set');
+  assert.equal(api.mealLibOption(r, { ...good, parts: good.parts.slice(2, 4) }, ix).why, 'mismatch');           // explains too little
+  assert.equal(api.mealLibOption(r, { ...good, parts: [{ food: 'Olive oil', grams: 120, kind: 'fat' }] }, ix).why, 'mismatch'); // explains too much
+  assert.equal(api.mealLibOption(r, { ...good, parts: [{ food: 'Broccoli, raw', grams: 1400, kind: 'veg' }] }, ix).why, 'mismatch'); // nothing to flex
+  assert.equal(api.mealLibOption({ ...r, macros: {} }, good, ix), null);
+  assert.equal(api.mealLibOption({ ...r, name: 'Banana bread' }, { ...good, type: 'nonsense' }, ix).type, 'bake');
+  assert.equal(api.mealLibEffort({ totalTime: 5 }), 'min'); assert.equal(api.mealLibEffort({ totalTime: 45 }), 'max'); assert.equal(api.mealLibEffort({ totalTime: 20, difficulty: 'hard' }), 'max');
+  assert.deepEqual(api.mealLibOption({ ...r, mealType: ['snack'] }, null, ix).slots, ['snack_1', 'snack_2']);
+
+  const whole = api.mealLibOption({ ...r, id: 'r2', name: 'Turkey chili' }, { ...good, alter: false }, ix);
+  const all = api.mealAllOptions([o, whole, null]);
+  assert.ok(all.dinner.includes(o) && all.lunch.includes(whole) && !all.breakfast.includes(o));
+  for (const d of ['lift', 'cardio', 'rest']) {
+    const t = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx, optionsOf: all });
+    const z = t.slots.dinner.options.find((x) => x.id === 'lib:r1');
+    assert.ok(z.lib && !z.fixed && z.fits, `${d}: ${JSON.stringify(z.macros)}`); assert.ok(z.extras[0].rest); assert.ok(z.items.length >= 3);
+    const w = t.slots.dinner.options.find((x) => x.id === 'lib:r2');
+    assert.ok(w.fixed && w.items.length === 0 && w.extras[0].whole); assert.equal((w.extras[0].servings * 2) % 1, 0); near(w.macros.kcal, 700 * w.extras[0].servings, 1e-6);
+    assert.ok(Math.abs(w.macros.kcal - t.slots.dinner.want.kcal) <= 700 / 4 + 1, `${d}: ${w.macros.kcal} vs ${t.slots.dinner.want.kcal}`);
+    // With the adjustable Library recipe at dinner, the day still lands in range.
+    let eaten = api.mealZero(); const done = [];
+    for (const s of api.MEAL_SLOTS) {
+      const tt = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten, doneSlots: done, ix, swapIx, optionsOf: all });
+      const l = tt.slots[s].options; const opt = s === 'dinner' ? l.find((x) => x.id === 'lib:r1') : (l.find((x) => x.effort === 'mid' && !x.lib) || l[0]);
+      eaten = api.mealAdd(eaten, opt.macros); done.push(s);
+    }
+    assert.deepEqual(api.mealInRange(api.mealTargetsFor(targets, d, false), eaten), OK, `${d}: ${JSON.stringify(eaten)}`);
+    // Swaps work on it like on a built-in recipe.
+    const sw = api.mealIngredientOptions(o, null, 'Chicken breast, cooked', z.want, ix, swapIx, foods);
+    assert.ok(sw.length > 0, 'no swaps offered for the Library recipe');
+  }
 });
 
 test('targets from Settings goals: a band around each number, and the tree still lands in range', () => {
