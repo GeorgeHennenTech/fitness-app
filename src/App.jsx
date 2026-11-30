@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -7001,6 +7001,67 @@ function expiryStatus(expiresAt) {
   return { status: 'fresh', daysLeft };
 }
 
+// >>> PANTRY FREEZER
+// Pure functions, no storage and no React, so tests/pantry-freezer.test.mjs can
+// lift this block out and run it under node (it is handed addDays).
+//
+// Frozen food kept at 0 F stays safe; these day counts are how long it keeps
+// its quality. They are general cold-storage guidance typed from memory, not
+// checked against a source, so treat a freezer date as a rough estimate.
+const FREEZER_DAYS = { protein: 180, produce: 240, dairy: 90, carbs: 90, snacks: 90, beverages: 180, other: 90 };
+const FREEZER_DAYS_BY_NAME = [
+  { match: /\b(ice cream|gelato|sorbet|popsicle)/i, days: 60 },
+  { match: /\b(nugget|pizza|burrito|waffle|pancake|hash brown|fries|tots|dumpling|potsticker|frozen (meal|dinner|entree))/i, days: 120 },
+  { match: /\b(bacon|sausage|hot dog|kielbasa|deli|lunch meat|ham)\b/i, days: 45 },
+  { match: /\bground (beef|turkey|chicken|pork)\b|\bburger/i, days: 105 },
+  { match: /\b(chicken|turkey)\b/i, days: 270 },
+  { match: /\b(salmon|trout|tuna|mackerel|sardine)/i, days: 90 },
+  { match: /\b(cod|tilapia|haddock|shrimp|fish|seafood|scallop)/i, days: 180 },
+  { match: /\b(steak|beef|pork|lamb|roast|chop)/i, days: 180 },
+  { match: /berr|\b(mango|pineapple|peach|cherr|fruit|banana)/i, days: 300 },
+  { match: /\b(broccoli|spinach|peas?|corn|green beans|cauliflower|edamame|vegetable|veggie|kale|pepper)/i, days: 300 },
+  { match: /\b(bread|bagel|tortilla|pita|english muffin|bun|roll|wraps?)\b/i, days: 90 },
+  { match: /\b(butter)\b/i, days: 240 },
+  { match: /\b(cheese|cheddar|mozzarella|parmesan)\b/i, days: 180 },
+  { match: /\b(milk)\b/i, days: 90 },
+  { match: /\b(yogurt)\b/i, days: 45 },
+  { match: /\b(rice|pasta|soup|chili|stew|leftover)/i, days: 90 },
+];
+// Foods whose texture is ruined by freezing. Only a warning; nothing is blocked.
+const FREEZER_POOR = /\b(lettuce|romaine|arugula|spring mix|cucumber|celery|radish|watermelon|mayo|mayonnaise|sour cream|eggs?(?! white))\b/i;
+// A name that says the food was bought frozen.
+const FREEZER_NAME = /\b(frozen|frzn|frz)\b|\b(ice cream|gelato|sorbet|popsicle)/i;
+function freezerDays(category, name = '') {
+  for (const r of FREEZER_DAYS_BY_NAME) if (r.match.test(name)) return r.days;
+  return FREEZER_DAYS[category] ?? 90;
+}
+function pantryDayGap(from, to) { return Math.round((new Date(to + 'T12:00:00') - new Date(from + 'T12:00:00')) / 86400000); }
+// Into the freezer: remember how many fridge days were left, restart the clock.
+function pantryFreeze(item, todayStr) {
+  const left = item.expiresAt ? Math.max(0, pantryDayGap(todayStr, item.expiresAt)) : null;
+  return { ...item, frozen: true, frozenAt: todayStr, fridgeDaysLeft: left, expiresAt: addDays(todayStr, freezerDays(item.category, item.name)), expiryEstimated: true };
+}
+// Out of the freezer: it gets back the fridge days it had when it went in,
+// at least 1 and at most 5; food that was bought frozen gets 3.
+function pantryThaw(item, todayStr) {
+  const left = typeof item.fridgeDaysLeft === 'number' ? Math.min(5, Math.max(1, item.fridgeDaysLeft)) : 3;
+  const out = { ...item, frozen: false, thawedAt: todayStr, expiresAt: addDays(todayStr, left), expiryEstimated: true };
+  delete out.frozenAt; delete out.fridgeDaysLeft; delete out.boughtFrozen;
+  return out;
+}
+// An item never sorted before whose name says it is frozen starts in the
+// freezer. A date you typed yourself is kept. Returns the same object when
+// there is nothing to do, so callers can tell whether to save.
+function pantryAutoFreeze(item) {
+  if (!item || item.frozen !== undefined || !FREEZER_NAME.test(item.name || '')) return item;
+  const start = item.purchasedDate || item.expiresAt;
+  if (!start) return item;
+  const keepDate = item.expiryEstimated === false && item.expiresAt;
+  return { ...item, frozen: true, boughtFrozen: true, frozenAt: item.purchasedDate || null,
+    expiresAt: keepDate ? item.expiresAt : addDays(start, freezerDays(item.category, item.name)), expiryEstimated: !keepDate };
+}
+// <<< PANTRY FREEZER
+
 // Build pantry entries for each item on a receipt. Skipped if any pantry entry
 // already exists referencing this receipt (idempotent — replaying a save won't
 // double-stock).
@@ -7027,7 +7088,7 @@ async function createPantryFromReceipt(receipt) {
       expiresAt: computeExpiryDate(receipt.date, item.category || 'other', item.name.trim()),
       expiryEstimated: true,
     };
-    await storage.set(`pantry:${pid}`, entry);
+    await storage.set(`pantry:${pid}`, pantryAutoFreeze(entry));
   }
 }
 
@@ -8396,7 +8457,7 @@ function PantryView() {
     const created = [];
     for (const it of valid) {
       const id = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const entry = {
+      let entry = {
         id,
         name: it.name.trim(),
         category: it.category || 'other',
@@ -8409,6 +8470,7 @@ function PantryView() {
         expiresAt: computeExpiryDate(today(), it.category || 'other', it.name.trim()),
         expiryEstimated: true,
       };
+      entry = pantryAutoFreeze(entry);
       await storage.set(`pantry:${id}`, entry);
       created.push(entry);
     }
@@ -8429,7 +8491,11 @@ function PantryView() {
     const list = [];
     for (const k of keys) {
       const p = await storage.get(k);
-      if (p) list.push(p);
+      if (!p) continue;
+      // A name that says "frozen" starts in the freezer (saved once).
+      const sorted = p.status === 'in-stock' ? pantryAutoFreeze(p) : p;
+      if (sorted !== p) await storage.set(k, sorted);
+      list.push(sorted);
     }
     list.sort((a, b) => (a.expiresAt || '').localeCompare(b.expiresAt || ''));
     setItems(list);
@@ -8460,9 +8526,11 @@ function PantryView() {
     const s = expiryStatus(i.expiresAt).status;
     return s === 'soon' || s === 'expired';
   });
+  const inFreezer = inStock.filter((i) => i.frozen);
 
   const visibleBase =
     filter === 'expiring' ? expiringSoon :
+    filter === 'freezer' ? inFreezer :
     filter === 'consumed' ? consumed.sort((a, b) => (b.consumedAt || 0) - (a.consumedAt || 0)) :
     inStock;
 
@@ -8474,9 +8542,12 @@ function PantryView() {
         (it.category || '').toLowerCase().includes(q))
     : visibleBase;
 
-  // Group by category
+  // Group by category. In the full list the freezer is its own section.
+  const splitFreezer = filter === 'all';
+  const frozenVisible = splitFreezer ? visible.filter((it) => it.frozen) : [];
   const grouped = {};
   for (const it of visible) {
+    if (splitFreezer && it.frozen) continue;
     const k = it.category || 'other';
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(it);
@@ -8505,6 +8576,16 @@ function PantryView() {
   const removeItem = async (id) => {
     await storage.delete(`pantry:${id}`);
     setItems((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  // Freezer in and out. The date restarts on the way in and the item gets its
+  // fridge days back on the way out (rules in the PANTRY FREEZER block).
+  const moveFreezer = async (id, into) => {
+    const p = await storage.get(`pantry:${id}`);
+    if (!p) return;
+    const next = into ? pantryFreeze(p, today()) : pantryThaw(p, today());
+    await storage.set(`pantry:${id}`, next);
+    setItems((prev) => prev.map((x) => (x.id === id ? next : x)).sort((a, b) => (a.expiresAt || '').localeCompare(b.expiresAt || '')));
   };
 
   // Persist edits from an inline expanded-row form (qty, unit, expiry date).
@@ -8635,7 +8716,7 @@ function PantryView() {
     // box plus a ¾-full one → 1 + 0.75 = 1.75).
     const whole = parseFloat(draftQty) || 0;
     const totalQty = +(whole + (draftFraction || 0)).toFixed(4) || 1;
-    const entry = {
+    let entry = {
       id,
       name: draftName.trim(),
       category: draftCategory,
@@ -8648,6 +8729,7 @@ function PantryView() {
       expiresAt: computeExpiryDate(today(), draftCategory, draftName.trim()),
       expiryEstimated: true,
     };
+    entry = pantryAutoFreeze(entry);
     await storage.set(`pantry:${id}`, entry);
     setItems((prev) => [...prev, entry].sort((a, b) => (a.expiresAt || '').localeCompare(b.expiresAt || '')));
     setDraftName('');
@@ -8780,6 +8862,7 @@ function PantryView() {
           {[
             { id: 'all',       label: `All (${inStock.length})` },
             { id: 'expiring',  label: `Expiring (${expiringSoon.length})` },
+            { id: 'freezer',   label: `Freezer (${inFreezer.length})` },
             { id: 'consumed',  label: `History (${consumed.length})` },
           ].map((f) => (
             <button
@@ -8918,6 +9001,8 @@ function PantryView() {
               ? <>No pantry items match "<span className="text-stone-300">{search.trim()}</span>".</>
               : filter === 'expiring'
               ? 'Nothing expiring soon. Pantry looks fresh.'
+              : filter === 'freezer'
+              ? 'Nothing in the freezer. Open an item and tap "Move to freezer".'
               : filter === 'consumed'
               ? "No consumption history yet. Mark items as eaten and they'll show up here."
               : 'Pantry is empty. Add a receipt or use + to add manually.'}
@@ -8945,6 +9030,7 @@ function PantryView() {
                       onUnconsume={() => unmarkConsumed(it.id)}
                       onRemove={() => removeItem(it.id)}
                       onUpdate={(patch) => updateItem(it.id, patch)}
+                      onFreezer={(into) => moveFreezer(it.id, into)}
                       selectMode={selectMode}
                       isSelected={selected.has(it.id)}
                       onToggleSelect={toggleSelected}
@@ -8954,6 +9040,32 @@ function PantryView() {
               </div>
             );
           })}
+          {frozenVisible.length > 0 && (
+            <div className="mb-4" data-pantry-freezer>
+              <div className="flex items-center gap-2 mb-2 px-1">
+                <span className="mono text-[11px] uppercase tracking-wider px-1.5 py-0.5 rounded border border-sky-400/40 text-sky-300 flex items-center gap-1">
+                  <Snowflake size={10} /> Freezer
+                </span>
+                <span className="mono text-[11px] text-stone-600">{frozenVisible.length}</span>
+              </div>
+              <div className="space-y-1.5">
+                {frozenVisible.map((it) => (
+                  <PantryItemRow
+                    key={it.id}
+                    item={it}
+                    onConsume={() => markConsumed(it.id)}
+                    onUnconsume={() => unmarkConsumed(it.id)}
+                    onRemove={() => removeItem(it.id)}
+                    onUpdate={(patch) => updateItem(it.id, patch)}
+                    onFreezer={(into) => moveFreezer(it.id, into)}
+                    selectMode={selectMode}
+                    isSelected={selected.has(it.id)}
+                    onToggleSelect={toggleSelected}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -9185,7 +9297,7 @@ function PantryView() {
 // ─────────────────────────────────────────────────────────────────────────────
 // PantryItemRow — one row in the pantry list, with consume / unconsume / remove
 // ─────────────────────────────────────────────────────────────────────────────
-function PantryItemRow({ item, onConsume, onUnconsume, onRemove, onUpdate, selectMode = false, isSelected = false, onToggleSelect }) {
+function PantryItemRow({ item, onConsume, onUnconsume, onRemove, onUpdate, onFreezer, selectMode = false, isSelected = false, onToggleSelect }) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editQty, setEditQty] = useState(String(item.qty));
@@ -9214,6 +9326,7 @@ function PantryItemRow({ item, onConsume, onUnconsume, onRemove, onUpdate, selec
     isConsumed ? `consumed${item.consumedAt ? ` ${fmtDate(new Date(item.consumedAt).toISOString().slice(0, 10))}` : ''}` :
     exp.status === 'expired' ? `expired ${Math.abs(exp.daysLeft)}d ago` :
     exp.status === 'soon' ? (exp.daysLeft === 0 ? 'today' : exp.daysLeft === 1 ? '1d left' : `${exp.daysLeft}d left`) :
+    item.frozen && exp.daysLeft > 60 ? `${Math.round(exp.daysLeft / 30)} mo left` :
     `${exp.daysLeft}d left`;
 
   // In select mode, the whole row toggles selection; ignore expand
@@ -9240,6 +9353,7 @@ function PantryItemRow({ item, onConsume, onUnconsume, onRemove, onUpdate, selec
         >
           <div className="min-w-0 flex-1">
             <div className={`text-sm truncate ${isConsumed && !selectMode ? 'text-stone-500 line-through' : 'text-stone-100'}`}>
+              {item.frozen && !isConsumed && <Snowflake size={11} className="inline -mt-0.5 mr-1 text-sky-300" aria-label="In the freezer" />}
               {item.name}
             </div>
             <div className="mono text-[11px] text-stone-500 mt-0.5 truncate">
@@ -9312,6 +9426,23 @@ function PantryItemRow({ item, onConsume, onUnconsume, onRemove, onUpdate, selec
                 <div className="mono text-[11px] text-stone-600 mb-2">From receipt · auto-tracked</div>
               ) : (
                 <div className="mono text-[11px] text-stone-600 mb-2">Manually added</div>
+              )}
+              {!isConsumed && item.frozen && (
+                <div className="text-[11px] text-sky-300/80 mb-2 leading-relaxed" data-pantry-frozen-note>
+                  In the freezer{item.boughtFrozen ? ' (the name says frozen)' : item.frozenAt ? ` since ${fmtDate(item.frozenAt)}` : ''}. The date is a rough guide to quality, about {Math.round(freezerDays(item.category, item.name) / 30)} months from freezing.
+                </div>
+              )}
+              {!isConsumed && !item.frozen && FREEZER_POOR.test(item.name || '') && (
+                <div className="text-[11px] text-stone-500 mb-2">This usually does not freeze well.</div>
+              )}
+              {!isConsumed && onFreezer && (
+                <button
+                  onClick={() => onFreezer(!item.frozen)}
+                  data-pantry-freezer-move={item.frozen ? 'out' : 'in'}
+                  className="w-full mb-3 bg-stone-800 text-sky-300 rounded-md py-2 mono text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Snowflake size={12} /> {item.frozen ? 'Take out of freezer' : 'Move to freezer'}
+                </button>
               )}
               <div className="flex items-center gap-3">
                 <button
@@ -20138,7 +20269,7 @@ function mealRenamed(option, picked) {
 // (4 = fits the dish but is not a database pair), then by how far the meal
 // moves. A swap the recipe cannot absorb is left out.
 const MEAL_SWAP_LIMIT = { protein: 8, carbs: 12, fat: 8 };
-function mealIngredientOptions(base, swaps, from, want, ix, swapIx, foods, limit = 10) {
+function mealIngredientOptions(base, swaps, from, want, ix, swapIx, foods, limit = 10, urgent = null) {
   const origin = ix[from]; if (!origin || !base.parts.some((p) => p[0] === from)) return [];
   const others = { ...(swaps || {}) }; delete others[from];
   const taken = new Set([...base.parts.map((p) => p[0]), ...Object.values(others)]);
@@ -20154,9 +20285,11 @@ function mealIngredientOptions(base, swaps, from, want, ix, swapIx, foods, limit
     const delta = {}; for (const m of MEAL_MACROS) delta[m] = sized.macros[m] - ref.macros[m];
     if (['protein', 'carbs', 'fat'].some((m) => Math.abs(delta[m]) > MEAL_SWAP_LIMIT[m])) continue;
     out.push({ food: cand.name, label: mealShortName(cand.name), grams: item.grams, tier: swapIx?.[from]?.[cand.name]?.tier || 4, delta,
-      cost: Math.abs(delta.protein) * 4 + Math.abs(delta.carbs) * 4 + Math.abs(delta.fat) * 9, flagged: cand.flagged });
+      cost: Math.abs(delta.protein) * 4 + Math.abs(delta.carbs) * 4 + Math.abs(delta.fat) * 9, flagged: cand.flagged,
+      daysLeft: urgent && cand.name in urgent ? urgent[cand.name] : null });
   }
-  out.sort((a, b) => (a.tier - b.tier) || (a.cost - b.cost));
+  // Food that is about to expire comes first, soonest first, then the tiers.
+  out.sort((a, b) => ((a.daysLeft == null) - (b.daysLeft == null)) || ((a.daysLeft ?? 0) - (b.daysLeft ?? 0)) || (a.tier - b.tier) || (a.cost - b.cost));
   const picked = swaps?.[from];
   const top = out.slice(0, limit);
   if (picked && !top.some((o) => o.food === picked)) { const p = out.find((o) => o.food === picked); if (p) top.push(p); }
@@ -20170,11 +20303,12 @@ function mealCostText(delta) {
   if (Math.abs(delta.fat) >= 2.5) bits.push(`${delta.fat > 0 ? '+' : '-'}${Math.abs(Math.round(delta.fat))} g fat`);
   return bits.join(', ');
 }
-// Which recipe to show first: favourites, then ones not eaten in the last two
-// days, then the ones you have the most ingredients for, then written order.
-function mealOrderOptions(options, { favs = [], recent = [], coverage = {} } = {}) {
+// Which recipe to show first: ones that use up food about to expire, then
+// favourites, then ones not eaten in the last two days, then the ones you
+// have the most ingredients for, then written order.
+function mealOrderOptions(options, { favs = [], recent = [], coverage = {}, urgent = {} } = {}) {
   return options.map((o, i) => ({ o, i })).sort((a, b) =>
-    (favs.includes(b.o.id) - favs.includes(a.o.id)) || (recent.includes(a.o.id) - recent.includes(b.o.id))
+    ((urgent[b.o.id] || 0) - (urgent[a.o.id] || 0)) || (favs.includes(b.o.id) - favs.includes(a.o.id)) || (recent.includes(a.o.id) - recent.includes(b.o.id))
     || ((coverage[b.o.id] || 0) - (coverage[a.o.id] || 0)) || (a.i - b.i)).map((x) => x.o);
 }
 // Stall rule check: scale trend over the last 14 days from daily weigh-ins.
@@ -20293,14 +20427,16 @@ function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, va
 // A random combination for a build: one food per slot, kept only if every
 // food survives sizing and the meal lands within the swap limits of the
 // default combination. Returns { default food: chosen food } or null.
-function mealBuildRoll(option, want, ix, swapIx, rand = Math.random, avoid = null, tries = 60) {
+function mealBuildRoll(option, want, ix, swapIx, rand = Math.random, avoid = null, tries = 60, prefer = null) {
   if (!option.build) return null;
   const ref = mealSizeOption(option, want, ix);
   const same = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
   for (let t = 0; t < tries; t++) {
     const swaps = {}; const used = new Set(option.parts.map((p) => p[0]));
     for (const [food] of option.parts) {
-      const list = [food, ...(option.pools[food] || []).filter((f) => ix[f] && !used.has(f))];
+      let list = [food, ...(option.pools[food] || []).filter((f) => ix[f] && !used.has(f))];
+      // The first half of the tries keep any food that is about to expire in its slot.
+      if (prefer && t < tries / 2) { const hot = list.filter((f) => f in prefer); if (hot.length) list = hot; }
       const c = list[Math.floor(rand() * list.length)];
       if (c !== food) { swaps[food] = c; used.add(c); }
     }
@@ -20311,6 +20447,52 @@ function mealBuildRoll(option, want, ix, swapIx, rand = Math.random, avoid = nul
     return swaps;
   }
   return null;
+}
+// ── Cost and use-it-up ──────────────────────────────────────────────────
+// The table weighs food as eaten; the shop sells it raw or dry. Yield is
+// grams on the plate per gram bought. Grains and potatoes: dry or raw kcal
+// per 100 g (typed from memory) over the table's cooked kcal. Cooked meat
+// and fish: a flat 0.75. Everything else: 1. These are my conversions.
+const MEAL_DRY_KCAL = [
+  [/^(white|brown|jasmine) rice, cooked/i, 365], [/^(whole wheat )?pasta, cooked/i, 371], [/^rice noodles, cooked/i, 364],
+  [/^quinoa, cooked/i, 368], [/^bulgur, cooked/i, 342], [/^couscous, cooked/i, 376], [/^barley, pearled cooked/i, 354],
+  [/^oats, cooked/i, 379], [/^polenta, cooked/i, 362], [/^(lentils|split peas), cooked/i, 352],
+  [/^potato, baked/i, 77], [/^sweet potato, baked/i, 86],
+];
+function mealYield(f) {
+  if (!f) return 1;
+  for (const [re, kcal] of MEAL_DRY_KCAL) if (re.test(f.name) && f.kcal > 0) return Math.min(6, Math.max(0.5, kcal / f.kcal));
+  if (/^turkey bacon/i.test(f.name)) return 0.6;
+  if (/^bacon, cooked/i.test(f.name)) return 0.35;
+  if (f.category === 'Meat & Fish' && /cooked/i.test(f.name)) return 0.75;
+  return 1;
+}
+// prices: { food: { perGram, source: 'receipt' | 'manual' | 'estimate', line?, date? } }.
+// A food with no price is listed as missing and left out of the total.
+function mealCost(items, prices) {
+  let total = 0, est = false; const lines = [], missing = [];
+  for (const it of items) {
+    const p = prices?.[it.food];
+    if (!p || !(p.perGram > 0)) { missing.push(it.food); lines.push({ food: it.food, grams: it.grams, cost: null }); continue; }
+    const cost = p.perGram * it.grams; total += cost; if (p.source === 'estimate') est = true;
+    lines.push({ food: it.food, grams: it.grams, cost, source: p.source, line: p.line, date: p.date });
+  }
+  return { total, est, lines, missing, priced: lines.length - missing.length };
+}
+// urgent: { food: days left } for pantry food about to expire.
+// score 2 = the recipe as shown uses one, 1 = a build with a slot that could.
+function mealUrgency(option, swaps, urgent) {
+  const out = { score: 0, uses: [], can: [] };
+  if (!option || !urgent) return out;
+  for (const [from] of option.parts) {
+    const now = swaps?.[from] || from;
+    if (now in urgent) { out.uses.push(now); continue; }
+    if (option.pools) for (const f of option.pools[from] || []) if (f in urgent) out.can.push({ from, food: f });
+  }
+  const taken = new Set(out.uses);
+  out.can = out.can.filter((c) => !taken.has(c.food));
+  out.score = out.uses.length ? 2 : out.can.length ? 1 : 0;
+  return out;
 }
 // Does a sized recipe land close enough to the meal's share to be worth showing?
 const MEAL_FIT_LIMIT = { protein: 10, carbs: 15, fat: 8 };
@@ -20430,6 +20612,82 @@ const MEAL_FOODS = parseFoodsCsv(MEAL_FOODS_CSV);
 const MEAL_IX = mealFoodIndex(MEAL_FOODS);
 const MEAL_SWAP_IX = mealSwapIndex([[1, MEAL_TIER1_CSV], [2, MEAL_TIER2_CSV], [3, MEAL_TIER3_CSV]]);
 const MEAL_TIER_LABEL = { 1: 'Tier 1', 2: 'Tier 2', 3: 'Tier 3', 4: 'Fits the dish' };
+// Names to look a table food up by on a receipt, in the price book or in the
+// pantry. The plain name is the table name without its brackets and qualifier.
+const MEAL_SHOP_NAMES = {
+  'Brownberry 100% Whole Wheat bread (regular slice)': ['brownberry', 'whole wheat bread', 'wheat bread'],
+  'Realgood lightly breaded chicken nuggets (20 oz bag)': ['realgood', 'chicken nuggets'],
+  'Realgood lightly breaded chicken nuggets (36 oz bag)': ['realgood', 'chicken nuggets'],
+  'Tyson grilled chicken bites cup': ['chicken bites'],
+  'Salmon packet, pink (Chicken of the Sea, 2.5 oz)': ['salmon packet', 'pink salmon'],
+  'Sirloin steak, lean cooked': ['sirloin', 'steak'],
+  'Ground beef 93%, cooked': ['ground beef'], 'Ground beef 85%, cooked': ['ground beef'], 'Ground turkey 93%, cooked': ['ground turkey'],
+  'Tuna, canned in water': ['canned tuna', 'tuna'],
+  'Lox / smoked salmon': ['lox', 'smoked salmon'],
+  'Barilla Protein+ pasta, DRY': ['barilla protein', 'protein pasta'],
+  'Banza chickpea pasta, DRY': ['banza', 'chickpea pasta'],
+};
+function mealShopNames(food) {
+  const plain = String(food).replace(/\s*\(.*?\)/g, '').split(',')[0].trim();
+  return [...new Set([...(MEAL_SHOP_NAMES[food] || []), plain])];
+}
+function mealBookEntry(name, book) {
+  const words = _normalizeRecipeWords(name);
+  if (!book || !words.length) return null;
+  let best = null, bestExtra = 99;
+  for (const key in book) {
+    const kw = _normalizeRecipeWords(key);
+    if (!kw.length || !(_containsPhrase(kw, words) || _containsPhrase(words, kw))) continue;
+    const extra = Math.abs(kw.length - words.length);
+    if (extra < bestExtra) { best = book[key]; bestExtra = extra; }
+  }
+  return best;
+}
+// What a gram of a table food costs as eaten: your most recent receipt line
+// for it, else your own price, else a price-book estimate. Null when none.
+function mealGramPrice(f, receipts, book) {
+  const y = mealYield(f); const unitG = MEAL_UNITS[f.name]?.[0];
+  const sane = (v) => v > 0.0003 && v < 0.5; // 30 cents to 500 dollars a kilo
+  const names = mealShopNames(f.name);
+  for (const name of names) {
+    const hit = receipts?.length ? findMostRecentPurchase(name, receipts) : null;
+    if (!hit) continue;
+    const total = parseFloat(hit.item.totalPrice), qty = parseFloat(hit.item.qty);
+    const unit = String(hit.item.unit || '').toLowerCase().trim();
+    if (!(total > 0) || !(qty > 0)) continue;
+    if (qty <= 1 && total >= 3 && /^(oz|ounce|ounces|g|gram|grams|ml)$/.test(unit)) continue; // a whole package read as "1 oz"
+    let grams = toGrams(qty, unit);
+    if (!grams && unitG) grams = /^(dozen|dz)$/.test(unit) ? qty * 12 * unitG : /^(ct|count)$/.test(unit) ? qty * unitG : null;
+    if (!grams || !sane(total / grams)) continue;
+    return { perGram: total / grams / y, source: 'receipt', line: hit.item.name, date: hit.receipt?.date, yield: y };
+  }
+  for (const name of names) {
+    const e = mealBookEntry(name, book);
+    const raw = e?.perGram > 0 ? e.perGram : e?.perEach > 0 && unitG ? e.perEach / unitG : 0;
+    if (sane(raw)) return { perGram: raw / y, source: e.source === 'manual' ? 'manual' : 'estimate', yield: y };
+  }
+  return null;
+}
+// The pantry item behind each table food: the one with the fewest days left
+// that has not expired, else an expired one.
+function mealPantryIndex(pantry) {
+  const out = {};
+  if (!pantry?.length) return out;
+  const rows = pantry.map((p) => ({ p, words: _normalizeRecipeWords(p.name), e: expiryStatus(p.expiresAt) })).filter((r) => r.words.length);
+  for (const f of MEAL_FOODS) {
+    const names = mealShopNames(f.name).map(_normalizeRecipeWords).filter((w) => w.length);
+    let best = null;
+    for (const r of rows) {
+      if (!names.some((n) => _containsPhrase(r.words, n))) continue;
+      const live = r.e.status !== 'expired';
+      const d = r.e.daysLeft ?? 9999;
+      if (!best || (live && !best.live) || (live === best.live && d < best.d)) best = { name: r.p.name, daysLeft: r.e.daysLeft, status: r.e.status, frozen: !!r.p.frozen, live, d };
+    }
+    if (best) out[f.name] = best;
+  }
+  return out;
+}
+const mealDaysText = (d) => (d <= 0 ? 'use today' : d === 1 ? '1 day left' : `${d} days left`);
 const MEAL_PARSE_PROMPT = `You turn a description of what someone ate into a list of foods with amounts.
 There are two lists of known foods. Copy names from them exactly, character for character.
 Rules, in order:
@@ -20533,6 +20791,9 @@ function MealTreeView({ day, activeDate }) {
   const [favs, setFavs] = useState([]);
   const [recent, setRecent] = useState([]);     // recipe ids eaten in the last two days
   const [pantry, setPantry] = useState([]);
+  const [receipts, setReceipts] = useState([]);
+  const [priceBook, setPriceBook] = useState(null);
+  const [costOpen, setCostOpen] = useState(null); // `${slot}:${optionId}` whose price breakdown is open
   const [weights, setWeights] = useState([]);
   const [howOpen, setHowOpen] = useState(false);
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
@@ -20561,12 +20822,19 @@ function MealTreeView({ day, activeDate }) {
       // Extras that only change the order of suggestions and the stall note.
       const prev = await Promise.all([1, 2].map((n) => storage.get(`mealtree:${addDays(date, -n)}`)));
       const stock = [];
-      for (const k of await storage.list('pantry:')) { const p = await storage.get(k); if (p && p.name && p.status === 'in-stock' && !p.consumedAt) stock.push(p); }
+      for (const k of await storage.list('pantry:')) {
+        const p = await storage.get(k); if (!(p && p.name && p.status === 'in-stock' && !p.consumedAt)) continue;
+        const sorted = pantryAutoFreeze(p); if (sorted !== p) await storage.set(k, sorted); // "frozen ..." starts in the freezer
+        stock.push(sorted);
+      }
+      const rs = [];
+      for (const k of await storage.list('receipt:')) { const r = await storage.get(k); if (r?.items?.length) rs.push(r); }
+      const book = await loadPriceBook();
       const ws = [];
       for (const k of await storage.list('body:')) { const b = await storage.get(k); if (b?.date && parseFloat(b.weight) > 0) ws.push({ date: b.date, weight: b.weight }); }
       if (cancelled) return;
       setRecent(prev.flatMap((d) => Object.values(d?.done || {}).map((x) => x?.id).filter(Boolean)));
-      setPantry(stock); setWeights(ws);
+      setPantry(stock); setWeights(ws); setReceipts(rs); setPriceBook(book);
     })();
     return () => { cancelled = true; };
   }, [date]);
@@ -20594,13 +20862,29 @@ function MealTreeView({ day, activeDate }) {
     for (const s of MEAL_SLOTS) for (const o of MEAL_OPTIONS[s]) out[o.id] = o.parts.filter((p) => inKitchen(p[0])).length;
     return out;
   }, [pantry]);
+  // What a gram of each food costs, and which foods in the kitchen are about to expire.
+  const prices = useMemo(() => {
+    const out = {};
+    if (!receipts.length && !priceBook) return out;
+    for (const f of MEAL_FOODS) { const pr = mealGramPrice(f, receipts, priceBook); if (pr) out[f.name] = pr; }
+    return out;
+  }, [receipts, priceBook]);
+  const stock = useMemo(() => mealPantryIndex(pantry), [pantry]);
+  const urgent = useMemo(() => {
+    const out = {};
+    for (const f in stock) if (stock[f].status === 'soon') out[f] = stock[f].daysLeft;
+    return out;
+  }, [stock]);
+  const urgencyOf = (slot, o) => mealUrgency(MEAL_OPTIONS[slot].find((x) => x.id === o.id), o.swaps, urgent);
   const optsFor = (slot) => {
     const all = tree.slots[slot].options; const e = effortOf(slot);
     const byEffort = e ? all.filter((o) => o.effort === e) : all;
     const list = byEffort.length ? byEffort : all;
     // On your own goals a recipe that cannot be sized to the meal's share is left out.
     const fit = usingGoals ? list.filter((o) => o.fits) : list;
-    return mealOrderOptions(fit.length ? fit : list, { favs, recent, coverage });
+    const shown = fit.length ? fit : list;
+    const push = {}; for (const o of shown) push[o.id] = urgencyOf(slot, o).score;
+    return mealOrderOptions(shown, { favs, recent, coverage, urgent: push });
   };
   const optFor = (slot) => { const list = optsFor(slot); return list.find((o) => o.id === pick[slot]) || list[0]; };
   const itemsFor = (slot) => {
@@ -20611,7 +20895,14 @@ function MealTreeView({ day, activeDate }) {
     let t = { ...eaten };
     for (const s of tree.open) t = mealAdd(t, mealMacros(itemsFor(s), MEAL_IX));
     return t;
-  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals]);
+  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent]);
+  // Money: what is logged today (any entry that carries a cost) and what the rest of the tree adds.
+  const spent = entries.reduce((t, e) => t + (typeof e.cost === 'number' && e.cost > 0 ? e.cost : 0), 0);
+  const toCome = (() => {
+    let total = 0, missing = 0, priced = 0;
+    for (const sl of tree.open) { const c = mealCost(itemsFor(sl), prices); total += c.total; missing += c.missing.length; priced += c.priced; }
+    return { total, missing, priced };
+  })();
   const verdict = mealInRange(tree.target, projected);
   const onTrack = MEAL_MACROS.every((m) => verdict[m] === 'ok');
 
@@ -20640,7 +20931,7 @@ function MealTreeView({ day, activeDate }) {
   };
   // A fresh combination for a build, different from the one showing.
   const shuffleBuild = (slot, recipe, opt, want) => {
-    const swaps = mealBuildRoll(recipe, want, MEAL_IX, MEAL_SWAP_IX, Math.random, opt.swaps);
+    const swaps = mealBuildRoll(recipe, want, MEAL_IX, MEAL_SWAP_IX, Math.random, opt.swaps, 60, Object.keys(urgent).length ? urgent : null);
     if (swaps) setVariantOf({ ...variantOf, [`${slot}:${opt.id}`]: swaps });
     setSwapFor(null);
   };
@@ -20657,13 +20948,14 @@ function MealTreeView({ day, activeDate }) {
         return { id: base + i, name: n === 1 ? it.food : `${it.food} × ${r1(n)}`, food: it.food, servings: n, cal: r1(it.per.cal * n), protein: r1(it.per.protein * n), carbs: r1(it.per.carbs * n), fat: r1(it.per.fat * n), mealSlot: slot, source: 'mealtree', from: it.from, ...(mi ? { micros: mi } : {}) };
       }
       const m = mealMacros([it], MEAL_IX);
-      return { id: base + i, name: `${it.food} (${MEAL_UNITS[it.food] ? Math.round(it.grams) : mealRoundGrams(it.grams)} g)`, cal: r1(m.kcal), protein: r1(m.protein), carbs: r1(m.carbs), fat: r1(m.fat), mealSlot: slot, source: 'mealtree' };
+      const c = prices[it.food] ? Math.round(prices[it.food].perGram * it.grams * 100) / 100 : 0;
+      return { id: base + i, name: `${it.food} (${MEAL_UNITS[it.food] ? Math.round(it.grams) : mealRoundGrams(it.grams)} g)`, cal: r1(m.kcal), protein: r1(m.protein), carbs: r1(m.carbs), fat: r1(m.fat), mealSlot: slot, source: 'mealtree', ...(c > 0 ? { cost: c } : {}) };
     });
     const next = [...entries, ...added];
     await storage.set(`nutrition:${date}`, next);
     setEntries(next);
     await saveMt({ ...mt, done: { ...mt.done, [slot]: { label, at: Date.now(), ...(recipeId ? { id: recipeId } : {}) } } });
-    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setFlow((f) => f + 1);
+    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setFlow((f) => f + 1);
     const nextSlot = MEAL_SLOTS.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
@@ -20718,6 +21010,12 @@ function MealTreeView({ day, activeDate }) {
               : `As picked you land ${MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${verdict[m]} on ${m}`).join(', ')}. The portions are already at their limits.`}
         </div>
         <div className="text-[11px] text-stone-600">Green band = allowed range. White tick = aim. Grey = where the tree takes you.</div>
+        <div className="text-[11px] text-stone-400 pt-2 border-t border-stone-800" data-meal-daycost>
+          {Object.keys(prices).length === 0
+            ? <span className="text-stone-600">No food prices yet. Scan a receipt, or add prices in Settings → Ingredient Prices.</span>
+            : <>Food cost: <span className="mono text-stone-200">{fmtMoney(spent)}</span> logged{tree.open.length > 0 && <> · about <span className="mono text-stone-200">{fmtMoney(toCome.total)}</span> still to come</>}
+              {toCome.missing > 0 && <span className="text-stone-600"> · {toCome.missing} {toCome.missing === 1 ? 'food has' : 'foods have'} no price</span>}</>}
+        </div>
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-stone-800" data-meal-targets={usingGoals ? 'goals' : 'plan'}>
           <span className="text-[11px] text-stone-400 min-w-0">
             {usingGoals ? 'Targets: your goals from Settings.' : 'Targets: the lean-bulk plan.'}
@@ -20831,6 +21129,17 @@ function MealTreeView({ day, activeDate }) {
                             {[recipe.build ? 'build your own' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
                               pantry.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
                           </div>
+                          {(() => {
+                            const u = urgencyOf(slot, opt);
+                            const old = items.map((x) => x.food).filter((f) => stock[f]?.status === 'expired');
+                            return (
+                              <>
+                                {u.uses.length > 0 && <div className="text-[11px] text-amber-300 mt-1" data-meal-useup="uses">Uses up {u.uses.map((f) => `${mealShortName(f).toLowerCase()} (${mealDaysText(urgent[f])})`).join(', ')}.</div>}
+                                {u.uses.length === 0 && u.can.length > 0 && <div className="text-[11px] text-amber-300 mt-1" data-meal-useup="can">{mealShortName(u.can[0].food)} has {mealDaysText(urgent[u.can[0].food])}. Tap {recipe.slotName[u.can[0].from]} to use it, or shuffle.</div>}
+                                {old.length > 0 && <div className="text-[11px] text-rose-400 mt-1" data-meal-useup="expired">Past its date in your pantry: {old.map((f) => stock[f].name).join(', ')}.</div>}
+                              </>
+                            );
+                          })()}
                         </div>
                         <button onClick={() => toggleFav(opt.id)} data-meal-fav={favs.includes(opt.id) ? 'on' : 'off'} aria-label={favs.includes(opt.id) ? 'Remove from favourites' : 'Add to favourites'} className="p-1 -m-1 shrink-0">
                           <Star size={18} className={favs.includes(opt.id) ? 'text-amber-400 fill-amber-400' : 'text-stone-600'} />
@@ -20840,7 +21149,7 @@ function MealTreeView({ day, activeDate }) {
                         {items.map((it) => {
                           const from = Object.keys(opt.swaps || {}).find((f) => opt.swaps[f] === it.food) || it.food;
                           const key = `${slot}:${from}`;
-                          const choices = swapFor === key ? mealIngredientOptions(recipe, opt.swaps, from, node.want, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS) : null;
+                          const choices = swapFor === key ? mealIngredientOptions(recipe, opt.swaps, from, node.want, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, 10, urgent) : null;
                           const unit = mealUnitText(it.food, it.grams);
                           return (
                             <div key={from} className="py-1.5 border-b border-stone-800/70 last:border-0">
@@ -20863,7 +21172,8 @@ function MealTreeView({ day, activeDate }) {
                                     return (
                                       <button key={c.food} onClick={() => chooseVariant(slot, opt.id, from, c.food)} data-meal-swap={c.food} data-meal-tier={c.tier} className="w-full flex items-center justify-between text-left py-1 gap-2">
                                         <span className="text-[12px] text-stone-200 min-w-0">{c.label}{c.flagged && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
-                                          <span className="block text-[10px] text-stone-500">{MEAL_TIER_LABEL[c.tier]} · {cost ? `meal ${cost}` : 'meal stays the same'}</span>
+                                          <span className="block text-[10px] text-stone-500">{MEAL_TIER_LABEL[c.tier]} · {cost ? `meal ${cost}` : 'meal stays the same'}{prices[c.food] ? ` · ${fmtMoney(prices[c.food].perGram * c.grams)}` : ''}</span>
+                                          {c.daysLeft != null && <span className="block text-[10px] text-amber-300" data-meal-swap-useup>In your pantry, {mealDaysText(c.daysLeft)}</span>}
                                         </span>
                                         <span className="mono text-[12px] text-stone-300 tabular shrink-0">{MEAL_UNITS[c.food] ? mealUnitText(c.food, c.grams) : `${mealRoundGrams(c.grams)} g`}</span>
                                       </button>
@@ -20876,6 +21186,31 @@ function MealTreeView({ day, activeDate }) {
                         })}
                       </div>
                       <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(im.kcal)} kcal · {mealFmt(im.protein)} P · {mealFmt(im.carbs)} C · {mealFmt(im.fat)} F</div>
+                      {(() => {
+                        const c = mealCost(items, prices); const ck = `${slot}:${opt.id}`;
+                        if (!Object.keys(prices).length) return null;
+                        const how = { receipt: 'receipt', manual: 'your price', estimate: 'estimate' };
+                        return (
+                          <div className="mt-1" data-meal-cost={c.priced ? c.total.toFixed(2) : ''}>
+                            <button onClick={() => setCostOpen(costOpen === ck ? null : ck)} data-meal-cost-toggle className="mono text-[11px] text-stone-400 underline underline-offset-2 decoration-stone-700 text-left">
+                              {c.priced ? `about ${fmtMoney(c.total)}${c.est ? ', part estimated' : ''}` : 'no price for these foods'}{c.priced > 0 && c.missing.length > 0 ? ` · ${c.missing.length} not priced` : ''}
+                            </button>
+                            {costOpen === ck && (
+                              <div className="mt-1 pl-2 border-l border-stone-700 mt-node" data-meal-cost-lines>
+                                {c.lines.map((l) => (
+                                  <div key={l.food} className="flex items-baseline justify-between gap-2 py-0.5">
+                                    <span className="text-[11px] text-stone-300 min-w-0">{mealShortName(l.food)}
+                                      <span className="block text-[10px] text-stone-500 truncate">{l.cost == null ? 'no price' : l.source === 'receipt' ? `receipt${l.date ? ` ${fmtDate(l.date)}` : ''}: ${l.line}` : how[l.source]}</span>
+                                    </span>
+                                    <span className={`mono text-[11px] tabular shrink-0 ${l.cost == null ? 'text-stone-600' : 'text-stone-200'}`}>{l.cost == null ? '—' : fmtMoney(l.cost)}</span>
+                                  </div>
+                                ))}
+                                <div className="text-[10px] text-stone-600 mt-1 leading-relaxed">Cooked meat, rice, pasta and oats are priced at the raw or dry weight you buy, using rough conversions. Wrong match or price? Fix it in Settings → Ingredient Prices.</div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <button onClick={() => logItems(slot, opt.label, items, opt.id)} data-meal-log className="mt-3 w-full bg-amber-500 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
                       {recipe.build && (
                         <button onClick={() => shuffleBuild(slot, recipe, opt, node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
@@ -20919,6 +21254,15 @@ function MealTreeView({ day, activeDate }) {
                             <div className="text-sm font-semibold text-stone-100 leading-snug">{favs.includes(o.id) && <Star size={11} className="inline -mt-0.5 mr-1 text-amber-400 fill-amber-400" />}{o.label}</div>
                             <div className="mono text-[11px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
                             <div className="mono text-[11px] text-stone-500">{mealFmt(o.macros.protein)} P · {mealFmt(o.macros.carbs)} C · {mealFmt(o.macros.fat)} F{recent.includes(o.id) ? ' · had recently' : ''}</div>
+                            {(() => {
+                              const c = mealCost(o.items, prices); const u = urgencyOf(slot, o);
+                              return (
+                                <>
+                                  {c.priced > 0 && <div className="mono text-[11px] text-stone-500">about {fmtMoney(c.total)}{c.missing.length ? ` + ${c.missing.length} not priced` : ''}</div>}
+                                  {u.score > 0 && <div className="text-[10px] text-amber-300 mt-0.5" data-meal-option-useup>{u.score === 2 ? 'Uses up' : 'Can use up'} {mealShortName(u.score === 2 ? u.uses[0] : u.can[0].food).toLowerCase()}</div>}
+                                </>
+                              );
+                            })()}
                           </button>
                         ))}
                       </div>

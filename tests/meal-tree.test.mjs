@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -364,6 +364,79 @@ test('shuffling a build: every combination rolled keeps the day inside all four 
   const w = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx }).slots.lunch.want;
   const first = api.mealBuildRoll(bowl, w, ix, swapIx, () => 0.5);
   assert.equal(api.mealBuildRoll(bowl, w, ix, swapIx, () => 0.5, first), null);
+});
+
+test('cost: priced foods add up, unpriced foods are named and left out, estimates are flagged', () => {
+  const items = [{ food: 'Chicken breast, cooked', grams: 200 }, { food: 'Jasmine rice, cooked', grams: 300 }, { food: 'Avocado', grams: 50 }];
+  const c = api.mealCost(items, { 'Chicken breast, cooked': { perGram: 0.012, source: 'receipt', line: 'Chicken breast', date: '2026-11-20' }, 'Jasmine rice, cooked': { perGram: 0.001, source: 'estimate' } });
+  near(c.total, 2.7, 0.001); assert.equal(c.priced, 2); assert.deepEqual(c.missing, ['Avocado']); assert.equal(c.est, true);
+  assert.equal(c.lines.find((l) => l.food === 'Avocado').cost, null);
+  const none = api.mealCost(items, {});
+  assert.equal(none.total, 0); assert.equal(none.priced, 0); assert.equal(none.missing.length, 3); assert.equal(none.est, false);
+  assert.equal(api.mealCost(items.slice(0, 1), { 'Chicken breast, cooked': { perGram: 0.012, source: 'receipt' } }).est, false);
+});
+
+test('cost: raw-to-cooked yield is 0.75 for cooked meat, about 3 for rice, 1 for food eaten as bought', () => {
+  assert.equal(api.mealYield(ix['Chicken breast, cooked']), 0.75);
+  assert.equal(api.mealYield(ix['Salmon (farmed), cooked']), 0.75);
+  assert.equal(api.mealYield(ix['Bacon, cooked']), 0.35);
+  near(api.mealYield(ix['Jasmine rice, cooked']), 2.8, 0.4);
+  near(api.mealYield(ix['Pasta, cooked']), 2.35, 0.4);
+  assert.ok(api.mealYield(ix['Oats, cooked']) > 4);
+  for (const f of ['Tuna, canned in water', 'Avocado', 'Oats, dry', 'Egg, whole boiled', 'Greek yogurt, nonfat', 'Black beans, cooked']) assert.equal(api.mealYield(ix[f]), 1, f);
+  for (const f of foods) { const y = api.mealYield(f); assert.ok(y >= 0.35 && y <= 6, `${f.name}: ${y}`); }
+});
+
+test('use it up: recipes that use expiring food come first, ahead of favourites, and builds that could come next', () => {
+  const bowl = api.MEAL_OPTIONS.lunch.find((o) => o.id === 'build-bowl');
+  const [first] = bowl.parts[0]; const other = bowl.pools[first][0];
+  assert.deepEqual(api.mealUrgency(bowl, null, null), { score: 0, uses: [], can: [] });
+  assert.equal(api.mealUrgency(bowl, null, {}).score, 0);
+  const uses = api.mealUrgency(bowl, null, { [first]: 1 });
+  assert.equal(uses.score, 2); assert.deepEqual(uses.uses, [first]);
+  const can = api.mealUrgency(bowl, null, { [other]: 2 });
+  assert.equal(can.score, 1); assert.deepEqual(can.can[0], { from: first, food: other });
+  assert.equal(api.mealUrgency(bowl, { [first]: other }, { [other]: 2 }).score, 2);
+  // A plain recipe has no slots, so it only counts when it already contains the food.
+  const plain = api.MEAL_OPTIONS.lunch.find((o) => !o.build);
+  assert.equal(api.mealUrgency(plain, null, { 'Not in this recipe': 1 }).score, 0);
+  assert.equal(api.mealUrgency(plain, null, { [plain.parts[0][0]]: 0 }).score, 2);
+  const o = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const ids = (x) => api.mealOrderOptions(o, x).map((y) => y.id).join('');
+  assert.equal(ids({ favs: ['b'], urgent: { d: 2, c: 1 } }), 'dcba');
+  assert.equal(ids({ favs: ['b'] }), 'bacd');
+});
+
+test('use it up: the slot list puts expiring food first and shuffle keeps it, with the day still in range', () => {
+  let seed = 11; const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  let rolled = 0, kept = 0, lists = 0;
+  for (const [slot, o] of builds()) for (const d of ['lift', 'cardio', 'rest']) {
+    const want = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx }).slots[slot].want;
+    for (const [from] of o.parts) {
+      const plainList = api.mealIngredientOptions(o, null, from, want, ix, swapIx, foods, 50);
+      if (plainList.length < 2) continue;
+      const hot = plainList[plainList.length - 1].food; // the food ranked last without urgency
+      const list = api.mealIngredientOptions(o, null, from, want, ix, swapIx, foods, 10, { [hot]: 1 });
+      assert.equal(list[0].food, hot, `${o.id} ${from}: ${hot} should lead`); assert.equal(list[0].daysLeft, 1);
+      assert.ok(list.slice(1).every((c) => c.daysLeft == null)); lists++;
+      for (let k = 0; k < 4; k++) {
+        const swaps = api.mealBuildRoll(o, want, ix, swapIx, rand, null, 60, { [hot]: 1 });
+        if (!swaps) continue;
+        rolled++; if (swaps[from] === hot) kept++;
+        let eaten = api.mealZero(); const done = [];
+        for (const s of api.MEAL_SLOTS) {
+          const t = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten, doneSlots: done, ix, swapIx, variantOf: { [`${slot}:${o.id}`]: swaps } });
+          const l = t.slots[s].options;
+          const opt = s === slot ? l.find((x) => x.id === o.id) : (l.find((x) => x.effort === 'mid') || l[0]);
+          eaten = api.mealAdd(eaten, opt.macros); done.push(s);
+        }
+        assert.deepEqual(api.mealInRange(api.mealTargetsFor(targets, d, false), eaten), OK, `${d} ${o.id}: ${JSON.stringify(swaps)}`);
+      }
+    }
+  }
+  assert.ok(lists > 20 && rolled > 100, `${lists} lists, ${rolled} rolls`);
+  assert.ok(kept / rolled > 0.9, `expiring food kept in ${kept} of ${rolled} shuffles`);
+  console.log(`   (${lists} slot lists led by the expiring food; it stayed in ${kept} of ${rolled} shuffles, every day in range)`);
 });
 
 test('targets from Settings goals: a band around each number, and the tree still lands in range', () => {
