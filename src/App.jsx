@@ -3752,6 +3752,40 @@ function underTargetMuscles(counts, targets, limit = 6) {
   return Object.keys(targets || {}).map((m) => ({ muscle: m, sets: counts?.[m] || 0, min: targets[m].min, short: targets[m].min - (counts?.[m] || 0) }))
     .filter((x) => x.min > 0 && x.short > 0).sort((a, b) => b.short - a.short || a.muscle.localeCompare(b.muscle)).slice(0, limit);
 }
+// Macro targets suggested from a new scan. The rule keeps your own plan and
+// re-scales it to the new body:
+//   protein  = the grams per pound of lean mass you eat now, times the new lean mass
+//   calories = move by the change in estimated maintenance (BMR x activity),
+//              where BMR is Katch-McArdle from lean mass: 370 + 21.6 x lean kg
+//   fat      = unchanged
+//   carbs    = whatever calories are left
+// Protein rounds to 5 g and calories to 25. Returns null when there is nothing
+// to go on (fewer than two scans with weight and lean mass) or nothing changes.
+function scanLean(sc) {
+  const w = parseFloat(sc?.weight), ffm = parseFloat(sc?.fatFreeMass), bf = parseFloat(sc?.pbf ?? sc?.bf);
+  if (ffm > 0) return ffm;
+  return w > 0 && bf > 0 && bf < 70 ? w * (1 - bf / 100) : null;
+}
+function macroSuggestion(macros, scans, activity = 1.5) {
+  const list = (scans || []).filter((x) => x?.date && scanLean(x) > 0).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  if (list.length < 2 || !macros) return null;
+  const prev = list[list.length - 2], next = list[list.length - 1];
+  const leanPrev = scanLean(prev), leanNext = scanLean(next);
+  const bmr = (lean) => 370 + 21.6 * (lean / 2.20462);
+  const calShift = Math.round(((bmr(leanNext) - bmr(leanPrev)) * activity) / 25) * 25;
+  const out = {}; let changed = false;
+  for (const day of Object.keys(macros)) {
+    const m = macros[day]; const cal = parseFloat(m?.cal), protein = parseFloat(m?.protein), fat = parseFloat(m?.fat), carbs = parseFloat(m?.carbs);
+    if (!(cal > 0) || !(protein > 0)) { out[day] = m; continue; }
+    const newProtein = Math.round(((protein / leanPrev) * leanNext) / 5) * 5;
+    const newCal = cal + calShift;
+    const newCarbs = Math.max(0, Math.round((newCal - newProtein * 4 - (fat || 0) * 9) / 4 / 5) * 5); // 4 kcal per gram, to the nearest 5 g
+    out[day] = { ...m, cal: newCal, protein: newProtein, carbs: fat > 0 || carbs > 0 ? newCarbs : m.carbs };
+    if (newCal !== cal || newProtein !== protein) changed = true;
+  }
+  if (!changed) return null;
+  return { macros: out, scanDate: next.date, prevDate: prev.date, leanPrev: Math.round(leanPrev * 10) / 10, leanNext: Math.round(leanNext * 10) / 10, calShift, perLean: Math.round((parseFloat(Object.values(macros)[0]?.protein) / leanPrev) * 100) / 100 };
+}
 // <<< BODY EXTRAS
 let ONE_RM = {};
 const _oneRmListeners = new Set();
@@ -24764,6 +24798,66 @@ function StrengthTrend() {
   );
 }
 
+// Shown in Fuel and in Body → Scans when there is a scan you have not yet
+// accepted or declined a suggestion for. Nothing changes until you tap Apply.
+function MacroSuggestionCard() {
+  const goals = useGoals();
+  const [scans, setScans] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const list = (await Promise.all((await storage.list('scan:')).map((k) => storage.get(k)))).filter(Boolean);
+      if (!cancelled) setScans(list);
+    })();
+    return () => { cancelled = true; };
+  }, [tick]);
+  if (!scans) return null;
+  const sug = macroSuggestion(goals.macros, scans, REFEED_ACTIVITY);
+  if (!sug || (goals.scanSeen && goals.scanSeen >= sug.scanDate)) return null;
+  const finish = async (apply) => {
+    const g = { ...goals, ...(apply ? { macros: sug.macros } : {}), scanSeen: sug.scanDate, updatedAt: goals.updatedAt || today() };
+    await storage.set('goals:active', g);
+    setActiveGoals(g);
+    setTick((t) => t + 1);
+  };
+  const days = Object.keys(sug.macros).filter((d) => goals.macros[d] && (sug.macros[d].cal !== goals.macros[d].cal || sug.macros[d].protein !== goals.macros[d].protein));
+  const DAY = { lift: 'Lift day', cardio: 'Cardio day', rest: 'Rest day' };
+  const diff = (a, b, unit) => (a === b ? <span className="text-stone-500">{a}{unit}</span> : <><span className="text-stone-500 line-through">{b}{unit}</span> <span className="text-amber-300">{a}{unit}</span></>);
+  return (
+    <div className="bg-amber-400/10 border border-amber-400/30 rounded-xl p-4 mb-4" data-macro-suggestion={sug.scanDate}>
+      <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">New scan · suggested targets</div>
+      <div className="text-[13px] text-stone-200 mt-1.5 leading-snug">
+        Your scan from {fmtDate(sug.scanDate)} shows {sug.leanNext} lb of lean mass, {sug.leanNext === sug.leanPrev ? 'the same as' : `${Math.abs(Math.round((sug.leanNext - sug.leanPrev) * 10) / 10)} lb ${sug.leanNext > sug.leanPrev ? 'more' : 'less'} than`} on {fmtDate(sug.prevDate)}.
+      </div>
+      <div className="mt-2.5 space-y-1.5">
+        {days.map((d) => (
+          <div key={d} className="bg-stone-950/60 border border-stone-800 rounded-lg px-3 py-2" data-macro-day={d}>
+            <div className="text-[12px] text-stone-300">{DAY[d] || d}</div>
+            <div className="mono text-[12px] mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+              <span>{diff(sug.macros[d].cal, goals.macros[d].cal, ' cal')}</span>
+              <span>{diff(sug.macros[d].protein, goals.macros[d].protein, 'g P')}</span>
+              <span>{diff(sug.macros[d].carbs, goals.macros[d].carbs, 'g C')}</span>
+              <span className="text-stone-500">{goals.macros[d].fat}g F</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2 mt-3">
+        <button onClick={() => finish(true)} data-macro-apply className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">Apply</button>
+        <button onClick={() => finish(false)} data-macro-keep className="bg-stone-800 text-stone-200 rounded-lg py-2.5 text-sm">Keep current</button>
+      </div>
+      <button onClick={() => setOpen(!open)} className="mono text-[11px] text-stone-400 underline underline-offset-2 mt-2.5">{open ? 'Hide how this is worked out' : 'How this is worked out'}</button>
+      {open && (
+        <div className="text-[11px] text-stone-400 leading-snug mt-1.5" data-macro-how>
+          Protein keeps the ratio you eat now, about {sug.perLean} g per pound of lean mass, applied to the new lean mass and rounded to 5 g. Calories move by {sug.calShift > 0 ? '+' : ''}{sug.calShift}, the change in your estimated maintenance (BMR from lean mass × {REFEED_ACTIVITY}). Fat stays where it is and carbs take up what is left. This is a re-scaling of your own plan, not nutrition advice, and a single scan can be off by a pound or two of water.
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Measure: tape measurements from the weigh-in log.
 function TapeTrend({ entries }) {
   const [open, setOpen] = useState(null);
@@ -25834,6 +25928,7 @@ IMPORTANT:
 
   return (
     <div>
+      <MacroSuggestionCard key={scans.length} />
       {/* Latest metrics — each metric falls back to its most recent known value */}
       {latest && (() => {
         const recentSmm = mostRecentWith(scans, ['smm']);
@@ -28071,6 +28166,7 @@ function NutritionView({ day, activeDate, setActiveDate }) {
 
   return (
     <div>
+      <MacroSuggestionCard />
       {/* Date navigation — mirrors TodayView so past nutrition is reachable from here */}
       {setActiveDate && (
         <div className="flex items-center gap-2 mb-3">

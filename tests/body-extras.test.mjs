@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const cut = (m) => { const a = src.indexOf('// >>> ' + m), b = src.indexOf('// <<< ' + m); assert.ok(a >= 0 && b > a, m); return src.slice(a, b); };
-const B = new Function(`${cut('BODY EXTRAS')}\nreturn { goalMilestones, tapeSummary, underTargetMuscles };`)();
+const B = new Function(`${cut('BODY EXTRAS')}\nreturn { goalMilestones, tapeSummary, underTargetMuscles, macroSuggestion, scanLean };`)();
 const R = new Function(`${cut('ONE REP MAX')}\nreturn { oneRmSeries };`)();
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 
@@ -55,6 +55,36 @@ test('strength trend: best estimate per day, oldest first', () => {
   assert.deepEqual(Object.keys(s), ['Deadlift']);
   assert.deepEqual(s.Deadlift, [{ date: '2026-11-10', value: 369 }, { date: '2026-11-17', value: 379 }]);
   assert.deepEqual(R.oneRmSeries([]), {});
+});
+
+test('a new scan re-scales your own targets: protein per pound of lean mass, calories by the maintenance change', () => {
+  const macros = { lift: { cal: 2500, protein: 215, carbs: 250, fat: 70 }, cardio: { cal: 2300, protein: 205, carbs: 200, fat: 72 }, rest: { cal: 2300, protein: 205, carbs: 200, fat: 72 } };
+  const scans = [{ date: '2026-04-06', weight: 227.4, fatFreeMass: 179.2 }, { date: '2026-11-28', weight: 219, fatFreeMass: 183.4 }, { date: '2026-08-01', weight: 223, pbf: 20 }];
+  const s = B.macroSuggestion(macros, scans, 1.5);
+  assert.equal(s.scanDate, '2026-11-28'); assert.equal(s.prevDate, '2026-08-01'); // compared with the scan before it
+  assert.equal(s.leanPrev, 178.4); assert.equal(s.leanNext, 183.4);
+  // BMR moves 21.6 x (5 lb / 2.20462) = 49 kcal; x 1.5 = 73, rounded to 75.
+  assert.equal(s.calShift, 75);
+  assert.equal(s.macros.lift.cal, 2575); assert.equal(s.macros.rest.cal, 2375);
+  assert.equal(s.macros.lift.protein, 220);  // 215 / 178.4 x 183.4 = 221, to the nearest 5
+  assert.equal(s.macros.lift.fat, 70);       // untouched
+  assert.equal(s.macros.lift.carbs, 265);    // (2575 - 880 - 630) / 4 = 266 g, to the nearest 5
+  assert.equal(s.macros.rest.carbs, 220);    // (2375 - 840 - 648) / 4 = 222 g
+  for (const d of ['lift', 'cardio', 'rest']) { const m = s.macros[d]; assert.ok(Math.abs(m.protein * 4 + m.carbs * 4 + m.fat * 9 - m.cal) <= 15, `${d} macros add up to its calories`); }
+  assert.equal(s.perLean, 1.21);
+  assert.equal(macros.lift.cal, 2500);       // the targets passed in are not changed
+});
+
+test('no suggestion without two usable scans, or when nothing would change', () => {
+  const macros = { lift: { cal: 2500, protein: 215, carbs: 250, fat: 70 } };
+  assert.equal(B.macroSuggestion(macros, [{ date: '2026-11-28', weight: 219, fatFreeMass: 183.4 }]), null);
+  assert.equal(B.macroSuggestion(macros, [{ date: '2026-04-06', weight: 227 }, { date: '2026-11-28', weight: 219, fatFreeMass: 183.4 }]), null); // the older one has no lean mass
+  assert.equal(B.macroSuggestion(macros, [{ date: '2026-04-06', weight: 227, fatFreeMass: 179.2 }, { date: '2026-11-28', weight: 226, fatFreeMass: 179.4 }]), null); // 0.2 lb rounds to no change
+  assert.equal(B.macroSuggestion(null, []), null);
+  assert.equal(B.scanLean({ weight: 200, pbf: 20 }), 160); assert.equal(B.scanLean({ weight: 200 }), null);
+  // A drop in lean mass lowers both.
+  const down = B.macroSuggestion(macros, [{ date: '2026-04-06', weight: 227, fatFreeMass: 185 }, { date: '2026-11-28', weight: 215, fatFreeMass: 177 }]);
+  assert.ok(down.macros.lift.cal < 2500 && down.macros.lift.protein < 215 && down.calShift < 0);
 });
 
 console.log(`\n${n} body tests passed`);
