@@ -27646,7 +27646,7 @@ function prepRangeText(r, unit) {
 // or fixed.
 const PREP_RECIPES = [
   { id: 'burrito_bowl', name: 'Chicken burrito bowls', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'bowls', mins: 40,
-    parts: [['Chicken breast, cooked', 170, 'protein'], ['White rice, cooked', 200, 'carb'], ['Black beans, cooked', 80, 'carb'], ['Corn kernels, cooked', 50, 'veg'], ['Bell pepper, red', 60, 'veg'], ['Cheddar', 15, 'fat']],
+    parts: [['Chicken breast, cooked', 160, 'protein'], ['White rice, cooked', 170, 'carb'], ['Black beans, cooked', 80, 'carb'], ['Corn kernels, cooked', 50, 'veg'], ['Bell pepper, red', 60, 'veg'], ['Cheddar', 15, 'fat']],
     steps: ['Season the chicken with chili powder, cumin, garlic powder and salt. Bake at 425°F for 18 to 22 minutes, to 165°F inside, then dice.', 'Cook the rice. Drain and rinse the beans. Dice the peppers.', 'Divide rice, beans, corn, peppers and chicken between containers and top with the cheddar.', 'Keep salsa and lime in a separate small container and add after reheating.'] },
   { id: 'turkey_taco', name: 'Turkey taco rice skillet', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'bowls', mins: 30,
     parts: [['Ground turkey 93%, cooked', 150, 'protein'], ['Jasmine rice, cooked', 200, 'carb'], ['Black beans, cooked', 60, 'carb'], ['Bell pepper, green', 60, 'veg'], ['Cheddar', 15, 'fat']],
