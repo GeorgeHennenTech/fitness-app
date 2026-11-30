@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -522,6 +522,33 @@ test('Library recipes: adjustable when the conversion explains the macros, kept 
     const sw = api.mealIngredientOptions(o, null, 'Chicken breast, cooked', z.want, ix, swapIx, foods);
     assert.ok(sw.length > 0, 'no swaps offered for the Library recipe');
   }
+});
+
+test('extra snacks: up to two more slots, the other meals shrink, and the day still lands in range', () => {
+  assert.deepEqual(api.mealSlotList(0), api.MEAL_SLOTS); assert.deepEqual(api.mealSlotList(undefined), api.MEAL_SLOTS);
+  assert.deepEqual(api.mealSlotList(1), [...api.MEAL_SLOTS, 'snack_3']); assert.equal(api.mealSlotList(9).length, api.MEAL_SLOTS.length + 2);
+  assert.equal(api.mealSlotBase('snack_3'), 'snack_2'); assert.equal(api.mealSlotBase('lunch'), 'lunch');
+  for (const d of ['lift', 'cardio', 'rest']) for (const n of [1, 2]) {
+    const list = api.mealSlotList(n);
+    const plain = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx });
+    const t = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx, slotList: list });
+    assert.deepEqual(t.open, list);
+    near(t.slots.snack_3.want.kcal, t.slots.snack_2.want.kcal, 1e-9); assert.equal(t.slots.snack_3.options.length, t.slots.snack_2.options.length);
+    for (const s of api.MEAL_SLOTS) assert.ok(t.slots[s].want.kcal < plain.slots[s].want.kcal, `${d} ${s} did not shrink`);
+    near(list.reduce((sum, s) => sum + t.slots[s].want.kcal, 0), plain.target.kcal.aim, 1e-6);
+    let eaten = api.mealZero(); const done = [];
+    for (const s of list) {
+      const tt = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten, doneSlots: done, ix, swapIx, slotList: list });
+      const l = tt.slots[s].options; const opt = l.find((x) => x.effort === 'mid') || l[0];
+      eaten = api.mealAdd(eaten, opt.macros); done.push(s);
+    }
+    assert.deepEqual(api.mealInRange(api.mealTargetsFor(targets, d, false), eaten), OK, `${d} with ${n} extra: ${JSON.stringify(eaten)}`);
+  }
+  // Added after the planned meals are eaten, it gets whatever is left of the day.
+  const all = api.MEAL_SLOTS; let eaten = api.mealZero(); const done = [];
+  for (const s of all) { const tt = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten, doneSlots: done, ix, swapIx }); const l = tt.slots[s].options; eaten = api.mealAdd(eaten, (l.find((x) => x.effort === 'mid') || l[0]).macros); done.push(s); }
+  const late = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten, doneSlots: done, ix, swapIx, slotList: api.mealSlotList(1) });
+  assert.deepEqual(late.open, ['snack_3']); near(late.slots.snack_3.want.kcal, late.remaining.kcal, 1e-9);
 });
 
 test('targets from Settings goals: a band around each number, and the tree still lands in range', () => {

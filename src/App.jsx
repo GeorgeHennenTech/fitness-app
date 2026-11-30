@@ -19920,7 +19920,13 @@ function sessionMuscleBreakdown(session, completed = {}) {
 // Foods come from src/data/foods.csv (macros per 100 g), targets from
 // src/data/targets.json, and the worked example day from breakfast_tree_1.json.
 const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack_1', 'snack_2'];
-const MEAL_SLOT_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack_1: 'Snack 1', snack_2: 'Snack 2' };
+const MEAL_SLOT_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack_1: 'Snack 1', snack_2: 'Snack 2', snack_3: 'Snack 3', snack_4: 'Snack 4' };
+// Extra snacks you can add for one day. An extra snack offers the same
+// recipes as Snack 2 and carries the same weight as Snack 2 when what is
+// left of the day is shared out, so the other meals shrink to make room.
+const MEAL_EXTRA_SLOTS = ['snack_3', 'snack_4'];
+function mealSlotList(extra) { return [...MEAL_SLOTS, ...MEAL_EXTRA_SLOTS.slice(0, Math.max(0, Math.min(MEAL_EXTRA_SLOTS.length, extra || 0)))]; }
+function mealSlotBase(slot) { return MEAL_EXTRA_SLOTS.includes(slot) ? 'snack_2' : slot; }
 const MEAL_MACROS = ['kcal', 'protein', 'carbs', 'fat'];
 const MEAL_STALL_KCAL = 150;
 
@@ -20479,7 +20485,7 @@ const MEAL_SCALE = { protein: [0.5, 2.2], carb: [0.15, 2.4], fat: [0, 3] };
 function mealSlotShares(tree, dayType, ix, remainingSlots) {
   const day = (tree.days[dayType] || tree.days.rest).meals;
   const per = {}; let sum = mealZero();
-  for (const s of remainingSlots) { per[s] = mealMacros(day[s] || [], ix); sum = mealAdd(sum, per[s]); }
+  for (const s of remainingSlots) { per[s] = mealMacros(day[mealSlotBase(s)] || [], ix); sum = mealAdd(sum, per[s]); }
   const shares = {};
   for (const s of remainingSlots) {
     shares[s] = {};
@@ -20559,16 +20565,16 @@ function mealSizeOption(option, want, ix) {
 }
 // The tree for the rest of the day: for every meal not yet eaten, each option
 // sized to that meal's share of what is left.
-function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, variantOf, swapIx, extrasOf, optionsOf }) {
+function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, variantOf, swapIx, extrasOf, optionsOf, slotList }) {
   const target = mealTargetsFor(targets, dayType, stall);
   const remaining = mealRemaining(target, eaten);
-  const open = MEAL_SLOTS.filter((s) => !doneSlots.includes(s));
+  const open = (slotList || MEAL_SLOTS).filter((s) => !doneSlots.includes(s));
   const shares = mealSlotShares(tree, dayType, ix, open);
   const slots = {};
   for (const s of open) {
     const want = {};
     for (const m of MEAL_MACROS) want[m] = remaining[m] * shares[s][m];
-    slots[s] = { want, options: (optionsOf || MEAL_OPTIONS)[s].map((o) => {
+    slots[s] = { want, options: (optionsOf || MEAL_OPTIONS)[mealSlotBase(s)].map((o) => {
       // Ingredients you added stay at the amount you gave; the recipe is sized to what is left of the meal's share.
       const mine = extrasOf?.[`${s}:${o.id}`] || [];
       let z;
@@ -21050,7 +21056,8 @@ function MealTreeView({ day, activeDate }) {
     for (const e of entries) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; }
     return t;
   }, [entries]);
-  const doneSlots = MEAL_SLOTS.filter((s) => mt.done?.[s]);
+  const slotList = mealSlotList(mt.extraSnacks);
+  const doneSlots = slotList.filter((s) => mt.done?.[s]);
   // Built-in recipes and builds, plus every Library recipe that has macros.
   const allOptions = useMemo(() => mealAllOptions(lib.recipes.map((r) => mealLibOption(r, lib.conv[r.id], MEAL_IX))), [lib]);
   const libPending = lib.recipes.filter((r) => !lib.conv[r.id]);
@@ -21065,8 +21072,8 @@ function MealTreeView({ day, activeDate }) {
     setLibBusy(failed ? { done: todo.length, total: todo.length, failed, finished: true } : null);
   };
   const tree = useMemo(
-    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions }),
-    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras, allOptions],
+    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList }),
+    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras, allOptions, slotList.length],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
@@ -21090,7 +21097,7 @@ function MealTreeView({ day, activeDate }) {
     for (const f in stock) if (stock[f].status === 'soon') out[f] = stock[f].daysLeft;
     return out;
   }, [stock]);
-  const urgencyOf = (slot, o) => mealUrgency(allOptions[slot].find((x) => x.id === o.id), o.swaps, urgent);
+  const urgencyOf = (slot, o) => mealUrgency(allOptions[mealSlotBase(slot)].find((x) => x.id === o.id), o.swaps, urgent);
   const optsFor = (slot) => {
     const all = tree.slots[slot].options; const e = effortOf(slot);
     const byEffort = e ? all.filter((o) => o.effort === e) : all;
@@ -21140,6 +21147,8 @@ function MealTreeView({ day, activeDate }) {
     const list = optsFor(slot); const i = list.findIndex((o) => o.id === optFor(slot).id);
     setPick({ ...pick, [slot]: list[(i + 1) % list.length].id }); setSwapFor(null); setHowOpen(false);
   };
+  // One more snack for today, or take the last added one away again (only while it is not eaten).
+  const setExtraSnacks = (n) => { saveMt({ ...mt, extraSnacks: n || undefined }); setOpenSlot(null); setBrowse(null); setSwapFor(null); setFree(null); setFlow((f) => f + 1); };
   const chooseTargets = (src) => {
     setTargetSrc(src); setSwapFor(null); setFlow((f) => f + 1);
     saveSettings({ targetSrc: src });
@@ -21173,7 +21182,7 @@ function MealTreeView({ day, activeDate }) {
     const maybe = []; for (const it of items) { const hit = stock[it.food]; if (hit && !maybe.some((x) => x.id === hit.id)) maybe.push({ id: hit.id, name: hit.name }); }
     setUsedUp(maybe);
     setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setFlow((f) => f + 1);
-    const nextSlot = MEAL_SLOTS.find((s) => s !== slot && !mt.done?.[s]);
+    const nextSlot = slotList.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
   const undoSlot = async (slot) => {
@@ -21292,7 +21301,7 @@ function MealTreeView({ day, activeDate }) {
       {/* The tree */}
       <div className="relative pl-7" key={flow}>
         <div className="absolute left-[9px] top-2 bottom-2 w-0.5 bg-stone-800 mt-spine" />
-        {MEAL_SLOTS.map((slot, i) => {
+        {slotList.map((slot, i) => {
           const done = mt.done?.[slot];
           const isCurrent = slot === current;
           if (done) {
@@ -21315,7 +21324,7 @@ function MealTreeView({ day, activeDate }) {
           const node = tree.slots[slot];
           const opts = optsFor(slot);
           const opt = optFor(slot);
-          const recipe = allOptions[slot].find((o) => o.id === opt.id);
+          const recipe = allOptions[mealSlotBase(slot)].find((o) => o.id === opt.id);
           const slotEffort = effortOf(slot);
           const items = itemsFor(slot);
           const im = mealMixedMacros(items, MEAL_IX);
@@ -21632,6 +21641,17 @@ function MealTreeView({ day, activeDate }) {
           );
         })}
       </div>
+
+      {(() => {
+        const n = slotList.length - MEAL_SLOTS.length; const last = slotList[slotList.length - 1];
+        return (
+          <div className="flex items-center gap-3 pl-7 mb-4" data-meal-extra-snacks={n}>
+            {n < MEAL_EXTRA_SLOTS.length && <button onClick={() => setExtraSnacks(n + 1)} data-meal-snack-add className="text-[12px] text-amber-300 flex items-center gap-1"><Plus size={12} /> Add a snack</button>}
+            {n > 0 && !mt.done?.[last] && <button onClick={() => setExtraSnacks(n - 1)} data-meal-snack-remove className="text-[12px] text-stone-400 underline underline-offset-2">Remove {MEAL_SLOT_LABELS[last].toLowerCase()}</button>}
+            {n > 0 && <span className="text-[11px] text-stone-600">The other meals shrink to make room.</span>}
+          </div>
+        );
+      })()}
 
       <label className="flex items-start gap-2 mt-2 mb-2 bg-stone-900 border border-stone-800 rounded-xl p-3">
         <input type="checkbox" className="mt-1" checked={stall} data-meal-stall onChange={async (e) => { setStall(e.target.checked); await saveSettings({ stall: e.target.checked }); setEdits({}); }} />
