@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -3566,6 +3566,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
                     <button onClick={() => { setSel(isSel ? null : e.name); setNote(''); }} data-exlib-toggle className="flex-1 min-w-0 text-left">
                       <div className="text-sm text-stone-100 leading-snug">{e.name}{whyOf[e.name] && <span className="ml-1.5 mono text-[10px] text-sky-300 border border-sky-400/40 rounded px-1">fits you</span>}</div>
                       <div className="mono text-[11px] text-stone-500 truncate">{[e.muscles.join(', '), e.equipment].filter(Boolean).join(' · ') || e.group}{days.length ? ` · in D${days.join(', D')}` : ''}</div>
+                      {view === 'picks' && whyOf[e.name] && <div className="text-[12px] text-sky-200/90 leading-snug mt-1" data-exlib-row-why>Why at {heightText(heightCm)}: {whyOf[e.name]}</div>}
                     </button>
                     <button onClick={() => toggle(e.name, 'fav')} data-exlib-fav aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={isFav} className="p-2">
                       <Star size={16} className={isFav ? 'text-amber-400 fill-amber-400' : 'text-stone-600'} />
@@ -3579,10 +3580,10 @@ function ExerciseLibraryPanel({ onPlanChange }) {
                       <div className="grid grid-cols-[120px_1fr] gap-3 items-start">
                         <div>
                           <div className="bg-stone-950 rounded border border-stone-900 aspect-square"><ExerciseFigure exerciseName={e.name} /></div>
-                          <div className="mono text-[10px] text-stone-600 mt-1 leading-snug">{animated(e.name) ? 'Animated demo' : 'Drawn figure. Tap the pencil to paste a GIF link.'}</div>
+                          <div className="mono text-[10px] text-stone-600 mt-1 leading-snug">{animated(e.name) ? 'Animated demo' : EXERCISE_DEMOS[e.name] ? 'Demo loads from ExerciseDB when you are online. If it cannot, you see the drawn figure.' : 'Drawn figure. Tap the pencil to paste a GIF link.'}</div>
                         </div>
                         <div className="text-[12px] leading-relaxed">
-                          {whyOf[e.name] && <div className="text-sky-200 mb-2" data-exlib-why>{whyOf[e.name]}</div>}
+                          {whyOf[e.name] && <div className="text-sky-200 mb-2" data-exlib-why><span className="mono text-[10px] uppercase tracking-wider text-sky-300 block">Why it suits {heightText(heightCm)}</span>{whyOf[e.name]}</div>}
                           {guide?.cues?.length ? (
                             <ul className="space-y-1">{guide.cues.map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-amber-400 flex-shrink-0">·</span><span>{c}</span></li>)}</ul>
                           ) : <div className="text-stone-500">No written cues for this one yet.</div>}
@@ -3616,11 +3617,30 @@ function ExerciseLibraryPanel({ onPlanChange }) {
             })}
           </div>
           <div className="text-[11px] text-stone-500 leading-snug mt-3">
-            {all.filter((e) => animated(e.name)).length} of {all.length} exercises have the animated demo. The rest show a drawn figure until you paste a GIF link with the pencil. Height cues and picks are coaching conventions based on leverage, not results from studies.
+            {all.filter((e) => animated(e.name)).length} exercises have the animated demo built in and {all.filter((e) => !animated(e.name) && EXERCISE_DEMOS[e.name]).length} more load it live from ExerciseDB (media © Gym visual) when you are online. The rest show a drawn figure until you paste a GIF link with the pencil. Height cues and picks are coaching conventions based on leverage, not results from studies.
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+// One row of the Settings page: a card with an icon, a title and a line saying
+// what is inside. Only one is open at a time, and the page remembers which.
+function SettingsSection({ id, icon: Icon, title, about, openId, onToggle, children }) {
+  const open = openId === id;
+  return (
+    <section className={`rounded-2xl border mb-3 overflow-hidden ${open ? 'border-stone-700 bg-stone-900/40' : 'border-stone-800 bg-stone-900/70'}`} data-settings-section={id} data-open={open ? '1' : '0'}>
+      <button onClick={() => onToggle(open ? null : id)} aria-expanded={open} data-settings-toggle className="w-full flex items-center gap-3 px-4 py-3.5 text-left">
+        <span className={`shrink-0 w-9 h-9 rounded-xl flex items-center justify-center ${open ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-amber-400'}`}><Icon size={18} /></span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] font-semibold text-stone-100 leading-tight">{title}</span>
+          <span className="block text-[12px] text-stone-500 leading-snug mt-0.5">{about}</span>
+        </span>
+        <ChevronDown size={16} className={`shrink-0 text-stone-500 transition-transform ${open ? 'rotate-180 text-amber-400' : ''}`} />
+      </button>
+      {open && <div className="px-4 pb-5 pt-1 border-t border-stone-800 [&>*:first-child]:mt-4 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">{children}</div>}
+    </section>
   );
 }
 
@@ -3633,6 +3653,9 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
   const [error, setError] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
   const fileInputRef = useRef(null);
+  const [section, setSectionRaw] = useState(() => { try { return window.localStorage.getItem('sft:ui:settingsSection') || null; } catch { return null; } });
+  const setSection = (id) => { setSectionRaw(id); try { if (id) window.localStorage.setItem('sft:ui:settingsSection', id); else window.localStorage.removeItem('sft:ui:settingsSection'); } catch {} };
+  const sec = { openId: section, onToggle: setSection };
 
   // Save a parsed/normalized schedule object with a user-chosen name.
   const saveAndActivate = async (data, defaultName) => {
@@ -3756,61 +3779,8 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
       </header>
 
       <div className="max-w-3xl mx-auto px-4 py-5">
-        {/* Appearance — accent color for the whole UI */}
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Appearance</div>
-        <p className="text-sm text-stone-400 mt-2 mb-3">
-          Pick an accent color. It recolors buttons, highlights, and active states across the app.
-        </p>
-        <div className="grid grid-cols-6 sm:grid-cols-8 gap-2 mb-2">
-          {ACCENT_THEMES.map((t) => {
-            const active = accentTheme === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => onAccentChange?.(t.id)}
-                title={t.label}
-                aria-label={t.label}
-                className={`aspect-square rounded-lg border-2 transition-all active:scale-90 flex items-center justify-center ${
-                  active ? 'border-stone-100 scale-105' : 'border-stone-800 hover:border-stone-600'
-                }`}
-                style={{ backgroundColor: `rgb(${t.rgb[400]})` }}
-              >
-                {active && <Check size={16} strokeWidth={3} className="text-stone-950" />}
-              </button>
-            );
-          })}
-        </div>
-        <div className="mono text-[11px] text-stone-600 mb-6">
-          Current: <span className="text-stone-400">{(ACCENT_THEMES.find((t) => t.id === accentTheme) || ACCENT_THEMES[0]).label}</span>
-        </div>
-
-        {/* Background tone */}
-        <div className="text-sm text-stone-400 mb-3">Background</div>
-        <div className="grid grid-cols-6 sm:grid-cols-8 gap-2 mb-2">
-          {BACKGROUND_THEMES.map((t) => {
-            const active = bgTheme === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => onBgChange?.(t.id)}
-                title={t.label}
-                aria-label={t.label}
-                className={`aspect-square rounded-lg border-2 transition-all active:scale-90 flex items-center justify-center overflow-hidden ${
-                  active ? 'border-amber-400 scale-105' : 'border-stone-700 hover:border-stone-500'
-                }`}
-                style={{ backgroundColor: `rgb(${t.rgb.page})` }}
-              >
-                {/* inner surface swatch so near-identical tones stay distinguishable */}
-                <span className="w-1/2 h-1/2 rounded-sm border" style={{ backgroundColor: `rgb(${t.rgb.card})`, borderColor: `rgb(${t.rgb.border})` }} />
-              </button>
-            );
-          })}
-        </div>
-        <div className="mono text-[11px] text-stone-600 mb-6">
-          Current: <span className="text-stone-400">{(BACKGROUND_THEMES.find((t) => t.id === bgTheme) || BACKGROUND_THEMES[0]).label}</span>
-          {(BACKGROUND_THEMES.find((t) => t.id === bgTheme) || {}).light && <span className="text-stone-700"> · light mode (dark text)</span>}
-        </div>
-
+        <SettingsSection id="plan" icon={Dumbbell} title="Workout plan" about="Schedules, which day you are on, and the exercise library" {...sec}>
+        <div>
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Weekly Schedules</div>
         <p className="text-sm text-stone-400 mt-2">
           Active schedule controls Today's workouts, Fuel macro targets, and Calendar markers.
@@ -3943,16 +3913,84 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
                 <li>• Group warm-up, main lifts, accessories, and cool-down under subheaders</li>
               </ul>
             </div>
-
             <CycleSetup onCycleChange={onCycleChange} />
-            <GoalsEditor />
-            <BmrCalculator />
-            <PriceBookManager />
             <ExerciseLibraryPanel onPlanChange={reload} />
-            <LearnedDataManager />
-            <DataManager />
           </>
         )}
+        </div>
+        </SettingsSection>
+
+        <SettingsSection id="body" icon={User} title="Body and goals" about="Weight and macro targets, refeeds, and your BMR" {...sec}>
+          <GoalsEditor />
+          <BmrCalculator />
+        </SettingsSection>
+
+        <SettingsSection id="food" icon={Utensils} title="Food and prices" about="Ingredient prices and what the app has learned from your receipts" {...sec}>
+          <PriceBookManager />
+          <LearnedDataManager />
+        </SettingsSection>
+
+        <SettingsSection id="look" icon={Palette} title="Appearance" about="Accent color and background" {...sec}>
+        <div>
+        <p className="text-sm text-stone-400 mb-3">
+          Pick an accent color. It recolors buttons, highlights, and active states across the app.
+        </p>
+        <div className="grid grid-cols-6 sm:grid-cols-8 gap-2 mb-2">
+          {ACCENT_THEMES.map((t) => {
+            const active = accentTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => onAccentChange?.(t.id)}
+                title={t.label}
+                aria-label={t.label}
+                className={`aspect-square rounded-lg border-2 transition-all active:scale-90 flex items-center justify-center ${
+                  active ? 'border-stone-100 scale-105' : 'border-stone-800 hover:border-stone-600'
+                }`}
+                style={{ backgroundColor: `rgb(${t.rgb[400]})` }}
+              >
+                {active && <Check size={16} strokeWidth={3} className="text-stone-950" />}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mono text-[11px] text-stone-600 mb-6">
+          Current: <span className="text-stone-400">{(ACCENT_THEMES.find((t) => t.id === accentTheme) || ACCENT_THEMES[0]).label}</span>
+        </div>
+
+        {/* Background tone */}
+        <div className="text-sm text-stone-400 mb-3">Background</div>
+        <div className="grid grid-cols-6 sm:grid-cols-8 gap-2 mb-2">
+          {BACKGROUND_THEMES.map((t) => {
+            const active = bgTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => onBgChange?.(t.id)}
+                title={t.label}
+                aria-label={t.label}
+                className={`aspect-square rounded-lg border-2 transition-all active:scale-90 flex items-center justify-center overflow-hidden ${
+                  active ? 'border-amber-400 scale-105' : 'border-stone-700 hover:border-stone-500'
+                }`}
+                style={{ backgroundColor: `rgb(${t.rgb.page})` }}
+              >
+                {/* inner surface swatch so near-identical tones stay distinguishable */}
+                <span className="w-1/2 h-1/2 rounded-sm border" style={{ backgroundColor: `rgb(${t.rgb.card})`, borderColor: `rgb(${t.rgb.border})` }} />
+              </button>
+            );
+          })}
+        </div>
+        <div className="mono text-[11px] text-stone-600 mb-6">
+          Current: <span className="text-stone-400">{(BACKGROUND_THEMES.find((t) => t.id === bgTheme) || BACKGROUND_THEMES[0]).label}</span>
+          {(BACKGROUND_THEMES.find((t) => t.id === bgTheme) || {}).light && <span className="text-stone-700"> · light mode (dark text)</span>}
+        </div>
+
+        </div>
+        </SettingsSection>
+
+        <SettingsSection id="data" icon={Database} title="Data and backup" about="Export, restore and reset what the app has stored" {...sec}>
+          <DataManager />
+        </SettingsSection>
       </div>
     </div>
   );
@@ -4387,6 +4425,86 @@ function CycleSetup({ onCycleChange }) {
 // Clearing any of this only affects future auto-fill — logged history keeps the
 // name/macros/cost that were copied onto each entry at log time.
 // ─────────────────────────────────────────────────────────────────────────────
+// >>> PRICE LIST
+// Pure data and helpers for Settings → Ingredient prices, lifted by
+// tests/price-list.test.mjs.
+// The whole foods the list always shows, whether or not they have a price yet.
+const WHOLE_FOODS = {
+  'Meat and poultry': ['chicken breast', 'chicken thighs', 'chicken legs', 'whole chicken', 'ground turkey', 'turkey breast', 'ground beef', 'lean ground beef', 'sirloin steak', 'round steak', 'chuck roast', 'stew beef', 'pork chops', 'pork tenderloin', 'ham', 'bacon', 'turkey bacon', 'deli turkey', 'chicken sausage'],
+  'Fish and seafood': ['salmon', 'cod', 'tilapia', 'shrimp', 'canned tuna', 'canned salmon', 'sardines'],
+  'Eggs and dairy': ['eggs', 'egg whites', 'whole milk', 'low-fat milk', 'butter', 'cheddar cheese', 'american cheese', 'mozzarella', 'parmesan', 'feta', 'cottage cheese', 'greek yogurt', 'yogurt', 'cream cheese', 'sour cream', 'heavy cream'],
+  'Grains and bread': ['white rice', 'brown rice', 'jasmine rice', 'quinoa', 'rolled oats', 'pasta', 'whole wheat pasta', 'white bread', 'whole wheat bread', 'bagels', 'english muffins', 'flour tortillas', 'corn tortillas', 'pita bread', 'all-purpose flour', 'couscous', 'barley', 'rice cakes'],
+  'Beans and legumes': ['dried beans', 'black beans', 'kidney beans', 'pinto beans', 'chickpeas', 'lentils', 'edamame', 'tofu', 'hummus'],
+  'Vegetables': ['potatoes', 'sweet potatoes', 'tomatoes', 'iceberg lettuce', 'romaine lettuce', 'spinach', 'kale', 'broccoli', 'cauliflower', 'carrots', 'celery', 'cucumber', 'bell peppers', 'onions', 'garlic', 'mushrooms', 'zucchini', 'green beans', 'asparagus', 'brussels sprouts', 'cabbage', 'corn', 'peas', 'avocado', 'eggplant', 'beets'],
+  'Fruit': ['bananas', 'apples', 'oranges', 'lemons', 'limes', 'grapefruit', 'strawberries', 'blueberries', 'raspberries', 'grapes', 'pineapple', 'mango', 'watermelon', 'cantaloupe', 'peaches', 'pears', 'cherries', 'kiwi', 'raisins', 'dates'],
+  'Nuts, seeds and oils': ['peanut butter', 'almond butter', 'almonds', 'walnuts', 'cashews', 'peanuts', 'pecans', 'pistachios', 'chia seeds', 'flax seeds', 'pumpkin seeds', 'sunflower seeds', 'olive oil', 'avocado oil', 'coconut oil'],
+  'Pantry': ['sugar', 'honey', 'maple syrup', 'coffee', 'orange juice', 'marinara sauce', 'canned tomatoes', 'chicken broth', 'salsa', 'soy sauce', 'bbq sauce', 'ketchup', 'mustard', 'mayonnaise', 'whey protein powder', 'almond milk', 'oat milk', 'potato chips', 'dark chocolate'],
+};
+const WHOLE_FOOD_LIST = Object.entries(WHOLE_FOODS).flatMap(([cat, names]) => names.map((name) => ({ name, cat })));
+// Foods the US Bureau of Labor Statistics publishes a monthly US-city-average
+// retail price for (Average Price Data, series APU0000 + code). Codes and item
+// names were read from the BLS item file. grams is the weight the BLS price is
+// for; each is the weight of one item where the food is also sold by count.
+const BLS_FOODS = [
+  { name: 'all-purpose flour', code: '701111', grams: 453.6, unit: 'lb' }, { name: 'white rice', code: '701312', grams: 453.6, unit: 'lb' },
+  { name: 'pasta', code: '701322', grams: 453.6, unit: 'lb' }, { name: 'white bread', code: '702111', grams: 453.6, unit: 'lb' },
+  { name: 'whole wheat bread', code: '702212', grams: 453.6, unit: 'lb' }, { name: 'ground beef', code: '703112', grams: 453.6, unit: 'lb' },
+  { name: 'lean ground beef', code: '703113', grams: 453.6, unit: 'lb' }, { name: 'sirloin steak', code: '703613', grams: 453.6, unit: 'lb' },
+  { name: 'round steak', code: '703511', grams: 453.6, unit: 'lb' }, { name: 'chuck roast', code: '703213', grams: 453.6, unit: 'lb' },
+  { name: 'stew beef', code: '703432', grams: 453.6, unit: 'lb' }, { name: 'bacon', code: '704111', grams: 453.6, unit: 'lb' },
+  { name: 'pork chops', code: '704212', grams: 453.6, unit: 'lb' }, { name: 'ham', code: '704312', grams: 453.6, unit: 'lb' },
+  { name: 'whole chicken', code: '706111', grams: 453.6, unit: 'lb' }, { name: 'chicken legs', code: '706212', grams: 453.6, unit: 'lb' },
+  { name: 'chicken breast', code: 'FF1101', grams: 453.6, unit: 'lb' },
+  { name: 'eggs', code: '708111', grams: 600, unit: 'dozen', each: 50 },
+  { name: 'whole milk', code: '709112', grams: 3900, unit: 'gallon' }, { name: 'low-fat milk', code: 'FJ1101', grams: 3900, unit: 'gallon' },
+  { name: 'butter', code: 'FS1101', grams: 453.6, unit: 'lb' }, { name: 'cheddar cheese', code: '710212', grams: 453.6, unit: 'lb' },
+  { name: 'american cheese', code: '710211', grams: 453.6, unit: 'lb' }, { name: 'yogurt', code: 'FJ4101', grams: 226.8, unit: '8 oz' },
+  { name: 'bananas', code: '711211', grams: 453.6, unit: 'lb', each: 118 }, { name: 'oranges', code: '711311', grams: 453.6, unit: 'lb', each: 140 },
+  { name: 'lemons', code: '711412', grams: 453.6, unit: 'lb', each: 60 }, { name: 'strawberries', code: '711415', grams: 340.2, unit: '12 oz' },
+  { name: 'grapefruit', code: '711411', grams: 453.6, unit: 'lb', each: 250 }, { name: 'potatoes', code: '712112', grams: 453.6, unit: 'lb', each: 170 },
+  { name: 'iceberg lettuce', code: '712211', grams: 453.6, unit: 'lb' }, { name: 'romaine lettuce', code: 'FL2101', grams: 453.6, unit: 'lb' },
+  { name: 'tomatoes', code: '712311', grams: 453.6, unit: 'lb', each: 120 }, { name: 'dried beans', code: '714233', grams: 453.6, unit: 'lb' },
+  { name: 'sugar', code: '715211', grams: 453.6, unit: 'lb' }, { name: 'coffee', code: '717311', grams: 453.6, unit: 'lb' },
+  { name: 'orange juice', code: '713111', grams: 490, unit: '16 fl oz' }, { name: 'potato chips', code: '718311', grams: 453.6, unit: '16 oz' },
+];
+// One BLS reading turned into a price book entry. Null if the value is not a price.
+function blsPrice(food, reading) {
+  const value = parseFloat(reading?.value);
+  if (!food || !(value > 0) || !(food.grams > 0)) return null;
+  const perGram = value / food.grams;
+  const month = /^M(\d\d)$/.exec(reading.period || '');
+  return {
+    perGram, perEach: food.each ? Math.round(perGram * food.each * 1000) / 1000 : 0, refPrice: value, refQty: 1, refUnit: food.unit,
+    source: 'estimate', via: 'bls', asOf: month && reading.year ? `${reading.year}-${month[1]}` : '', note: 'US city average, BLS',
+  };
+}
+const PRICE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// "updated Nov 30, 2026", and for a BLS price which month the average is for.
+function priceStamp(entry) {
+  if (!entry) return '';
+  const parts = [];
+  const m = /^(\d{4})-(\d\d)$/.exec(entry.asOf || '');
+  if (entry.via === 'bls') parts.push(`US average${m ? ` for ${PRICE_MONTHS[+m[2] - 1]} ${m[1]}` : ''}`);
+  if (entry.updatedAt > 0) { const d = new Date(entry.updatedAt); parts.push(`updated ${PRICE_MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`); }
+  return parts.join(', ');
+}
+// The rows the list shows: every whole food, then anything else in the book.
+function priceListRows(book) {
+  const b = book || {}; const seen = new Set();
+  const rows = WHOLE_FOOD_LIST.map(({ name, cat }) => { seen.add(name); return { name, cat, ...(b[name] || {}), priced: !!b[name] && ((b[name].perGram > 0) || (b[name].perEach > 0)) }; });
+  for (const name of Object.keys(b).sort()) if (!seen.has(name)) rows.push({ name, cat: 'Your other ingredients', ...b[name], priced: true });
+  return rows;
+}
+// Which whole foods a refresh may write: never one you priced yourself.
+function priceRefreshPlan(book) {
+  const b = book || {}; const mine = (n) => b[n]?.source === 'manual';
+  const bls = BLS_FOODS.filter((f) => !mine(f.name));
+  const blsNames = new Set(BLS_FOODS.map((f) => f.name));
+  const ai = [...new Set([...WHOLE_FOOD_LIST.map((f) => f.name), ...Object.keys(b)])].filter((n) => !blsNames.has(n) && !mine(n));
+  return { bls, ai };
+}
+// <<< PRICE LIST
+
 const _WEIGHT_UNITS = new Set(['oz', 'ounce', 'ounces', 'g', 'gram', 'grams', 'ml', 'lb', 'lbs', 'pound', 'pounds', 'kg']);
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4404,13 +4522,45 @@ function PriceBookManager() {
   const [confirmClear, setConfirmClear] = useState(null); // 'est' | 'all' | null
   const [open, setOpen] = useState(false);
 
+  const [busy, setBusy] = useState(null); // { done, total, step } while refreshing
   const load = useCallback(async () => {
-    const book = await loadPriceBook();
-    const list = Object.entries(book).map(([name, v]) => ({ name, ...v }));
-    list.sort((a, b) => a.name.localeCompare(b.name));
-    setRows(list);
+    setRows(priceListRows(await loadPriceBook()));
   }, []);
   useEffect(() => { if (open) load(); }, [open, load]);
+
+  // Refresh: government averages where they exist, an AI estimate for the rest.
+  // A price you typed is never touched.
+  const refresh = async () => {
+    setMsg(null);
+    const plan = priceRefreshPlan(await loadPriceBook());
+    const total = plan.bls.length + plan.ai.length; let done = 0, blsOk = 0, aiOk = 0; const problems = [];
+    setBusy({ done, total, step: 'Getting US average prices' });
+    try {
+      const data = await apiJson('/api/price-ingredients', { mode: 'bls', codes: plan.bls.map((f) => f.code) });
+      for (const f of plan.bls) {
+        const entry = blsPrice(f, data.bls?.[f.code]);
+        if (entry) { await setIngredientPrice(f.name, entry); blsOk++; } else plan.ai.push(f.name);
+      }
+    } catch (e) { problems.push(`US averages: ${e.message || e}`); plan.ai.push(...plan.bls.map((f) => f.name)); }
+    done = plan.bls.length;
+    for (let i = 0; i < plan.ai.length; i += 25) {
+      const names = plan.ai.slice(i, i + 25);
+      setBusy({ done, total, step: 'Estimating the rest' });
+      try {
+        const data = await apiJson('/api/price-ingredients', { ingredients: names });
+        for (const pr of data.prices || []) {
+          if (!(pr.perGram > 0) && !(pr.perEach > 0)) continue;
+          await setIngredientPrice(String(pr.name).toLowerCase(), { perGram: pr.perGram, perEach: pr.perEach, refPrice: pr.refPrice, refQty: pr.refQty, refUnit: pr.refUnit, note: pr.note, source: 'estimate', via: 'ai', asOf: '' });
+          aiOk++;
+        }
+      } catch (e) { problems.push(`Estimates: ${e.message || e}`); break; }
+      done += names.length;
+      await load();
+    }
+    setBusy(null);
+    setMsg(`${blsOk} prices from US averages, ${aiOk} estimated.${problems.length ? ` Not finished: ${problems.join(' ')}` : ''}`);
+    await load();
+  };
 
   // Price shown/edited per 100 g — a per-gram figure like 0.0088 is unreadable.
   const per100 = (v) => (v > 0 ? (v * 100).toFixed(2) : '');
@@ -4450,16 +4600,18 @@ function PriceBookManager() {
   const shown = q.trim()
     ? rows.filter((r) => r.name.includes(q.toLowerCase().trim()))
     : rows;
-  const estCount = rows.filter((r) => r.source === 'estimate').length;
+  const estCount = rows.filter((r) => r.priced && r.source === 'estimate').length;
+  const pricedCount = rows.filter((r) => r.priced).length;
+  const newest = rows.reduce((t, r) => (r.priced && r.source !== 'manual' && r.updatedAt > t ? r.updatedAt : t), 0);
 
   return (
-    <div className="mt-8">
+    <div className="mt-8" data-price-list>
       <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center justify-between text-left">
         <span className="text-[11px] uppercase tracking-wider text-stone-500 mono">Ingredient Prices</span>
         <ChevronDown size={15} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       <p className="text-sm text-stone-400 mt-2">
-        What each ingredient costs, used to price recipes when an item isn't on one of your receipts. Type a price to make it yours — it'll outrank any estimate from then on.
+        What each ingredient costs, used to price recipes and meals when an item is not on one of your receipts. Type a price to make it yours; it outranks any estimate from then on.
       </p>
 
       {open && (
@@ -4467,9 +4619,17 @@ function PriceBookManager() {
           {msg && <div className="mono text-[12px] text-emerald-400 mb-3">{msg}</div>}
 
           <div className="bg-stone-900 border border-stone-800 rounded-xl p-4">
+            <button onClick={refresh} disabled={!!busy} data-price-refresh className="w-full mb-2 bg-amber-400 disabled:opacity-60 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-2">
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+              {busy ? `${busy.step}… ${busy.done} of ${busy.total}` : 'Refresh current prices'}
+            </button>
+            <div className="text-[11px] text-stone-500 leading-snug mb-3" data-price-about>
+              {BLS_FOODS.length} staples use the US government's monthly average store price (Bureau of Labor Statistics). Nothing public covers the rest, so those are AI estimates of a typical US supermarket price. Prices you typed are left alone.
+              {newest > 0 ? ` Last refreshed ${priceStamp({ updatedAt: newest }).replace('updated ', '')}.` : ' Not refreshed yet.'}
+            </div>
             <div className="flex items-center justify-between mb-2">
               <div className="mono text-[11px] uppercase tracking-wider text-stone-400">
-                {rows.length} ingredient{rows.length !== 1 ? 's' : ''}
+                {pricedCount} of {rows.length} priced
               </div>
               {estCount > 0 && <span className="mono text-[11px] text-sky-400/70">{estCount} estimated</span>}
             </div>
@@ -4483,7 +4643,7 @@ function PriceBookManager() {
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="Search ingredients…"
+                  placeholder="Search ingredients…" data-price-search
                   className="w-full bg-stone-950 border border-stone-800 rounded px-3 py-1.5 text-sm mb-3 focus:border-amber-400 focus:outline-none"
                 />
                 <div className="space-y-2 max-h-96 overflow-y-auto">
@@ -4491,23 +4651,27 @@ function PriceBookManager() {
                     const ed = edits[r.name] || {};
                     const dirty = ed.per100 !== undefined || ed.perEach !== undefined;
                     return (
-                      <div key={r.name} className="bg-stone-950/60 border border-stone-800 rounded-lg p-2.5">
+                      <div key={r.name} className="bg-stone-950/60 border border-stone-800 rounded-lg p-2.5" data-price-row={r.name}>
                         <div className="flex items-center gap-2">
-                          <span className="text-[12px] text-stone-200 flex-1 truncate capitalize">{r.name}</span>
+                          <span className="text-[12px] text-stone-200 flex-1 truncate capitalize">{r.name}<span className="ml-1.5 normal-case text-[10px] text-stone-600">{r.cat}</span></span>
                           <span className={`mono text-[11px] uppercase tracking-wider px-1.5 py-0.5 rounded border shrink-0 ${
-                            r.source === 'manual'
+                            !r.priced ? 'border-stone-700 text-stone-500'
+                              : r.source === 'manual'
                               ? 'border-amber-400/40 text-amber-400 bg-amber-400/10'
+                              : r.via === 'bls' ? 'border-emerald-400/40 text-emerald-400 bg-emerald-400/10'
                               : 'border-sky-400/40 text-sky-400 bg-sky-400/10'
-                          }`}>
-                            {r.source === 'manual' ? 'yours' : 'est.'}
+                          }`} data-price-tag>
+                            {!r.priced ? 'no price' : r.source === 'manual' ? 'yours' : r.via === 'bls' ? 'US avg' : 'est.'}
                           </span>
-                          <button onClick={() => clearOne(r.name)} className="text-stone-600 hover:text-rose-400 shrink-0" aria-label="Remove">
-                            <X size={13} />
-                          </button>
+                          {r.priced && (
+                            <button onClick={() => clearOne(r.name)} className="text-stone-600 hover:text-rose-400 shrink-0" aria-label="Remove">
+                              <X size={13} />
+                            </button>
+                          )}
                         </div>
-                        {r.refPrice > 0 && (
-                          <div className="mono text-[11px] text-stone-600 mt-0.5">
-                            based on {fmtMoney(r.refPrice)} / {r.refQty} {r.refUnit}
+                        {r.priced && (r.refPrice > 0 || priceStamp(r)) && (
+                          <div className="mono text-[11px] text-stone-600 mt-0.5" data-price-stamp>
+                            {r.refPrice > 0 ? `based on ${fmtMoney(r.refPrice)} / ${r.refQty} ${r.refUnit}` : ''}{r.refPrice > 0 && priceStamp(r) ? ' · ' : ''}{priceStamp(r)}
                           </div>
                         )}
                         <div className="flex gap-1.5 items-center mt-2">
@@ -13122,7 +13286,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                           : p.source === 'manual' ? 'text-amber-400/70'
                           : 'text-emerald-400/60'
                         }>
-                          {p.source === 'estimate' ? 'est.' : p.source === 'manual' ? 'your price' : 'receipt'}
+                          {p.source === 'estimate' ? `est.${p.stamp ? ` (${p.stamp})` : ''}` : p.source === 'manual' ? 'your price' : 'receipt'}
                         </span>
                         <span className="text-stone-600 truncate">
                           {p.source === 'receipt' || p.matchedItem
@@ -14972,6 +15136,7 @@ function computeRecipeCost(recipe, receipts, priceBook) {
         name: ing.name, qty: ing.qty, unit: ing.unit,
         cost: +fromBook.cost.toFixed(2),
         source: fromBook.entry.source === 'manual' ? 'manual' : 'estimate',
+        stamp: priceStamp(fromBook.entry),
         refPrice: fromBook.entry.refPrice,
         refQty: fromBook.entry.refQty,
         refUnit: fromBook.entry.refUnit,
@@ -19736,6 +19901,173 @@ function scheduleRemoveExercise(schedule, day, name) {
   if (next[day]?.blocks) next[day].blocks = next[day].blocks.filter((b) => b.name !== 'Added' || b.exercises.length);
   return next;
 }
+// Written cues for the library exercises that have no hand-built form guide.
+// Merged into FORM_GUIDES at the bottom of this file. Same shape: cues and avoid.
+const LIBRARY_GUIDES = {
+  "Incline Barbell Bench Press": { cues: ["Set the bench to 30 to 45 degrees, shoulder blades pulled back and down", "Lower the bar to your upper chest, just below the collarbones", "Forearms vertical at the bottom, elbows about 45 to 60 degrees from your sides", "Press up and slightly back so the bar finishes over your shoulders"], avoid: "Bench set too steep, which turns it into a shoulder press" },
+  "Flat DB Bench Press": { cues: ["Kick the dumbbells up with your knees as you lie back, shoulder blades pinned", "Lower until the dumbbells are beside your chest, elbows about 45 degrees out", "Press up and slightly in, stopping before the dumbbells touch", "Feet flat and planted the whole time"], avoid: "Flaring elbows straight out, bouncing out of the bottom" },
+  "Decline Bench Press": { cues: ["Lock your legs under the pads before you unrack", "Lower the bar to your lower chest", "Keep shoulder blades pinned and wrists stacked over elbows", "Use a spotter or safeties: the bar path ends over your throat"], avoid: "Lowering the bar too high on the chest" },
+  "Machine Chest Press": { cues: ["Set the seat so the handles line up with mid-chest", "Shoulder blades back against the pad before the first rep", "Press until arms are nearly straight, without locking hard", "Return slowly until you feel a stretch, not a strain"], avoid: "Shoulders rolling forward off the pad at the end of the press" },
+  "Push-Ups": { cues: ["Hands just outside shoulder width, body in one straight line", "Squeeze glutes and abs so your hips do not sag", "Lower until your chest is an inch off the floor, elbows about 45 degrees out", "Push the floor away and finish with your shoulder blades spread"], avoid: "Hips sagging, head reaching for the floor" },
+  "Dips": { cues: ["Start locked out, shoulders pressed down away from your ears", "Lean forward slightly for chest, stay upright for triceps", "Lower until your upper arms are about level with the floor", "Press back up without shrugging"], avoid: "Dropping fast into the bottom, shoulders rolling forward" },
+  "Cable Fly": { cues: ["Set the pulleys at about shoulder height, one foot forward", "Keep a soft, fixed bend in your elbows", "Bring your hands together in a wide arc, as if hugging a barrel", "Let the arms open slowly until you feel a stretch across the chest"], avoid: "Bending the elbows more to turn it into a press" },
+  "Pec Deck": { cues: ["Set the seat so your upper arms are level with the floor", "Back and head against the pad, chest up", "Squeeze the handles together and pause for a second", "Open slowly, stopping when your elbows are in line with your shoulders"], avoid: "Letting the weight pull your arms far behind your body" },
+  "DB Fly": { cues: ["Lie back with the dumbbells over your chest, palms facing each other", "Keep a soft, fixed bend in your elbows", "Lower in a wide arc until the dumbbells are level with your chest", "Squeeze back up the same arc"], avoid: "Going too heavy and too deep" },
+  "Landmine Press": { cues: ["Stand with the end of the bar at your shoulder, feet staggered", "Brace your abs and keep your ribs down", "Press up and forward along the arc of the bar", "Reach at the top so your shoulder blade moves around your ribs"], avoid: "Leaning back to push the weight" },
+  "Trap Bar Deadlift": { cues: ["Stand in the middle of the bar, feet hip width", "Hinge and bend your knees to reach the handles, chest up, back flat", "Brace, then push the floor away and stand tall", "Lower by pushing your hips back first"], avoid: "Squatting it straight up and down, back rounding at the bottom" },
+  "Rack Pull": { cues: ["Set the pins so the bar starts just below your knees", "Bar against your legs, shoulders slightly in front of the bar", "Brace and drive your hips through to stand tall", "Lower under control back to the pins"], avoid: "Leaning back at the top, bouncing the bar off the pins" },
+  "Chest-Supported Row": { cues: ["Lie chest-down on an incline bench set to about 30 to 45 degrees", "Let your arms hang fully straight to start", "Pull your elbows back toward your hips, squeezing your shoulder blades together", "Lower slowly to a full stretch"], avoid: "Lifting your chest off the pad to finish the rep" },
+  "Seated Cable Row": { cues: ["Sit tall with a slight bend in your knees", "Reach forward to let your shoulder blades spread, without rounding your lower back", "Pull the handle to your lower ribs, elbows close to your sides", "Pause, then let it out slowly"], avoid: "Rocking back and forth to move the weight" },
+  "One-Arm DB Row": { cues: ["One hand and knee on a bench, back flat and level", "Let the dumbbell hang straight under your shoulder", "Pull your elbow up and back toward your hip", "Lower to a full stretch without twisting your torso"], avoid: "Rotating your trunk to heave the weight up" },
+  "T-Bar Row": { cues: ["Straddle the bar, hinge to about 45 degrees with a flat back", "Brace your abs and keep your chest up", "Pull the handle to your upper stomach", "Lower until your arms are straight"], avoid: "Standing up with each rep, lower back rounding" },
+  "Machine Row": { cues: ["Set the chest pad so you can just reach the handles with straight arms", "Chest against the pad the whole time", "Pull your elbows back and squeeze your shoulder blades together", "Return slowly to a full stretch"], avoid: "Leaning back off the pad" },
+  "Inverted Row": { cues: ["Set a bar at about waist height and hang underneath, heels on the floor", "Body in one straight line from heels to head", "Pull your chest to the bar, elbows about 45 degrees out", "Lower until your arms are straight"], avoid: "Hips sagging, chin poking toward the bar" },
+  "Pull-Ups": { cues: ["Grip just outside shoulder width, palms facing away", "Start from a full hang, then pull your shoulders down first", "Drive your elbows down to your sides until your chin clears the bar", "Lower all the way under control"], avoid: "Kicking or swinging, stopping short at the bottom" },
+  "Chin-Ups": { cues: ["Grip shoulder width, palms facing you", "Start from a full hang with your shoulders pulled down", "Pull until your chin is over the bar, chest up", "Lower slowly to straight arms"], avoid: "Shrugging your shoulders up to your ears" },
+  "Neutral-Grip Pull-Ups": { cues: ["Use the parallel handles, palms facing each other", "Start from a full hang, shoulders pulled down", "Pull your elbows down to your ribs until your chin clears the handles", "Lower under control to straight arms"], avoid: "Cutting the bottom of the rep short" },
+  "Straight-Arm Pulldown": { cues: ["Stand facing a high pulley with a slight forward lean", "Arms nearly straight, with a soft elbow bend that does not change", "Sweep the bar down to your thighs using your lats", "Let it rise slowly until your arms are overhead"], avoid: "Bending the elbows and turning it into a pushdown" },
+  "Shrugs": { cues: ["Stand tall, dumbbells at your sides, arms straight", "Lift your shoulders straight up toward your ears", "Pause at the top for a second", "Lower slowly to a full stretch"], avoid: "Rolling the shoulders in circles, bending the elbows" },
+  "Back Extension": { cues: ["Set the pad just below your hip bones so you can hinge freely", "Cross your arms and keep your back flat", "Lower until you feel your hamstrings stretch", "Squeeze your glutes to rise until your body is one straight line"], avoid: "Arching hard past straight at the top" },
+  "Seated DB Shoulder Press": { cues: ["Set the bench one notch back from upright", "Start with the dumbbells at ear height, forearms vertical", "Press up and slightly in until your arms are straight", "Lower to ear height under control"], avoid: "Arching your lower back off the pad" },
+  "Machine Shoulder Press": { cues: ["Set the seat so the handles start at about ear height", "Back against the pad, feet flat", "Press up until your arms are nearly straight", "Lower slowly without letting the stack touch down"], avoid: "Shrugging the shoulders up as you press" },
+  "Arnold Press": { cues: ["Start with the dumbbells in front of your shoulders, palms facing you", "Rotate your palms outward as you press up", "Finish with arms straight and palms facing forward", "Reverse the rotation on the way down"], avoid: "Rushing the rotation, arching your back" },
+  "Front Raise": { cues: ["Stand tall with the dumbbells in front of your thighs", "Raise one or both arms forward to shoulder height", "Keep a soft bend in the elbow and your ribs down", "Lower slowly"], avoid: "Swinging the weight up with your hips" },
+  "Rear Delt Fly": { cues: ["Hinge forward until your chest is close to level, back flat", "Let the dumbbells hang under your shoulders, elbows slightly bent", "Raise your arms out to the sides, leading with your elbows", "Pause, then lower slowly"], avoid: "Using the upper back and traps by shrugging" },
+  "Upright Row": { cues: ["Hold the bar with a grip a little wider than your shoulders", "Pull it up along your body, leading with your elbows", "Stop when your elbows reach shoulder height", "Lower under control"], avoid: "Pulling higher than the shoulders with a narrow grip" },
+  "Barbell Curl": { cues: ["Stand tall, grip shoulder width, elbows at your sides", "Curl the bar up without letting your elbows drift forward", "Squeeze at the top", "Lower slowly until your arms are straight"], avoid: "Leaning back and swinging the bar" },
+  "EZ-Bar Curl": { cues: ["Grip the angled part of the bar so your wrists sit comfortably", "Elbows pinned to your sides", "Curl up and squeeze", "Lower slowly to straight arms"], avoid: "Elbows drifting forward, cutting the bottom short" },
+  "Preacher Curl": { cues: ["Set the pad so your armpits sit at the top edge", "Upper arms flat on the pad", "Curl up until your forearms are vertical", "Lower slowly, stopping just short of fully straight"], avoid: "Dropping fast into the bottom, which strains the elbow" },
+  "Cable Curl": { cues: ["Stand facing a low pulley, elbows at your sides", "Curl the bar up, keeping your upper arms still", "Squeeze at the top", "Lower slowly, keeping tension the whole way"], avoid: "Stepping so close that the stack rests between reps" },
+  "Concentration Curl": { cues: ["Sit and brace the back of your upper arm against your inner thigh", "Let the dumbbell hang with your arm straight", "Curl up and turn your little finger toward the ceiling", "Lower slowly"], avoid: "Lifting the elbow off the thigh to help" },
+  "Tricep Pushdown": { cues: ["Stand facing a high pulley, elbows pinned to your sides", "Push the bar or rope down until your arms are straight", "Squeeze your triceps for a second", "Let it rise slowly to just above 90 degrees"], avoid: "Leaning over the bar and using bodyweight" },
+  "Skull Crushers": { cues: ["Lie on a bench with the bar over your chest, arms straight", "Tilt your arms slightly back toward your head", "Bend only at the elbows, lowering the bar to your forehead or just behind it", "Press back up without your elbows flaring"], avoid: "Elbows flaring wide, upper arms rocking" },
+  "Close-Grip Bench Press": { cues: ["Grip the bar at about shoulder width", "Shoulder blades pinned, elbows tucked close to your sides", "Lower the bar to your lower chest", "Press up to straight arms"], avoid: "Gripping so narrow that your wrists bend" },
+  "Tricep Kickback": { cues: ["Hinge forward with a flat back, upper arm level with the floor", "Keep the upper arm still", "Straighten your elbow until the arm is in one line", "Lower slowly to 90 degrees"], avoid: "Swinging the whole arm from the shoulder" },
+  "Wrist Curl": { cues: ["Rest your forearms on a bench or your thighs, palms up", "Let the dumbbells roll toward your fingertips", "Curl your wrists up as high as they go", "Lower slowly"], avoid: "Lifting the forearms off the support" },
+  "Farmer's Carry": { cues: ["Pick the weights up like a deadlift, back flat", "Stand tall, shoulders back and down, ribs over hips", "Walk with short, quick steps", "Set them down with the same care you picked them up"], avoid: "Leaning or shrugging as you tire" },
+  "Front Squat": { cues: ["Rest the bar on the front of your shoulders, elbows high", "Keep your chest up and elbows up the whole way", "Sit straight down between your hips", "Drive up, leading with your elbows"], avoid: "Elbows dropping, which dumps the bar forward" },
+  "Safety Bar Squat": { cues: ["Set the pad high on your upper back and hold the handles", "Brace hard: this bar tries to tip you forward", "Sit down and back to depth with your chest up", "Drive up through your whole foot"], avoid: "Letting the bar fold your upper back forward" },
+  "Box Squat": { cues: ["Set a box that puts your thighs level with the floor", "Sit back to the box under control", "Pause lightly without relaxing", "Drive up through your heels"], avoid: "Dropping onto the box, rocking to stand" },
+  "Goblet Squat": { cues: ["Hold a dumbbell upright against your chest, elbows tucked", "Feet a little wider than your hips, toes slightly out", "Sit down between your knees, chest tall", "Push your knees out with your elbows at the bottom, then stand"], avoid: "Heels lifting, chest dropping" },
+  "Hack Squat": { cues: ["Shoulders under the pads, back flat against the sled", "Feet shoulder width in the middle of the platform", "Lower until your thighs are at least level", "Push through your whole foot, without locking your knees hard"], avoid: "Heels lifting, knees caving in" },
+  "Walking Lunges": { cues: ["Step far enough that your front shin stays close to vertical", "Lower your back knee to just above the floor", "Push through the front foot to step into the next lunge", "Keep your torso tall"], avoid: "Short, choppy steps with the front heel lifting" },
+  "Step-Ups": { cues: ["Use a box about knee height", "Plant your whole foot on the box", "Stand up by pushing through that leg, not by jumping off the back foot", "Lower slowly under control"], avoid: "Pushing off the bottom foot" },
+  "Leg Extension": { cues: ["Line the machine pivot up with your knee, pad just above your ankle", "Sit back against the pad and hold the handles", "Straighten your legs fully and squeeze", "Lower slowly"], avoid: "Kicking the weight up, hips lifting off the seat" },
+  "Seated Calf Raise": { cues: ["Pads on your lower thighs, balls of your feet on the platform", "Lower your heels for a full stretch", "Press up as high as you can and pause", "Lower slowly"], avoid: "Bouncing through short reps" },
+  "Single-Leg RDL": { cues: ["Stand on one leg with a soft knee", "Hinge at the hip, sending the free leg straight back", "Keep your hips level and your back flat", "Stand tall by squeezing the glute of the standing leg"], avoid: "Hips rotating open, back rounding to reach lower" },
+  "Good Morning": { cues: ["Bar on your upper back, feet hip width", "Soft knees, then push your hips straight back", "Lower your chest until you feel your hamstrings stretch, back flat", "Drive your hips forward to stand"], avoid: "Rounding the back, going heavier than your hamstrings allow" },
+  "Seated Leg Curl": { cues: ["Line the pivot up with your knee, thigh pad snug", "Sit back and hold the handles", "Curl your heels under the seat as far as they go", "Return slowly to nearly straight"], avoid: "Hips lifting off the seat" },
+  "Nordic Curl": { cues: ["Kneel with your ankles anchored and your body straight from knee to head", "Lower forward as slowly as you can", "Catch yourself with your hands when you cannot hold it", "Push lightly off the floor and pull back up with your hamstrings"], avoid: "Bending at the hips to make it easier" },
+  "Cable Pull-Through": { cues: ["Face away from a low pulley with the rope between your legs", "Hinge back, letting the rope pull your hips toward the machine", "Keep your back flat and your knees soft", "Drive your hips forward and squeeze your glutes to stand"], avoid: "Squatting instead of hinging, pulling with the arms" },
+  "Kettlebell Swing": { cues: ["Hike the kettlebell back between your legs like a football snap", "Snap your hips forward to float the bell to chest height", "Arms stay relaxed: the hips do the work", "Let it fall, then hinge at the last moment"], avoid: "Squatting the swing, lifting with the arms" },
+  "Glute Kickback": { cues: ["Strap the cable to your ankle and hold the frame", "Lean forward slightly with a flat back", "Press your leg straight back, squeezing the glute", "Return slowly without swinging"], avoid: "Arching the lower back to get the leg higher" },
+  "Hip Abduction Machine": { cues: ["Sit back against the pad with the pads on the outside of your knees", "Push your knees apart as far as they go", "Pause for a second", "Return slowly without letting the stack rest"], avoid: "Rocking your torso to move the weight" },
+  "Plank": { cues: ["Elbows under your shoulders, forearms on the floor", "Body in one straight line from heels to head", "Squeeze your glutes and pull your ribs down", "Breathe steadily"], avoid: "Hips sagging or piking up" },
+  "Side Plank": { cues: ["Elbow under your shoulder, feet stacked", "Lift your hips until your body is one straight line", "Keep your top hip stacked over the bottom one", "Hold and breathe, then switch sides"], avoid: "Hips dropping or rolling forward" },
+  "Cable Crunch": { cues: ["Kneel facing a high pulley with the rope beside your head", "Keep your hips still", "Curl your ribs toward your hips, rounding your back", "Return slowly to a tall position"], avoid: "Sitting back onto your heels to pull with your bodyweight" },
+  "Ab Wheel Rollout": { cues: ["Kneel with the wheel under your shoulders", "Tuck your hips and brace before you move", "Roll out only as far as you can keep your lower back from arching", "Pull back with your abs and lats"], avoid: "Lower back sagging at the end of the roll" },
+  "Pallof Press": { cues: ["Stand side-on to a cable set at chest height", "Hold the handle at your chest, feet shoulder width", "Press straight out and hold for 2 seconds without rotating", "Bring it back in and repeat, then switch sides"], avoid: "Letting the cable turn your shoulders" },
+  "Russian Twist": { cues: ["Sit with your knees bent and lean back to about 45 degrees", "Keep your chest tall and your back flat", "Rotate your shoulders side to side, moving the weight with them", "Move slowly and under control"], avoid: "Just swinging the arms without turning the trunk" },
+  "Bird Dog": { cues: ["Start on hands and knees, back flat", "Reach one arm forward and the opposite leg straight back", "Keep your hips level, as if balancing a cup on your lower back", "Pause, return, and switch sides"], avoid: "Hips rotating, lower back arching" },
+  "Running": { cues: ["Run tall with a slight lean from the ankles", "Land with your foot under your body, not far in front", "Quick, light steps", "Relaxed shoulders, arms swinging forward and back"], avoid: "Overstriding and landing hard on the heel" },
+  "Rowing Machine": { cues: ["Push with the legs first", "Then lean back slightly, then pull the handle to your lower ribs", "Return in reverse: arms, body, then knees", "Keep your back flat throughout"], avoid: "Pulling with the arms before the legs finish" },
+  "Stationary Bike": { cues: ["Set the seat so your knee is slightly bent at the bottom of the stroke", "Keep your hips still on the saddle", "Push and pull through the whole circle", "Relax your grip and shoulders"], avoid: "Seat too low, knees flaring out" },
+  "Stair Climber": { cues: ["Stand tall and rest your hands lightly on the rails", "Place your whole foot on each step", "Push through your heel to stand up", "Pick a pace you can hold without leaning on the rails"], avoid: "Hanging on the rails and leaning forward" },
+  "Elliptical": { cues: ["Stand tall with your weight over your heels", "Push and pull the handles evenly", "Keep your feet flat on the pedals", "Raise resistance before speed"], avoid: "Leaning on the handles, bouncing on your toes" },
+  "Jump Rope": { cues: ["Elbows close to your sides, turn the rope with your wrists", "Jump just high enough to clear the rope", "Land softly on the balls of your feet", "Keep a steady rhythm"], avoid: "Jumping too high, swinging from the shoulders" },
+  "Sled Push": { cues: ["Arms straight or bent, body leaning at about 45 degrees", "Back flat, hips low", "Drive with short, powerful steps", "Keep the sled moving"], avoid: "Standing upright and pushing with the arms" },
+};
+// Demos linked live from ExerciseDB (media © Gym visual). Nothing is stored in
+// the app: an id is a demo matched by hand and loaded by its address, a query
+// is searched when the guide opens and used only if the name matches.
+const EXERCISE_DEMO_BASE = 'https://static.exercisedb.dev/media/';
+const EXERCISE_DEMO_SEARCH = '/api/food-search?source=demo&query='; // passed through the app's server; their API sends no CORS header
+const EXERCISE_DEMOS = {
+  "Incline Barbell Bench Press": { id: "3TZduzM" },
+  "Flat DB Bench Press": { id: "SpYC0Kp" },
+  "Decline Bench Press": { id: "GrO65fd" },
+  "Machine Chest Press": { id: "DOoWcnA" },
+  "Push-Ups": { id: "I4hDWkc" },
+  "Dips": { id: "9WTm7dq" },
+  "Cable Fly": { id: "xLYSdtg" },
+  "Rack Pull": { id: "za9Ni4z" },
+  "Chest-Supported Row": { id: "7vG5o25" },
+  "Seated Cable Row": { id: "fUBheHs" },
+  "Machine Row": { id: "7I6LNUG" },
+  "Inverted Row": { id: "bZGHsAZ" },
+  "Pull-Ups": { id: "lBDjFxJ" },
+  "Chin-Ups": { id: "T2mxWqc" },
+  "Shrugs": { id: "NJzBsGJ" },
+  "Back Extension": { id: "zhMwOwE" },
+  "Seated DB Shoulder Press": { id: "znQUdHY" },
+  "Rear Delt Fly": { id: "8DiFDVA" },
+  "Upright Row": { id: "UDlhcO8" },
+  "Barbell Curl": { id: "25GPyDY" },
+  "EZ-Bar Curl": { id: "6TG6x2w" },
+  "Preacher Curl": { id: "qOgPVf6" },
+  "Concentration Curl": { id: "gvsWLQw" },
+  "Tricep Pushdown": { id: "3ZflifB" },
+  "Tricep Kickback": { id: "W6PxUkg" },
+  "Farmer's Carry": { id: "qPEzJjA" },
+  "Running": { id: "oLrKqDH" },
+  "Straight-Arm Pulldown": { id: "x69MAlq" },
+  "Trap Bar Deadlift": { id: "jQGwmxN" },
+  "DB Fly": { q: "dumbbell fly" },
+  "One-Arm DB Row": { q: "dumbbell one arm bent-over row" },
+  "T-Bar Row": { q: "lever t bar row" },
+  "Neutral-Grip Pull-Ups": { q: "pull up (neutral grip)" },
+  "Machine Shoulder Press": { q: "lever shoulder press" },
+  "Arnold Press": { q: "dumbbell arnold press" },
+  "Front Raise": { q: "dumbbell front raise" },
+  "Cable Curl": { q: "cable curl" },
+  "Overhead Tricep Extension": { q: "cable overhead triceps extension (rope attachment)" },
+  "Skull Crushers": { q: "barbell lying triceps extension skull crusher" },
+  "Close-Grip Bench Press": { q: "barbell close-grip bench press" },
+  "Wrist Curl": { q: "dumbbell wrist curl" },
+  "Front Squat": { q: "barbell front squat" },
+  "Safety Bar Squat": { q: "barbell full squat" },
+  "Box Squat": { q: "barbell bench squat" },
+  "Goblet Squat": { q: "dumbbell goblet squat" },
+  "Hack Squat": { q: "sled hack squat" },
+  "Walking Lunges": { q: "dumbbell walking lunge" },
+  "Step-Ups": { q: "dumbbell step-up" },
+  "Leg Extension": { q: "lever leg extension" },
+  "Seated Calf Raise": { q: "lever seated calf raise" },
+  "Single-Leg RDL": { q: "dumbbell single leg deadlift" },
+  "Good Morning": { q: "barbell good morning" },
+  "Seated Leg Curl": { q: "lever seated leg curl" },
+  "Cable Pull-Through": { q: "cable pull through (with rope)" },
+  "Kettlebell Swing": { q: "kettlebell swing" },
+  "Hip Abduction Machine": { q: "lever seated hip abduction" },
+  "Cable Crunch": { q: "cable kneeling crunch" },
+  "Ab Wheel Rollout": { q: "wheel rollout" },
+  "Russian Twist": { q: "russian twist" },
+  "Jump Rope": { q: "jump rope" },
+  "Arm Circles": { q: "arm circles" },
+  "Band Pull-Aparts": { q: "band pull apart" },
+  "Pec Deck": { q: "lever pec deck fly" },
+  "Landmine Press": { q: "landmine press" },
+  "Plank": { q: "front plank" },
+  "Side Plank": { q: "side plank" },
+  "Bird Dog": { q: "bird dog" },
+  "Glute Kickback": { q: "cable kickback" },
+  "Nordic Curl": { q: "nordic hamstring curl" },
+  "Pallof Press": { q: "pallof press" },
+  "Stationary Bike": { q: "stationary bike run" },
+  "Elliptical": { q: "elliptical machine walk" },
+  "Stair Climber": { q: "stair climber" },
+  "Rowing Machine": { q: "rowing (with rowing machine)" },
+  "Sled Push": { q: "sled push" },
+};
+const demoNorm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// The demo to use from a search reply: the first result whose name is the
+// query, or starts with it. Anything looser risks showing the wrong lift.
+function exerciseDemoPick(query, results) {
+  const q = demoNorm(query);
+  const list = (Array.isArray(results) ? results : []).filter((r) => r && r.gifUrl && /^https:\/\/static\.exercisedb\.dev\/media\/[A-Za-z0-9]+\.gif$/.test(r.gifUrl));
+  const hit = list.find((r) => demoNorm(r.name) === q) || list.find((r) => demoNorm(r.name).startsWith(q + ' '));
+  return hit ? hit.gifUrl : null;
+}
 // <<< EXERCISE LIBRARY
 
 // Height, shared by the form guides and the exercise library. Kept in
@@ -19766,6 +20098,22 @@ function useHeightCm() {
   return cm;
 }
 
+// Resolves an exercise's live demo address. Results are kept in memory for the
+// session only. Returns null when there is no demo, the lookup fails or the
+// service is busy, and the drawn figure shows instead.
+const _demoCache = {};
+function exerciseDemoUrl(name) {
+  if (name in _demoCache) return _demoCache[name];
+  const d = EXERCISE_DEMOS[name];
+  if (!d) return (_demoCache[name] = Promise.resolve(null));
+  if (d.id) return (_demoCache[name] = Promise.resolve(`${EXERCISE_DEMO_BASE}${d.id}.gif`));
+  const p = fetch(EXERCISE_DEMO_SEARCH + encodeURIComponent(d.q))
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('busy'))))
+    .then((j) => exerciseDemoPick(d.q, j?.results))
+    .catch(() => { delete _demoCache[name]; return null; }); // a failed lookup may be retried next time
+  return (_demoCache[name] = p);
+}
+
 function ExerciseFigure({ exerciseName }) {
   const pose = poseForExercise(exerciseName);
   const guide = FORM_GUIDES[exerciseName];
@@ -19775,6 +20123,17 @@ function ExerciseFigure({ exerciseName }) {
   const [showEditor, setShowEditor] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [frameIdx, setFrameIdx] = useState(0);
+  // Live demo, for exercises with no animation built in. Loaded only when the figure is on screen.
+  const hasBuiltInGif = /\.gif$/i.test(FORM_GUIDES[exerciseName]?.gifUrl || '');
+  const [liveUrl, setLiveUrl] = useState(null);
+  const [liveFailed, setLiveFailed] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    setLiveUrl(null); setLiveFailed(false);
+    if (!hasBuiltInGif) exerciseDemoUrl(exerciseName).then((u) => { if (mounted) setLiveUrl(u); });
+    return () => { mounted = false; };
+  }, [exerciseName, hasBuiltInGif]);
+  const showLive = !!liveUrl && !liveFailed;
 
   // Load any user-set custom demo URL — lets you override any built-in demo
   useEffect(() => {
@@ -19799,7 +20158,7 @@ function ExerciseFigure({ exerciseName }) {
   // 60Hz animation loop — if we're going to render a static image, GIF, frames,
   // or "no demo" placeholder, skip the rAF entirely (was burning CPU and making
   // dropdown taps sluggish when several form guides were open).
-  const needsSvgAnimation = !customUrl && !guide?.gifUrl && !guide?.frames && !guide?.noDemo;
+  const needsSvgAnimation = !customUrl && !showLive && !guide?.gifUrl && !guide?.frames && !guide?.noDemo;
 
   useEffect(() => {
     if (!needsSvgAnimation) return;
@@ -19874,6 +20233,18 @@ function ExerciseFigure({ exerciseName }) {
     return (
       <div className="w-full h-full relative flex items-center justify-center bg-stone-950 rounded overflow-hidden">
         <img src={customUrl} alt={exerciseName} className="max-w-full max-h-full object-contain" style={{ imageRendering: 'auto' }} onError={() => setGifFailed(true)} />
+        {!showEditor && <EditOverlay />}
+        {showEditor && <EditorPanel />}
+      </div>
+    );
+  }
+
+  // === Priority 2: live demo, ahead of photos and the drawn figure ===
+  if (showLive) {
+    return (
+      <div className="w-full h-full relative flex items-center justify-center bg-white rounded overflow-hidden" data-live-demo>
+        <img src={liveUrl} alt={exerciseName} referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain" onError={() => setLiveFailed(true)} />
+        <span className="absolute bottom-0 left-0 right-0 text-center text-[8px] leading-tight text-stone-500 bg-white/80">© Gym visual</span>
         {!showEditor && <EditOverlay />}
         {showEditor && <EditorPanel />}
       </div>
@@ -21106,7 +21477,7 @@ function mealCost(items, prices) {
     const p = prices?.[it.food];
     if (!p || !(p.perGram > 0)) { missing.push(it.food); lines.push({ food: it.food, grams: it.grams, cost: null }); continue; }
     const cost = p.perGram * it.grams; total += cost; if (p.source === 'estimate') est = true;
-    lines.push({ food: it.food, grams: it.grams, cost, source: p.source, line: p.line, date: p.date });
+    lines.push({ food: it.food, grams: it.grams, cost, source: p.source, line: p.line, date: p.date, stamp: p.stamp });
   }
   return { total, est, lines, missing, priced: lines.length - missing.length };
 }
@@ -21330,7 +21701,7 @@ function mealGramPrice(f, receipts, book) {
   for (const name of names) {
     const e = mealBookEntry(name, book);
     const raw = e?.perGram > 0 ? e.perGram : e?.perEach > 0 && unitG ? e.perEach / unitG : 0;
-    if (sane(raw)) return { perGram: raw / y, source: e.source === 'manual' ? 'manual' : 'estimate', yield: y };
+    if (sane(raw)) return { perGram: raw / y, source: e.source === 'manual' ? 'manual' : 'estimate', yield: y, stamp: priceStamp(e) };
   }
   return null;
 }
@@ -22092,7 +22463,7 @@ function MealTreeView({ day, activeDate }) {
                                 {c.lines.map((l) => (
                                   <div key={l.food} className="flex items-baseline justify-between gap-2 py-0.5">
                                     <span className="text-[11px] text-stone-300 min-w-0">{mealShortName(l.food)}
-                                      <span className="block text-[10px] text-stone-500 truncate">{l.cost == null ? 'no price' : l.source === 'receipt' ? `receipt${l.date ? ` ${fmtDate(l.date)}` : ''}: ${l.line}` : how[l.source]}</span>
+                                      <span className="block text-[10px] text-stone-500 truncate">{l.cost == null ? 'no price' : l.source === 'receipt' ? `receipt${l.date ? ` ${fmtDate(l.date)}` : ''}: ${l.line}` : `${how[l.source]}${l.source === 'estimate' && l.stamp ? `, ${l.stamp}` : ''}`}</span>
                                     </span>
                                     <span className={`mono text-[11px] tabular shrink-0 ${l.cost == null ? 'text-stone-600' : 'text-stone-200'}`}>{l.cost == null ? '—' : fmtMoney(l.cost)}</span>
                                   </div>
@@ -30403,3 +30774,6 @@ function CalendarView({ onPickDate, activeDate }) {
 
 // Library exercises count toward muscle volume once they are in a plan.
 for (const e of EXERCISE_LIBRARY) if (!MUSCLE_MAP[e.name] && e.muscles.length) MUSCLE_MAP[e.name] = e.muscles;
+
+// Every library exercise gets written cues, without replacing a hand-built guide.
+for (const [name, guide] of Object.entries(LIBRARY_GUIDES)) if (!FORM_GUIDES[name]) FORM_GUIDES[name] = guide;

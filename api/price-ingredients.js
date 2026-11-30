@@ -49,6 +49,38 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // SECOND MODE (no new function; the project is at Vercel's cap):
+  //   { mode: 'bls', codes: ['708111', 'FF1101', ...] }
+  //   → { bls: { [code]: { value, year, period } } }
+  // Latest US-city-average retail prices from the Bureau of Labor Statistics
+  // public API (series APU0000 + item code). No key is needed. The app holds
+  // the list of foods and turns each value into a price per gram.
+  if (req.body?.mode === 'bls') {
+    const codes = [...new Set((Array.isArray(req.body.codes) ? req.body.codes : []).map((c) => String(c)))].filter((c) => /^[A-Z0-9]{5,6}$/.test(c)).slice(0, 50);
+    if (codes.length === 0) return res.status(400).json({ error: 'codes array required' });
+    const bls = {};
+    try {
+      for (let i = 0; i < codes.length; i += 25) {
+        const r = await fetch('https://api.bls.gov/publicAPI/v1/timeseries/data/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ seriesid: codes.slice(i, i + 25).map((c) => `APU0000${c}`), latest: true }),
+        });
+        const j = await r.json();
+        if (j.status !== 'REQUEST_SUCCEEDED') return res.status(502).json({ error: `BLS: ${(j.message || []).join(' ').slice(0, 200) || j.status || 'request failed'}` });
+        for (const sr of j.Results?.series || []) {
+          const d = (sr.data || [])[0];
+          const v = parseFloat(d?.value);
+          // Skip series that stopped being published: only this year or last year counts as current.
+          if (d && v > 0 && Number(d.year) >= new Date().getFullYear() - 1) bls[String(sr.seriesID).slice(7)] = { value: v, year: d.year, period: d.period };
+        }
+      }
+      return res.status(200).json({ bls });
+    } catch (e) {
+      return res.status(502).json({ error: `Could not reach the BLS price service: ${e?.message || e}` });
+    }
+  }
+
   const { ingredients } = req.body || {};
   if (!Array.isArray(ingredients) || ingredients.length === 0) {
     return res.status(400).json({ error: 'ingredients array required' });

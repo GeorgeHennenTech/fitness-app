@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> EXERCISE LIBRARY'), b = src.indexOf('// <<< EXERCISE LIBRARY');
 assert.ok(a >= 0 && b > a, 'could not find the EXERCISE LIBRARY block');
-const L = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_GROUPS, EXERCISE_LIBRARY, HEIGHT_CUES, HEIGHT_PICKS, heightBand, heightText, exercisePattern, exerciseHeightCues, exerciseRecommended, exercisePrefsToggle, exerciseAll, exerciseFilter, scheduleDaysWith, scheduleAddExercise, scheduleRemoveExercise };`)();
+const L = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_GROUPS, EXERCISE_LIBRARY, HEIGHT_CUES, HEIGHT_PICKS, heightBand, heightText, exercisePattern, exerciseHeightCues, exerciseRecommended, exercisePrefsToggle, exerciseAll, exerciseFilter, scheduleDaysWith, scheduleAddExercise, scheduleRemoveExercise, LIBRARY_GUIDES, EXERCISE_DEMOS, exerciseDemoPick };`)();
 const MUSCLES = ['back', 'biceps', 'calves', 'chest', 'core', 'forearms', 'front delts', 'glutes', 'hamstrings', 'lats', 'quads', 'rear delts', 'side delts', 'traps', 'triceps', 'upper chest'];
 
 let n = 0;
@@ -100,6 +100,28 @@ test('adding to and removing from a day leaves the original plan alone', () => {
   assert.deepEqual(L.scheduleRemoveExercise(rest, 2, 'Stationary Bike')[2].blocks, []);
   assert.equal(JSON.stringify(L.scheduleRemoveExercise(added, 1, 'Leg Extension')), before);
   assert.equal(JSON.stringify(L.scheduleAddExercise(plan, 9, 'Dips')), before); // no such day
+});
+
+test('every library exercise has written cues', () => {
+  const fa = src.indexOf('const FORM_GUIDES = {'), fb = src.indexOf('\n};', fa);
+  const built = new Set([...src.slice(fa, fb).matchAll(/\n  (?:'([^']+)'|(\w+)): \{/g)].map((m) => m[1] || m[2]));
+  for (const e of L.EXERCISE_LIBRARY) assert.ok(built.has(e.name) || L.LIBRARY_GUIDES[e.name], `${e.name} has no cues`);
+  const names = new Set(L.EXERCISE_LIBRARY.map((e) => e.name));
+  for (const [name, g] of Object.entries(L.LIBRARY_GUIDES)) {
+    assert.ok(names.has(name), `${name} is not in the library`);
+    assert.ok(g.cues.length >= 3 && g.cues.every((c) => c.length >= 10) && g.avoid.length > 10, name);
+  }
+});
+
+test('live demos: ids or search terms, and a search result is used only on a name match', () => {
+  for (const [name, d] of Object.entries(L.EXERCISE_DEMOS)) assert.ok((/^[A-Za-z0-9]{7}$/.test(d.id || '') ? 1 : 0) + (d.q ? 1 : 0) === 1, name);
+  const url = (id) => `https://static.exercisedb.dev/media/${id}.gif`;
+  const res = [{ name: 'cable deadlift', gifUrl: url('eGDudUV') }, { name: 'Trap Bar Deadlift', gifUrl: url('jQGwmxN') }];
+  assert.equal(L.exerciseDemoPick('trap bar deadlift', res), url('jQGwmxN'));
+  assert.equal(L.exerciseDemoPick('pull-up', [{ name: 'pull up (neutral grip)', gifUrl: url('abc1234') }]), url('abc1234')); // starts with the query
+  assert.equal(L.exerciseDemoPick('leg swing', [{ name: 'kettlebell swing', gifUrl: url('UHJlbu3') }]), null); // not the same lift
+  assert.equal(L.exerciseDemoPick('pull-up', [{ name: 'pull-up', gifUrl: 'https://evil.example/x.gif' }]), null); // only their media host
+  assert.equal(L.exerciseDemoPick('pull-up', undefined), null);
 });
 
 console.log(`\n${n} exercise library tests passed`);
