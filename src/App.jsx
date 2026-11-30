@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -3459,6 +3459,171 @@ function getSavedBgTheme() {
   try { return localStorage.getItem('sft:bgTheme') || 'stone'; } catch { return 'stone'; }
 }
 
+// Settings → Exercise library: every common exercise, with a demo, cues for
+// your height, picks for your height, favourites and least favourites, and
+// buttons to put an exercise into a day of the active plan.
+function ExerciseLibraryPanel({ onPlanChange }) {
+  useSchedule();
+  const heightCm = useHeightCm();
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState('all'); // all | picks | fav | avoid | plan
+  const [group, setGroup] = useState('');
+  const [q, setQ] = useState('');
+  const [prefs, setPrefs] = useState({ fav: [], avoid: [] });
+  const [sel, setSel] = useState(null);
+  const [note, setNote] = useState('');
+  const [ft, setFt] = useState(''); const [inch, setInch] = useState('');
+  useEffect(() => { storage.get('exercise:prefs').then((v) => setPrefs({ fav: Array.isArray(v?.fav) ? v.fav : [], avoid: Array.isArray(v?.avoid) ? v.avoid : [] })); }, []);
+  useEffect(() => { if (heightCm > 0) { const t = Math.round(heightCm / 2.54); setFt(String(Math.floor(t / 12))); setInch(String(t % 12)); } }, [heightCm]);
+  const planNames = Object.values(SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name)));
+  const all = exerciseAll(planNames);
+  const band = heightBand(heightCm);
+  const picks = exerciseRecommended(heightCm);
+  const names = view === 'picks' ? picks.map((e) => e.name) : view === 'fav' ? prefs.fav : view === 'avoid' ? prefs.avoid : view === 'plan' ? [...new Set(planNames)] : null;
+  const list = exerciseFilter(all, { q, group, names });
+  const whyOf = Object.fromEntries(picks.map((e) => [e.name, e.why]));
+  const animated = (name) => /\.gif$/i.test(FORM_GUIDES[name]?.gifUrl || '');
+  const toggle = async (name, which) => { const next = exercisePrefsToggle(prefs, name, which); setPrefs(next); await storage.set('exercise:prefs', next); };
+  const saveHeight = async (f, i) => {
+    setFt(f); setInch(i);
+    const total = (parseFloat(f) || 0) * 12 + (parseFloat(i) || 0);
+    if (total >= 48 && total <= 96) await saveHeightCm(Math.round(total * 2.54 * 10) / 10);
+  };
+  // Plan edits go to the active plan. The built-in plan is never changed: the first edit makes a copy.
+  const editPlan = async (fn, msg) => {
+    const activeId = (await storage.get('schedule:active')) || DEFAULT_SCHEDULE_ID;
+    const data = fn(SCHEDULE);
+    if (activeId === DEFAULT_SCHEDULE_ID) {
+      const id = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await storage.set(`schedule:saved:${id}`, { id, name: 'My plan (edited)', createdAt: Date.now(), data });
+      await storage.set('schedule:active', id);
+      msg += ' Saved as a copy called "My plan (edited)"; the built-in plan is untouched.';
+    } else {
+      const entry = (await storage.get(`schedule:saved:${activeId}`)) || { id: activeId, name: 'My plan', createdAt: Date.now() };
+      await storage.set(`schedule:saved:${activeId}`, { ...entry, data });
+    }
+    setActiveSchedule(data);
+    bustStreak();
+    setNote(msg);
+    if (onPlanChange) await onPlanChange();
+  };
+  const VIEWS = [['all', 'All'], ['picks', 'For my height'], ['fav', 'Favorites'], ['avoid', 'Least favorite'], ['plan', 'In my plan']];
+  return (
+    <div className="mt-8" data-exercise-library>
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Exercise library</div>
+      <p className="text-sm text-stone-400 mt-2">Every common exercise with a demo and cues. Star the ones you like, mark the ones you do not, and add any of them to a day of your plan.</p>
+      <button onClick={() => setOpen(!open)} data-exlib-open className="mt-3 w-full flex items-center justify-between bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5">
+        <span className="text-sm text-stone-100">{open ? 'Hide the library' : `Browse ${all.length} exercises`}</span>
+        <ChevronDown size={14} className={`text-stone-500 transition-transform ${open ? 'rotate-180 text-amber-400' : ''}`} />
+      </button>
+      {open && (
+        <div className="mt-3">
+          <div className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5 mb-3" data-exlib-height>
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] text-stone-200 flex-1">Your height</span>
+              <input type="number" inputMode="numeric" aria-label="Height, feet" value={ft} onChange={(e) => saveHeight(e.target.value, inch)} placeholder="ft" data-exlib-ft className="w-14 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-sm mono text-right" />
+              <input type="number" inputMode="decimal" aria-label="Height, inches" value={inch} onChange={(e) => saveHeight(ft, e.target.value)} placeholder="in" data-exlib-in className="w-14 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-sm mono text-right" />
+            </div>
+            <div className="text-[11px] text-stone-500 mt-1.5 leading-snug" data-exlib-band>
+              {!band ? 'Enter your height to get cues and picks that fit you.' : band === 'tall' ? `At ${heightText(heightCm)} you get the cues and picks for tall lifters (6'2" and up).` : band === 'short' ? `At ${heightText(heightCm)} you get the cues and picks for shorter lifters (5'6" and under).` : `At ${heightText(heightCm)} the standard cues fit you as written, so there are no extra height cues or picks.`}
+            </div>
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1 mb-2" role="tablist" aria-label="Show">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={view === id} onClick={() => { setView(id); setSel(null); }} data-exlib-view={id}
+                className={`shrink-0 mono text-[11px] px-2.5 py-1.5 rounded-md border ${view === id ? 'bg-amber-400/10 border-amber-400 text-amber-300' : 'bg-stone-900 border-stone-800 text-stone-400'}`}>
+                {label}{id === 'fav' && prefs.fav.length ? ` ${prefs.fav.length}` : ''}{id === 'avoid' && prefs.avoid.length ? ` ${prefs.avoid.length}` : ''}
+              </button>
+            ))}
+          </div>
+          <div className="relative mb-2">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, muscle or equipment" data-exlib-search
+              className="w-full bg-stone-900 border border-stone-800 rounded-lg pl-9 pr-3 py-2 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-400 focus:outline-none" />
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1 mb-3">
+            {['', ...EXERCISE_GROUPS].map((g) => (
+              <button key={g || 'all'} onClick={() => setGroup(g)} data-exlib-group={g || 'all'}
+                className={`shrink-0 text-[11px] px-2.5 py-1 rounded-full border ${group === g ? 'border-stone-500 text-stone-100 bg-stone-800' : 'border-stone-800 text-stone-500'}`}>{g || 'All groups'}</button>
+            ))}
+          </div>
+          {note && <div className="text-[12px] text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded px-3 py-2 mb-2" data-exlib-note>{note}</div>}
+          {view === 'picks' && band === 'mid' && <div className="text-xs text-stone-500 py-4 text-center">No height-specific picks at {heightText(heightCm)}. Every lift here should fit you with the standard setup.</div>}
+          {view === 'picks' && !band && <div className="text-xs text-stone-500 py-4 text-center">Enter your height above to see picks.</div>}
+          {list.length === 0 && !(view === 'picks' && band !== 'tall' && band !== 'short') && (
+            <div className="text-xs text-stone-500 py-4 text-center">{view === 'fav' ? 'No favorites yet. Tap the star on any exercise.' : view === 'avoid' ? 'Nothing here yet. Tap the thumbs-down on a lift you do not like.' : 'Nothing matches.'}</div>
+          )}
+          <div className="space-y-1.5">
+            {list.map((e) => {
+              const isFav = prefs.fav.includes(e.name), isAvoid = prefs.avoid.includes(e.name);
+              const days = scheduleDaysWith(SCHEDULE, e.name);
+              const isSel = sel === e.name;
+              const guide = FORM_GUIDES[e.name];
+              const hc = exerciseHeightCues(e.name, heightCm);
+              return (
+                <div key={e.name} className={`bg-stone-900 border rounded-lg ${isSel ? 'border-amber-400/60' : 'border-stone-800'}`} data-exlib-item={e.name}>
+                  <div className="flex items-center gap-1 pl-3 pr-1.5 py-2">
+                    <button onClick={() => { setSel(isSel ? null : e.name); setNote(''); }} data-exlib-toggle className="flex-1 min-w-0 text-left">
+                      <div className="text-sm text-stone-100 leading-snug">{e.name}{whyOf[e.name] && <span className="ml-1.5 mono text-[10px] text-sky-300 border border-sky-400/40 rounded px-1">fits you</span>}</div>
+                      <div className="mono text-[11px] text-stone-500 truncate">{[e.muscles.join(', '), e.equipment].filter(Boolean).join(' · ') || e.group}{days.length ? ` · in D${days.join(', D')}` : ''}</div>
+                    </button>
+                    <button onClick={() => toggle(e.name, 'fav')} data-exlib-fav aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={isFav} className="p-2">
+                      <Star size={16} className={isFav ? 'text-amber-400 fill-amber-400' : 'text-stone-600'} />
+                    </button>
+                    <button onClick={() => toggle(e.name, 'avoid')} data-exlib-avoid aria-label={isAvoid ? 'Remove from least favorite' : 'Mark as least favorite'} aria-pressed={isAvoid} className="p-2">
+                      <ThumbsDown size={15} className={isAvoid ? 'text-rose-400 fill-rose-400/30' : 'text-stone-600'} />
+                    </button>
+                  </div>
+                  {isSel && (
+                    <div className="border-t border-stone-800 p-3" data-exlib-detail>
+                      <div className="grid grid-cols-[120px_1fr] gap-3 items-start">
+                        <div>
+                          <div className="bg-stone-950 rounded border border-stone-900 aspect-square"><ExerciseFigure exerciseName={e.name} /></div>
+                          <div className="mono text-[10px] text-stone-600 mt-1 leading-snug">{animated(e.name) ? 'Animated demo' : 'Drawn figure. Tap the pencil to paste a GIF link.'}</div>
+                        </div>
+                        <div className="text-[12px] leading-relaxed">
+                          {whyOf[e.name] && <div className="text-sky-200 mb-2" data-exlib-why>{whyOf[e.name]}</div>}
+                          {guide?.cues?.length ? (
+                            <ul className="space-y-1">{guide.cues.map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-amber-400 flex-shrink-0">·</span><span>{c}</span></li>)}</ul>
+                          ) : <div className="text-stone-500">No written cues for this one yet.</div>}
+                          {guide?.avoid && <div className="text-[11px] mt-2"><span className="mono text-rose-400/80 uppercase tracking-wider">Avoid:</span><span className="text-stone-400 ml-1">{guide.avoid}</span></div>}
+                        </div>
+                      </div>
+                      {hc.length > 0 && (
+                        <div className="mt-3 text-[12px] leading-relaxed" data-exlib-height-cues>
+                          <div className="text-sky-300 mono text-[11px] uppercase tracking-wider mb-1">At your height ({heightText(heightCm)})</div>
+                          <ul className="space-y-1">{hc.map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-sky-400 flex-shrink-0">·</span><span>{c}</span></li>)}</ul>
+                        </div>
+                      )}
+                      <div className="mt-3">
+                        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1.5">Add to a day of your plan</div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {[1, 2, 3, 4, 5, 6, 7].map((d) => {
+                            const inDay = days.includes(d); const session = SCHEDULE[d];
+                            return (
+                              <button key={d} disabled={!session} data-exlib-day={d} aria-pressed={inDay}
+                                onClick={() => editPlan((sc) => (inDay ? scheduleRemoveExercise(sc, d, e.name) : scheduleAddExercise(sc, d, e.name)), inDay ? `Removed ${e.name} from Day ${d}.` : `Added ${e.name} to Day ${d} (${session?.name}) at 3 sets of 10-12.`)}
+                                className={`mono text-[11px] rounded-md py-2 border disabled:opacity-30 ${inDay ? 'bg-amber-400/15 border-amber-400 text-amber-300' : 'bg-stone-950 border-stone-800 text-stone-300'}`}>D{d}</button>
+                            );
+                          })}
+                        </div>
+                        <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Tap a day to add it; tap a lit day to take it out. Days: {[1, 2, 3, 4, 5, 6, 7].filter((d) => SCHEDULE[d]).map((d) => `D${d} ${SCHEDULE[d].name}`).join(' · ')}</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="text-[11px] text-stone-500 leading-snug mt-3">
+            {all.filter((e) => animated(e.name)).length} of {all.length} exercises have the animated demo. The rest show a drawn figure until you paste a GIF link with the pencil. Height cues and picks are coaching conventions based on leverage, not results from studies.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentChange, bgTheme = 'stone', onBgChange }) {
   const [schedules, setSchedules] = useState([]);
   const [activeId, setActiveId] = useState(DEFAULT_SCHEDULE_ID);
@@ -3783,6 +3948,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
             <GoalsEditor />
             <BmrCalculator />
             <PriceBookManager />
+            <ExerciseLibraryPanel onPlanChange={reload} />
             <LearnedDataManager />
             <DataManager />
           </>
@@ -19318,6 +19484,288 @@ function WiiFigure({ f, view, facing }) {
   );
 }
 
+// >>> EXERCISE LIBRARY
+// Pure data and rules, lifted by tests/exercise-library.test.mjs.
+// Rows: [name, group, equipment, pattern, muscles]. Muscles use the same words
+// as MUSCLE_MAP. pattern picks the height cues below.
+const EXERCISE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Glutes and hamstrings', 'Core', 'Cardio', 'Mobility and warm-up'];
+const EXERCISE_ROWS = [
+  ['Flat Barbell Bench Press', 'Chest', 'Barbell', 'bench', ['chest', 'front delts', 'triceps']],
+  ['Incline Barbell Bench Press', 'Chest', 'Barbell', 'bench', ['upper chest', 'front delts', 'triceps']],
+  ['Flat DB Bench Press', 'Chest', 'Dumbbells', 'bench', ['chest', 'front delts', 'triceps']],
+  ['Incline DB Press', 'Chest', 'Dumbbells', 'bench', ['upper chest', 'front delts', 'triceps']],
+  ['Decline Bench Press', 'Chest', 'Barbell', 'bench', ['chest', 'triceps']],
+  ['Machine Chest Press', 'Chest', 'Machine', 'machine', ['chest', 'front delts', 'triceps']],
+  ['Push-Ups', 'Chest', 'Bodyweight', 'pushup', ['chest', 'front delts', 'triceps', 'core']],
+  ['Dips', 'Chest', 'Bodyweight', 'dip', ['chest', 'triceps', 'front delts']],
+  ['Cable Fly', 'Chest', 'Cable', 'fly', ['chest']],
+  ['Pec Deck', 'Chest', 'Machine', 'machine', ['chest']],
+  ['DB Fly', 'Chest', 'Dumbbells', 'fly', ['chest']],
+  ['Landmine Press', 'Chest', 'Barbell', 'press', ['upper chest', 'front delts', 'triceps']],
+  ['Deadlift', 'Back', 'Barbell', 'hinge', ['back', 'traps', 'glutes', 'hamstrings', 'forearms']],
+  ['Trap Bar Deadlift', 'Back', 'Trap bar', 'hinge', ['quads', 'glutes', 'back', 'traps', 'forearms']],
+  ['Rack Pull', 'Back', 'Barbell', 'hinge', ['back', 'traps', 'glutes', 'forearms']],
+  ['Barbell Row', 'Back', 'Barbell', 'row', ['back', 'lats', 'rear delts', 'biceps']],
+  ['Chest-Supported Row', 'Back', 'Dumbbells', 'row', ['back', 'lats', 'rear delts', 'biceps']],
+  ['Seated Cable Row', 'Back', 'Cable', 'row', ['back', 'lats', 'biceps']],
+  ['One-Arm DB Row', 'Back', 'Dumbbells', 'row', ['lats', 'back', 'biceps']],
+  ['T-Bar Row', 'Back', 'Barbell', 'row', ['back', 'lats', 'biceps']],
+  ['Machine Row', 'Back', 'Machine', 'machine', ['back', 'lats', 'biceps']],
+  ['Inverted Row', 'Back', 'Bodyweight', 'row', ['back', 'rear delts', 'biceps']],
+  ['Pull-Ups', 'Back', 'Bodyweight', 'pullup', ['lats', 'back', 'biceps']],
+  ['Chin-Ups', 'Back', 'Bodyweight', 'pullup', ['lats', 'biceps', 'back']],
+  ['Neutral-Grip Pull-Ups', 'Back', 'Bodyweight', 'pullup', ['lats', 'biceps', 'back']],
+  ['Assisted Pull-Ups', 'Back', 'Machine', 'pullup', ['lats', 'biceps']],
+  ['Lat Pulldown (med grip)', 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
+  ['Straight-Arm Pulldown', 'Back', 'Cable', 'pulldown', ['lats']],
+  ['Shrugs', 'Back', 'Dumbbells', 'carry', ['traps', 'forearms']],
+  ['Back Extension', 'Back', 'Bench', 'hinge', ['back', 'glutes', 'hamstrings']],
+  ['Overhead Press', 'Shoulders', 'Barbell', 'press', ['front delts', 'side delts', 'triceps']],
+  ['Seated DB Shoulder Press', 'Shoulders', 'Dumbbells', 'press', ['front delts', 'side delts', 'triceps']],
+  ['Machine Shoulder Press', 'Shoulders', 'Machine', 'machine', ['front delts', 'side delts', 'triceps']],
+  ['Arnold Press', 'Shoulders', 'Dumbbells', 'press', ['front delts', 'side delts', 'triceps']],
+  ['DB Lateral Raises', 'Shoulders', 'Dumbbells', 'raise', ['side delts']],
+  ['Cable Lateral Raises', 'Shoulders', 'Cable', 'raise', ['side delts']],
+  ['Front Raise', 'Shoulders', 'Dumbbells', 'raise', ['front delts']],
+  ['Face Pulls', 'Shoulders', 'Cable', 'raise', ['rear delts', 'traps']],
+  ['Reverse Pec Deck', 'Shoulders', 'Machine', 'machine', ['rear delts']],
+  ['Rear Delt Fly', 'Shoulders', 'Dumbbells', 'raise', ['rear delts']],
+  ['Upright Row', 'Shoulders', 'Barbell', 'raise', ['side delts', 'traps']],
+  ['Barbell Curl', 'Arms', 'Barbell', 'curl', ['biceps', 'forearms']],
+  ['EZ-Bar Curl', 'Arms', 'EZ bar', 'curl', ['biceps', 'forearms']],
+  ['Hammer Curls', 'Arms', 'Dumbbells', 'curl', ['biceps', 'forearms']],
+  ['Incline DB Curl', 'Arms', 'Dumbbells', 'curl', ['biceps']],
+  ['Preacher Curl', 'Arms', 'EZ bar', 'curl', ['biceps']],
+  ['Cable Curl', 'Arms', 'Cable', 'curl', ['biceps']],
+  ['Concentration Curl', 'Arms', 'Dumbbells', 'curl', ['biceps']],
+  ['Tricep Pushdown', 'Arms', 'Cable', 'triceps', ['triceps']],
+  ['Overhead Tricep Extension', 'Arms', 'Cable', 'triceps', ['triceps']],
+  ['Skull Crushers', 'Arms', 'EZ bar', 'triceps', ['triceps']],
+  ['Close-Grip Bench Press', 'Arms', 'Barbell', 'bench', ['triceps', 'chest', 'front delts']],
+  ['Tricep Kickback', 'Arms', 'Dumbbells', 'triceps', ['triceps']],
+  ['Wrist Curl', 'Arms', 'Dumbbells', 'curl', ['forearms']],
+  ["Farmer's Carry", 'Arms', 'Dumbbells', 'carry', ['forearms', 'traps', 'core']],
+  ['Back Squat', 'Legs', 'Barbell', 'squat', ['quads', 'glutes']],
+  ['Front Squat', 'Legs', 'Barbell', 'squat', ['quads', 'glutes', 'core']],
+  ['Safety Bar Squat', 'Legs', 'Safety bar', 'squat', ['quads', 'glutes']],
+  ['Box Squat', 'Legs', 'Barbell', 'squat', ['quads', 'glutes', 'hamstrings']],
+  ['Goblet Squat', 'Legs', 'Dumbbells', 'squat', ['quads', 'glutes']],
+  ['Hack Squat', 'Legs', 'Machine', 'legpress', ['quads', 'glutes']],
+  ['Leg Press', 'Legs', 'Machine', 'legpress', ['quads', 'glutes']],
+  ['Bulgarian Split Squat', 'Legs', 'Dumbbells', 'lunge', ['quads', 'glutes']],
+  ['Reverse Lunges', 'Legs', 'Dumbbells', 'lunge', ['quads', 'glutes']],
+  ['Walking Lunges', 'Legs', 'Dumbbells', 'lunge', ['quads', 'glutes']],
+  ['Step-Ups', 'Legs', 'Dumbbells', 'lunge', ['quads', 'glutes']],
+  ['Leg Extension', 'Legs', 'Machine', 'legmachine', ['quads']],
+  ['Calf Raises', 'Legs', 'Machine', 'legmachine', ['calves']],
+  ['Seated Calf Raise', 'Legs', 'Machine', 'legmachine', ['calves']],
+  ['Romanian Deadlift', 'Glutes and hamstrings', 'Barbell', 'hinge', ['hamstrings', 'glutes', 'forearms']],
+  ['Single-Leg RDL', 'Glutes and hamstrings', 'Dumbbells', 'hinge', ['hamstrings', 'glutes']],
+  ['Good Morning', 'Glutes and hamstrings', 'Barbell', 'hinge', ['hamstrings', 'glutes', 'back']],
+  ['Hip Thrusts', 'Glutes and hamstrings', 'Barbell', 'thrust', ['glutes', 'hamstrings']],
+  ['Glute Bridge', 'Glutes and hamstrings', 'Bodyweight', 'thrust', ['glutes']],
+  ['Hamstring Curl', 'Glutes and hamstrings', 'Machine', 'legmachine', ['hamstrings']],
+  ['Seated Leg Curl', 'Glutes and hamstrings', 'Machine', 'legmachine', ['hamstrings']],
+  ['Nordic Curl', 'Glutes and hamstrings', 'Bodyweight', 'legmachine', ['hamstrings']],
+  ['Cable Pull-Through', 'Glutes and hamstrings', 'Cable', 'hinge', ['glutes', 'hamstrings']],
+  ['Kettlebell Swing', 'Glutes and hamstrings', 'Kettlebell', 'hinge', ['glutes', 'hamstrings', 'back']],
+  ['Glute Kickback', 'Glutes and hamstrings', 'Cable', 'thrust', ['glutes']],
+  ['Hip Abduction Machine', 'Glutes and hamstrings', 'Machine', 'legmachine', ['glutes']],
+  ['RKC Plank', 'Core', 'Bodyweight', 'core', ['core']],
+  ['Plank', 'Core', 'Bodyweight', 'core', ['core']],
+  ['Side Plank', 'Core', 'Bodyweight', 'core', ['core']],
+  ['Hanging Leg Raises', 'Core', 'Bodyweight', 'hang', ['core']],
+  ['Hanging Knee Raises', 'Core', 'Bodyweight', 'hang', ['core']],
+  ['Weighted Decline Crunch', 'Core', 'Bench', 'core', ['core']],
+  ['Cable Crunch', 'Core', 'Cable', 'core', ['core']],
+  ['Ab Wheel Rollout', 'Core', 'Ab wheel', 'core', ['core', 'lats']],
+  ['Dead Bugs', 'Core', 'Bodyweight', 'core', ['core']],
+  ['Pallof Press', 'Core', 'Cable', 'core', ['core']],
+  ['Russian Twist', 'Core', 'Bodyweight', 'core', ['core']],
+  ['Bird Dog', 'Core', 'Bodyweight', 'core', ['core', 'glutes']],
+  ['Incline Treadmill Walk', 'Cardio', 'Treadmill', 'cardio', []],
+  ['Running', 'Cardio', 'None', 'cardio', []],
+  ['Rowing Machine', 'Cardio', 'Machine', 'cardio', []],
+  ['Stationary Bike', 'Cardio', 'Machine', 'cardio', []],
+  ['Stair Climber', 'Cardio', 'Machine', 'cardio', []],
+  ['Elliptical', 'Cardio', 'Machine', 'cardio', []],
+  ['Jump Rope', 'Cardio', 'Rope', 'cardio', []],
+  ['Sled Push', 'Cardio', 'Sled', 'cardio', ['quads', 'glutes']],
+];
+const EXERCISE_LIBRARY = EXERCISE_ROWS.map(([name, group, equipment, pattern, muscles]) => ({ name, group, equipment, pattern, muscles }));
+// Height bands: tall from 6'2" (187.96 cm), short up to 5'6" (167.64 cm).
+// The cut-offs sit just past those so the exact heights land in the band.
+const HEIGHT_BANDS = { tall: 187.9, short: 167.7 };
+function heightBand(cm) { return !(cm > 0) ? null : cm >= HEIGHT_BANDS.tall ? 'tall' : cm <= HEIGHT_BANDS.short ? 'short' : 'mid'; }
+function heightText(cm) { if (!(cm > 0)) return ''; const t = Math.round(cm / 2.54); return `${Math.floor(t / 12)}'${t % 12}"`; }
+// Extra cues by movement pattern. These are leverage-based coaching
+// conventions, not findings from studies.
+const HEIGHT_CUES = {
+  squat: { tall: ['Take a slightly wider stance with toes turned out a bit more, so your hips can sit between your knees.', 'Expect more forward lean than the demo shows. With long legs that is normal, as long as your back stays flat.', 'If your chest drops before you reach depth, raise your heels with lifting shoes or small plates.', 'Set the rack hooks at mid-chest so you never tiptoe the bar out.'], short: ['A hip-width stance usually reaches depth easily; stay upright.', 'Set the hooks and safeties low enough that you are not reaching up to unrack.'] },
+  hinge: { tall: ['Your hips will start higher than in most demos. Do not force them down into a squat.', 'Keep the bar touching your shins and thighs the whole way. A long torso multiplies any gap.', 'If you cannot hold a flat back at the floor, pull from low blocks or switch to a trap bar.'], short: ['Standard plates put the bar higher on your shin, so the start is easier to reach. Keep your hips from dropping too low.'] },
+  lunge: { tall: ['Take a longer step than feels natural so the front shin stays close to vertical.', 'For split squats, put the back foot on something about knee height. A low bench cramps a long back leg.'], short: ['Take a shorter step and use a lower bench or step for the back foot.'] },
+  thrust: { tall: ['Use a bench around 14 to 16 inches so it sits under your shoulder blades, not your lower back.', 'Walk your feet out until your shins are vertical at the top.'], short: ['A standard bench may be too high. Use a lower step so your shoulder blades rest on the edge.'] },
+  bench: { tall: ['Long arms mean a long bar path. If your shoulders pinch at the bottom, stop when your upper arms are level with the bench.', 'Grip a little wider than the demo so your forearms are vertical at the bottom.', 'Shift up the bench until the bar starts over your eyes, and check that head, shoulders and hips all fit on the pad.'], short: ['If your feet do not sit flat, put plates or blocks under them.', 'Set the hooks low enough that you can unrack without losing your shoulder position.'] },
+  pushup: { tall: ['A long body is a long plank. Squeeze glutes and abs so your hips do not sag.'], short: [] },
+  dip: { tall: ['Stop when your upper arms are level. Going deeper with long arms loads the front of the shoulder.', 'Bend your knees so your feet clear the floor.'], short: ['Use a step to get into the top position instead of jumping.'] },
+  fly: { tall: ['A long arm is a long lever. Use less weight than you expect and keep a soft bend in the elbows.', 'On cables, step forward so the stack does not top out before you finish.'], short: [] },
+  press: { tall: ['Check the ceiling and rack height before you load. Press seated if overhead room is short.', 'Long arms travel further, so expect lower numbers than shorter lifters at the same effort.', 'Keep your ribs down. A long torso arches easily to finish the press.'], short: ['Set the hooks low enough to unrack at shoulder height without rising onto your toes.'] },
+  row: { tall: ['Use a chest-supported bench, or hinge further, so your lower back is not what gives out.', 'Pull to your lower ribs and let your elbows travel well past your torso.'], short: ['On chest-supported benches, set the pad so your arms can hang fully straight.'] },
+  pullup: { tall: ['Bend your knees and cross your ankles if your feet touch the floor.', 'Full hang to chin over the bar is a long pull. Count only clean reps and build them slowly.'], short: ['Use a box to reach the bar rather than jumping to it.'] },
+  pulldown: { tall: ['Set the thigh pad high enough to lock long legs in.', 'Lean back slightly, pull to the upper chest, and reach all the way up at the top.'], short: ['Lower the thigh pad until it holds you down, and stand to grab the bar.'] },
+  curl: { tall: ['Long forearms make the middle of the curl hardest. Pick a weight you can move without swinging.'], short: [] },
+  triceps: { tall: ['On cables, step back or raise the pulley so the stack does not top out.', 'Keep your elbows still; long arms tempt the shoulders to help.'], short: [] },
+  raise: { tall: ['A long arm is a long lever. Use lighter weights than you expect and stop at shoulder height.'], short: [] },
+  carry: { tall: ['Stand tall with ribs down; do not let long arms pull you into a shrug or a lean.'], short: [] },
+  legpress: { tall: ['Slide the seat or back pad all the way back so your knees are not jammed into your chest at the bottom.', 'Place your feet a little higher and wider on the platform.', 'Stop before your lower back peels off the pad.'], short: ['Bring the seat forward so you can reach the safeties and lock out without your hips lifting.'] },
+  legmachine: { tall: ['Line the machine pivot up with your knee and move the pad to just above your ankle.', 'Use the longest lever setting. If it still does not fit, pick a different machine.'], short: ['Use the shortest lever setting and add a back pad if you cannot reach.'] },
+  machine: { tall: ['Set the seat low and the handles or pads at their longest setting so the start position is not cramped.'], short: ['Raise the seat and shorten the lever. If it still does not fit, use free weights instead.'] },
+  core: { tall: ['A long body is a long lever. Shorten it (bend your knees, plank from the forearms) before you lose position.'], short: [] },
+  hang: { tall: ['Bend your knees if your feet touch down. Straight-leg raises are much harder with long legs, so earn them from knee raises.'], short: ['Use a box to reach the bar.'] },
+  cardio: { tall: ['Raise the seat and handles to their upper settings, and stay in the middle of the treadmill belt so a long stride does not clip the front.'], short: ['Lower the seat until your knee is only slightly bent at the bottom of the stroke.'] },
+  mobility: { tall: [], short: [] },
+};
+// The pattern for an exercise that is not in the library (plan and imported names).
+const EXERCISE_PATTERN_RULES = [
+  ['cardio', /walk|run|treadmill|bike|row(ing)? machine|elliptical|stair|jump rope|sled|cardio/i], ['mobility', /stretch|tuck|slide|angel|circle|swing|foam|rotation|toe.?touch|pull-?apart|trunk lift|dead hang/i],
+  ['hang', /hanging/i], ['core', /plank|crunch|dead bug|pallof|twist|bird dog|rollout|sit-?up/i],
+  ['squat', /squat/i], ['lunge', /lunge|split|step-?up/i], ['thrust', /thrust|bridge|kickback/i], ['hinge', /deadlift|rdl|good morning|pull-?through|swing|back extension|rack pull/i],
+  ['legpress', /leg press/i], ['legmachine', /leg (curl|extension)|hamstring curl|calf|abduct|adduct|nordic/i],
+  ['pullup', /pull-?up|chin-?up/i], ['pulldown', /pulldown/i], ['row', /row/i], ['dip', /\bdips?\b/i], ['pushup', /push-?up/i],
+  ['bench', /bench|chest press|incline.*press|db press/i], ['fly', /fly|pec deck/i], ['press', /press/i],
+  ['triceps', /tricep|skull|pushdown/i], ['curl', /curl/i], ['raise', /raise|face pull|rear delt|upright/i], ['carry', /carry|shrug/i],
+];
+function exercisePattern(name) {
+  const hit = EXERCISE_LIBRARY.find((e) => e.name === name);
+  if (hit) return hit.pattern;
+  for (const [pattern, re] of EXERCISE_PATTERN_RULES) if (re.test(name || '')) return pattern;
+  return 'mobility';
+}
+function exerciseHeightCues(name, cm) {
+  const band = heightBand(cm);
+  if (!band || band === 'mid') return [];
+  return HEIGHT_CUES[exercisePattern(name)]?.[band] || [];
+}
+// Lifts that suit a height band, with the reason. Nothing is ruled out; these
+// are the ones whose setup or leverage tends to work without a fight.
+const HEIGHT_PICKS = {
+  tall: {
+    'Trap Bar Deadlift': 'Higher handles and a more upright start shorten the long reach to the floor.',
+    'Romanian Deadlift': 'Starts from the top, so you never fight for a start position at the floor.',
+    'Rack Pull': 'Pulling from just below the knee skips the part of the lift where long legs are in the way.',
+    'Front Squat': 'Keeps a long torso more upright than a back squat.',
+    'Safety Bar Squat': 'Easier on the shoulders, and the bar position keeps you more upright.',
+    'Goblet Squat': 'The weight in front works as a counterbalance, so depth comes easily.',
+    'Hack Squat': 'The fixed path takes balance and forward lean out of the squat.',
+    'Leg Press': 'Loads the legs hard without a long back having to hold the position.',
+    'Bulgarian Split Squat': 'Single-leg work loads the legs with far less forward fold.',
+    'Reverse Lunges': 'Easy on long shins: stepping back keeps the front knee over the foot.',
+    'Hip Thrusts': 'Long femurs are not a handicap here, and the glutes get the full load.',
+    'Seated Leg Curl': 'Adjustable for long legs and trains the hamstrings at length.',
+    'Flat DB Bench Press': 'Dumbbells let long arms find their own path and depth.',
+    'Incline DB Press': 'Same freedom of path, with less strain at the bottom than a barbell.',
+    'Machine Chest Press': 'A set range of motion, so long arms do not get stretched past a comfortable depth.',
+    'Landmine Press': 'An angled press that suits long arms and needs no overhead clearance.',
+    'Seated DB Shoulder Press': 'No ceiling or rack-height problem, and the back is supported.',
+    'Chest-Supported Row': 'Your lower back is not the limit, so the upper back does the work.',
+    'Seated Cable Row': 'A long, smooth pull with constant tension through the whole range.',
+    'Neutral-Grip Pull-Ups': 'The friendliest grip on the elbows and shoulders over a long pull.',
+    'Lat Pulldown (med grip)': 'Lets you train the long pull-up range at a load you can control.',
+    'Cable Lateral Raises': 'Steady tension along a long lever, where dumbbells are only heavy at the top.',
+    'Tricep Pushdown': 'Simple to set for any arm length and easy on the elbows.',
+  },
+  short: {
+    'Back Squat': 'Shorter legs keep you upright and make depth easy.',
+    'Deadlift': 'The bar starts higher on the shin, which makes a strong start position easy to reach.',
+    'Flat Barbell Bench Press': 'A short bar path is an advantage here.',
+    'Overhead Press': 'A short press path, with no rack or ceiling trouble.',
+    'Pull-Ups': 'A shorter pull makes bodyweight work come quickly.',
+    'Chin-Ups': 'Same advantage as pull-ups.',
+    'Dips': 'Short arms keep the shoulders in a comfortable range.',
+    'Push-Ups': 'A short lever makes these easy to progress.',
+    'Barbell Row': 'The hinge position is easier to hold with a shorter torso.',
+    'Goblet Squat': 'Fits any body and needs no rack adjustment.',
+    'Flat DB Bench Press': 'Free weights fit where machines often do not.',
+    'One-Arm DB Row': 'Free weights fit where machines often do not.',
+  },
+};
+function exerciseRecommended(cm) {
+  const picks = HEIGHT_PICKS[heightBand(cm)] || {};
+  return EXERCISE_LIBRARY.filter((e) => picks[e.name]).map((e) => ({ ...e, why: picks[e.name] }));
+}
+// prefs: { fav: [names], avoid: [names] }. An exercise is in one list at most.
+function exercisePrefsToggle(prefs, name, list) {
+  const fav = (prefs?.fav || []).filter((n) => n !== name), avoid = (prefs?.avoid || []).filter((n) => n !== name);
+  const was = (prefs?.[list] || []).includes(name);
+  if (!was) (list === 'fav' ? fav : avoid).push(name);
+  return { fav, avoid };
+}
+// The library plus anything in the plan that is not in it.
+function exerciseAll(planNames) {
+  const have = new Set(EXERCISE_LIBRARY.map((e) => e.name));
+  const extra = [...new Set(planNames || [])].filter((n) => n && !have.has(n)).map((name) => {
+    const pattern = exercisePattern(name);
+    return { name, group: pattern === 'cardio' ? 'Cardio' : pattern === 'core' || pattern === 'hang' ? 'Core' : 'Mobility and warm-up', equipment: '', pattern, muscles: [] };
+  });
+  return [...EXERCISE_LIBRARY, ...extra];
+}
+function exerciseFilter(list, { q = '', group = '', names = null } = {}) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((e) => (!group || e.group === group) && (!names || names.includes(e.name))
+    && words.every((w) => `${e.name} ${e.group} ${e.equipment} ${e.muscles.join(' ')}`.toLowerCase().includes(w)));
+}
+// Plan edits. Both return a new schedule and leave the one passed in alone.
+function scheduleDaysWith(schedule, name) {
+  return Object.keys(schedule || {}).filter((d) => (schedule[d]?.blocks || []).some((b) => (b.exercises || []).some((e) => e.name === name))).map(Number);
+}
+function scheduleAddExercise(schedule, day, name) {
+  const next = JSON.parse(JSON.stringify(schedule));
+  const session = next[day];
+  if (!session || scheduleDaysWith(next, name).includes(Number(day))) return next;
+  if (!Array.isArray(session.blocks)) session.blocks = [];
+  const soft = /warm|cool|posture|stretch|mobility|reset/i;
+  let block = [...session.blocks].reverse().find((b) => !soft.test(b.name || ''));
+  if (!block) { block = { name: 'Added', exercises: [] }; session.blocks.push(block); }
+  const cardio = exercisePattern(name) === 'cardio';
+  block.exercises.push(cardio ? { name, sets: 1, reps: '20 min', track: false } : { name, sets: 3, reps: '10-12', repMin: 10, repMax: 12, track: true, rpe: '8', progression: 5 });
+  return next;
+}
+function scheduleRemoveExercise(schedule, day, name) {
+  const next = JSON.parse(JSON.stringify(schedule));
+  for (const b of next[day]?.blocks || []) b.exercises = (b.exercises || []).filter((e) => e.name !== name);
+  if (next[day]?.blocks) next[day].blocks = next[day].blocks.filter((b) => b.name !== 'Added' || b.exercises.length);
+  return next;
+}
+// <<< EXERCISE LIBRARY
+
+// Height, shared by the form guides and the exercise library. Kept in
+// profile:height; falls back to the height typed into the BMR calculator.
+let _heightCm = null; let _heightLoaded = false;
+const _heightListeners = new Set();
+async function loadHeightCm() {
+  const p = await storage.get('profile:height');
+  if (p?.cm > 0) return p.cm;
+  const b = await storage.get('bmr:inputs');
+  if (!b) return null;
+  if (b.units === 'metric') return parseFloat(b.heightCm) > 0 ? parseFloat(b.heightCm) : null;
+  const inches = (parseFloat(b.heightFt) || 0) * 12 + (parseFloat(b.heightIn) || 0);
+  return inches > 0 ? Math.round(inches * 2.54 * 10) / 10 : null;
+}
+async function saveHeightCm(cm) {
+  _heightCm = cm > 0 ? cm : null; _heightLoaded = true;
+  if (_heightCm) await storage.set('profile:height', { cm: _heightCm }); else await storage.delete('profile:height');
+  _heightListeners.forEach((fn) => fn(_heightCm));
+}
+function useHeightCm() {
+  const [cm, setCm] = useState(_heightCm);
+  useEffect(() => {
+    _heightListeners.add(setCm);
+    if (!_heightLoaded) loadHeightCm().then((v) => { _heightCm = v; _heightLoaded = true; _heightListeners.forEach((fn) => fn(v)); });
+    return () => { _heightListeners.delete(setCm); };
+  }, []);
+  return cm;
+}
+
 function ExerciseFigure({ exerciseName }) {
   const pose = poseForExercise(exerciseName);
   const guide = FORM_GUIDES[exerciseName];
@@ -19546,8 +19994,10 @@ function ExerciseFigure({ exerciseName }) {
 
 function FormGuide({ exerciseName }) {
   const [open, setOpen] = useState(false);
+  const heightCm = useHeightCm();
   const guide = FORM_GUIDES[exerciseName];
   if (!guide) return null;
+  const heightCues = exerciseHeightCues(exerciseName, heightCm);
 
   return (
     <div className="bg-stone-950/60 border border-stone-800 rounded-lg overflow-hidden mb-2">
@@ -19583,6 +20033,16 @@ function FormGuide({ exerciseName }) {
               </div>
             )}
           </div>
+          {heightCues.length > 0 && (
+            <div className="col-span-2 text-[12px] leading-relaxed border-t border-stone-800 pt-2" data-height-cues>
+              <div className="text-sky-300 mono text-[11px] uppercase tracking-wider mb-1.5">At your height ({heightText(heightCm)})</div>
+              <ul className="space-y-1">
+                {heightCues.map((c, i) => (
+                  <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-sky-400 flex-shrink-0">·</span><span>{c}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -29940,3 +30400,6 @@ function CalendarView({ onPickDate, activeDate }) {
     </div>
   );
 }
+
+// Library exercises count toward muscle volume once they are in a plan.
+for (const e of EXERCISE_LIBRARY) if (!MUSCLE_MAP[e.name] && e.muscles.length) MUSCLE_MAP[e.name] = e.muscles;
