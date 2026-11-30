@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -21012,6 +21012,7 @@ function MealTreeView({ day, activeDate }) {
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
   const [swapFor, setSwapFor] = useState(null);
   const [free, setFree] = useState(null);    // { slot, text, busy, items, unknown, error }
+  const freeCameraRef = useRef(null); const freeLibraryRef = useRef(null); // photo inputs for "Ate other"
   const [targetSrc, setTargetSrc] = useState('plan'); // 'plan' = targets.json, 'goals' = Settings → Body Goals
   const goals = useGoals();
   const goalTargets = useMemo(() => mealTargetsFromGoals(goals?.macros), [goals]);
@@ -21232,6 +21233,26 @@ function MealTreeView({ day, activeDate }) {
   };
 
   if (!loaded) return null;
+  // A photo of what you ate: the AI breaks it into items, each counted as one serving you can scale or remove.
+  const readFreePhoto = async (file) => {
+    if (!file) return;
+    setFree((f) => ({ ...f, busy: true, error: '', items: null, unknown: [] }));
+    try {
+      const dataUrl = await compressImageFile(file, { maxDim: 1600, quality: 0.85 });
+      const caption = (free?.text || '').trim();
+      const data = await apiJson('/api/estimate-meal', { base64: dataUrl.split(',')[1], mimeType: 'image/jpeg', ...(caption ? { text: caption } : {}) });
+      if (data.note === 'not a meal' || (!data.cal && !data.protein && !data.carbs && !data.fat)) throw new Error('Could not find food in that photo. Try a clearer one, or describe it.');
+      const parts = Array.isArray(data.items) && data.items.length ? data.items : [{ name: data.name || 'Meal', cal: data.cal, protein: data.protein, carbs: data.carbs, fat: data.fat }];
+      const micros = cleanMicros(data.micros); const totalCal = parts.reduce((t, i) => t + (i.cal || 0), 0);
+      const items = parts.map((i) => {
+        const mi = micros && totalCal > 0 ? scaleMicros(micros, (i.cal || 0) / totalCal) : null; // whole-meal estimate shared out by calories
+        return { food: i.name, servings: 1, per: { cal: i.cal || 0, protein: i.protein || 0, carbs: i.carbs || 0, fat: i.fat || 0 }, from: 'estimate', serving: i.portion || (i.grams ? `${i.grams} g` : ''), ...(mi ? { micros: mi } : {}) };
+      });
+      setFree((f) => (f ? { ...f, busy: false, items, unknown: [], label: data.name || '' } : f));
+    } catch (e) {
+      setFree((f) => (f ? { ...f, busy: false, error: e.message || String(e) } : f));
+    }
+  };
   const flagged = (name) => MEAL_IX[name]?.flagged;
 
   return (
@@ -21351,6 +21372,15 @@ function MealTreeView({ day, activeDate }) {
                       <button onClick={readFree} disabled={free.busy || !free.text.trim()} data-meal-free-read className="mt-2 w-full bg-stone-800 text-stone-100 text-sm font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
                         {free.busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Read it
                       </button>
+                      <input ref={freeCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-meal-free-camera-input
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; readFreePhoto(f); }} />
+                      <input ref={freeLibraryRef} type="file" accept="image/*" className="hidden" data-meal-free-library-input
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; readFreePhoto(f); }} />
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button onClick={() => freeCameraRef.current?.click()} disabled={free.busy} data-meal-free-camera className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-1.5"><Camera size={14} /> Take photo</button>
+                        <button onClick={() => freeLibraryRef.current?.click()} disabled={free.busy} data-meal-free-library className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-1.5"><Images size={14} /> Camera roll</button>
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-1">Or use a photo. Anything typed above is sent with it as a caption.</div>
                       {free.error && <div className="text-xs text-amber-300 mt-2">{free.error}</div>}
                       {free.items && (
                         <div className="mt-3" data-meal-free-confirm>
@@ -21382,7 +21412,7 @@ function MealTreeView({ day, activeDate }) {
                             return (
                               <>
                                 <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(fm.kcal)} kcal · {mealFmt(fm.protein)} P · {mealFmt(fm.carbs)} C · {mealFmt(fm.fat)} F</div>
-                                <button onClick={() => logItems(slot, free.text.trim().slice(0, 40) || 'Something else', clean)} disabled={clean.length === 0} data-meal-free-log className="mt-2 w-full bg-amber-500 text-stone-950 text-sm font-semibold rounded-md py-2.5 disabled:opacity-40">That's right, log it</button>
+                                <button onClick={() => logItems(slot, free.text.trim().slice(0, 40) || free.label || 'Something else', clean)} disabled={clean.length === 0} data-meal-free-log className="mt-2 w-full bg-amber-500 text-stone-950 text-sm font-semibold rounded-md py-2.5 disabled:opacity-40">That's right, log it</button>
                               </>
                             );
                           })()}
@@ -26142,6 +26172,7 @@ function NutritionView({ day, activeDate, setActiveDate }) {
   // Which logged entry has its stored breakdown open in Today's Log.
   const [expandedEntry, setExpandedEntry] = useState(null);
   const mealPhotoRef = useRef(null);
+  const mealCameraRef = useRef(null); // same handler, but opens the camera directly
   // Photo staged for estimation: lets the user add context ("that's 2 tbsp
   // olive oil", "half eaten", "restaurant portion") before the AI runs.
   const [pendingPhoto, setPendingPhoto] = useState(null); // { dataUrl, base64 }
@@ -26256,9 +26287,11 @@ function NutritionView({ day, activeDate, setActiveDate }) {
       setPhotoContext('');
       setEstimateError(null);
       setEstimateMode('photo');
+      setAddTab('custom');
     } catch (e) {
       setEstimateError(e.message || 'Could not read image');
       setEstimateMode('error');
+      setAddTab('custom');
     }
   };
   const [picker, setPicker] = useState(null); // 'foods' | 'meals' | null (legacy — retained for logFromLibrary resets)
@@ -26732,6 +26765,10 @@ function NutritionView({ day, activeDate, setActiveDate }) {
       {addOpen && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl mb-4 overflow-hidden">
           {/* Sheet header: one search box, with scan and AI estimate beside it */}
+          <input ref={mealPhotoRef} type="file" accept="image/*" className="hidden" data-fuel-photo-library
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
+          <input ref={mealCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-fuel-photo-camera
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
           <div className="flex items-center gap-1.5 p-2 border-b border-stone-800 bg-stone-900" data-add-food>
             <div className="relative flex-1 min-w-0">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-500" />
@@ -26744,11 +26781,18 @@ function NutritionView({ day, activeDate, setActiveDate }) {
               />
             </div>
             <button
-              onClick={() => { setAddOpen(false); setShowFuelScan(true); }}
+              onClick={() => { setEstimateError(null); mealPhotoRef.current?.click(); }}
               className="shrink-0 p-2.5 rounded-lg bg-stone-800 border border-stone-700 text-amber-400 hover:bg-stone-700"
-              aria-label="Scan a barcode" title="Scan a barcode"
+              aria-label="Photo of your food" title="Photo of your food" data-fuel-photo
             >
               <Camera size={15} />
+            </button>
+            <button
+              onClick={() => { setAddOpen(false); setShowFuelScan(true); }}
+              className="shrink-0 p-2.5 rounded-lg bg-stone-800 border border-stone-700 text-emerald-400 hover:bg-stone-700"
+              aria-label="Scan a barcode" title="Scan a barcode" data-fuel-barcode
+            >
+              <ScanBarcode size={15} />
             </button>
             <button
               onClick={() => { setAddTab(addTab === 'custom' ? 'saved' : 'custom'); setExpandedItem(null); }}
@@ -27013,13 +27057,6 @@ function NutritionView({ day, activeDate, setActiveDate }) {
                   <ChevronLeft size={12} /> Back to search
                 </button>
                 <input
-                  ref={mealPhotoRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }}
-                />
-                <input
                   ref={mealAfterRef}
                   type="file"
                   accept="image/*"
@@ -27150,18 +27187,24 @@ function NutritionView({ day, activeDate, setActiveDate }) {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         onClick={() => { setEstimateMode('text'); setEstimateError(null); }}
-                        className="flex-1 bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-3 py-2 flex items-center justify-center gap-1.5 mono text-[12px]"
+                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[11px]"
                       >
-                        <Edit3 size={13} className="text-rose-400" /> Describe it
+                        <Edit3 size={13} className="text-rose-400" /> Describe
                       </button>
                       <button
-                        onClick={() => { setEstimateError(null); mealPhotoRef.current?.click(); }}
-                        className="flex-1 bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-3 py-2 flex items-center justify-center gap-1.5 mono text-[12px]"
+                        onClick={() => { setEstimateError(null); mealCameraRef.current?.click(); }} data-fuel-take-photo
+                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[11px]"
                       >
-                        <Camera size={13} className="text-sky-400" /> Photo + caption
+                        <Camera size={13} className="text-sky-400" /> Take photo
+                      </button>
+                      <button
+                        onClick={() => { setEstimateError(null); mealPhotoRef.current?.click(); }} data-fuel-camera-roll
+                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[11px]"
+                      >
+                        <Images size={13} className="text-sky-400" /> Camera roll
                       </button>
                     </div>
                   )}
@@ -28118,6 +28161,25 @@ function BarcodeScannerPanel({ onClose, onPick }) {
     }
   };
 
+  // Live scanning needs BarcodeDetector, which iPhone Safari does not have.
+  // There a photo of the barcode is read by the AI and looked up the same way.
+  const barcodePhotoRef = useRef(null);
+  const handleBarcodePhoto = async (file) => {
+    if (!file) return;
+    setErrorMsg(null);
+    setStatus('looking_up');
+    try {
+      const dataUrl = await compressImageFile(file, { maxDim: 1600, quality: 0.85 });
+      const reply = await aiPrompt('This is a photo of a product barcode. Reply with only the digits printed under the bars (a UPC or EAN, 8 to 14 digits), with no spaces or other text. If you cannot read every digit with confidence, reply NONE.', dataUrl);
+      const code = String(reply || '').replace(/\D/g, '');
+      if (code.length < 8 || code.length > 14) throw new Error('Could not read a barcode number in that photo. Get closer so the digits under the bars are sharp, or type the number.');
+      await handleDetected(code);
+    } catch (e) {
+      setErrorMsg(e?.message || 'Could not read that photo');
+      setStatus('error');
+    }
+  };
+
   const handleManualLookup = async () => {
     const code = manualCode.trim();
     if (code.length < 6) return;
@@ -28240,11 +28302,17 @@ function BarcodeScannerPanel({ onClose, onPick }) {
       {status === 'unsupported' && (
         <div>
           <div className="bg-amber-400/10 border border-amber-400/30 rounded px-3 py-3 text-xs text-amber-200/90 mb-3">
-            <div className="font-semibold mb-1">Camera scanning not supported here.</div>
+            <div className="font-semibold mb-1">Live scanning does not work in this browser.</div>
             <div className="text-[12px] text-amber-200/70">
-              You can still type the barcode manually below.
+              Take a photo of the barcode instead, or type the number below. For a photo of your food, close this and use the camera button.
             </div>
           </div>
+          <input ref={barcodePhotoRef} type="file" accept="image/*" capture="environment" className="hidden" data-barcode-photo-input
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleBarcodePhoto(f); }} />
+          <button onClick={() => barcodePhotoRef.current?.click()} data-barcode-photo
+            className="w-full mb-3 bg-emerald-400 text-stone-950 font-semibold mono text-xs py-2.5 rounded hover:bg-emerald-300 flex items-center justify-center gap-1.5">
+            <Camera size={14} /> Photo of the barcode
+          </button>
           <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mb-1">Enter barcode manually</div>
           <div className="flex gap-2">
             <input
@@ -29083,6 +29151,46 @@ function PhotoPicker({ photos, selected, onSelect, label }) {
 // CALENDAR VIEW — full month grid with workout history
 // ============================================================================
 
+// >>> CALENDAR DAY
+// Pure rules for one calendar cell. Lifted by tests/calendar.test.mjs.
+// What a stored workout entry says about its date.
+function calendarEntry(entry, keyDay) {
+  const sets = entry?.sets || entry || {};
+  let exerciseCount = 0;
+  for (const ex in sets) {
+    if (ex === 'scheduleDay' || ex === 'notes' || ex === 'completed' || ex === 'date' || ex === 'sets') continue;
+    const arr = sets[ex];
+    if (Array.isArray(arr) && arr.some((s) => s && (s.weight || s.reps))) exerciseCount++;
+  }
+  const done = entry?.completed || {};
+  const checked = Object.keys(done).filter((k) => !!done[k]);
+  const sd = Number(entry?.scheduleDay) || Number(keyDay) || 0;
+  return { scheduleDay: sd >= 1 && sd <= 7 ? sd : null, exerciseCount, hasLog: exerciseCount > 0, checked, hasAnyEngagement: exerciseCount > 0 || checked.length > 0 };
+}
+// The schedule day a date shows: the day saved with its workout if there is
+// one (the Today view pins to the same thing), else the cycle's day.
+function calendarDayOf(wo, cycleDay) { return wo?.scheduleDay || cycleDay; }
+// How many of the session's own exercises are ticked. Ticks for exercises that
+// are not in this session do not count toward finishing it.
+function calendarDone(session, wo) {
+  const names = (session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name));
+  const ticked = new Set(wo?.checked || []);
+  return { total: names.length, done: names.filter((n) => ticked.has(n)).length };
+}
+// 'complete' | 'partial' | 'missed' | null. `when` is 'past' | 'today' | 'future'.
+// The tick boxes decide, not set numbers. Rest days count as kept, and missed
+// days are marked, only from the first day of tracking on.
+function calendarStatus(session, wo, when, inWindow) {
+  const { total, done } = calendarDone(session, wo);
+  const rest = session?.type === 'rest';
+  if (rest && inWindow && when !== 'future') return 'complete';
+  if (total > 0 && done >= total) return 'complete';
+  if (done > 0 || (wo?.checked || []).length > 0) return 'partial';
+  if (when === 'past' && session && !rest && inWindow) return 'missed';
+  return null;
+}
+// <<< CALENDAR DAY
+
 function CalendarView({ onPickDate, activeDate }) {
   useSchedule(); // subscribe to schedule swaps
   const todayStr = today();
@@ -29090,8 +29198,7 @@ function CalendarView({ onPickDate, activeDate }) {
     const d = new Date(activeDate + 'T12:00:00');
     return { year: d.getFullYear(), month: d.getMonth() }; // month is 0-indexed
   });
-  const [workoutMap, setWorkoutMap] = useState({}); // date -> { scheduleDay, hasLog, exerciseCount }
-  const [dayOverrides, setDayOverrides] = useState({}); // date -> scheduleDay
+  const [workoutMap, setWorkoutMap] = useState({}); // date -> calendarEntry()
   const [cycleAnchor, setCycleAnchor] = useState(null); // { date, scheduleDay } | null
   const [earliestEngagement, setEarliestEngagement] = useState(null); // ISO date string or null
   const [loaded, setLoaded] = useState(false);
@@ -29111,36 +29218,11 @@ function CalendarView({ onPickDate, activeDate }) {
       if (!entry) continue;
       const parts = k.split(':');
       const date = parts[1];
-      const sets = entry.sets || entry;
-      const completedMap = entry.completed || {};
-      // Count exercises that have at least one set logged
-      let exerciseCount = 0;
-      for (const ex in sets) {
-        if (ex === 'scheduleDay' || ex === 'notes' || ex === 'completed') continue;
-        const setsArr = sets[ex];
-        if (Array.isArray(setsArr) && setsArr.some((s) => s.weight || s.reps)) exerciseCount++;
-      }
-      const scheduleDay = entry.scheduleDay || (parts[2] ? parseInt(parts[2].replace('day', '')) : null);
-      const completedCount = Object.values(completedMap).filter((v) => !!v).length;
-      const hasAnyEngagement = exerciseCount > 0 || completedCount > 0;
-      mapping[date] = {
-        scheduleDay,
-        hasLog: exerciseCount > 0,
-        exerciseCount,
-        completedCount,
-        hasAnyEngagement,
-      };
-      if (hasAnyEngagement && (!earliest || date < earliest)) earliest = date;
+      if (!date) continue;
+      mapping[date] = calendarEntry(entry, parts[2] ? parseInt(parts[2].replace('day', '')) : null);
+      if (mapping[date].hasAnyEngagement && (!earliest || date < earliest)) earliest = date;
     }
     setWorkoutMap(mapping);
-
-    const overrideKeys = await storage.list('dayMap:');
-    const overrides = {};
-    for (const k of overrideKeys) {
-      const entry = await storage.get(k);
-      if (entry?.scheduleDay) overrides[entry.date] = entry.scheduleDay;
-    }
-    setDayOverrides(overrides);
 
     const anchor = await storage.get('cycle:anchor');
     setCycleAnchor(anchor && anchor.date ? anchor : null);
@@ -29170,11 +29252,11 @@ function CalendarView({ onPickDate, activeDate }) {
     return cells;
   }, [viewMonth]);
 
-  const resolveDay = (dateStr) => {
-    // Same single source of truth as the Today view (cycleDayFor): pure cycle
-    // math from the anchor, both directions, no overrides / logged-day priority.
-    return cycleDayFor(dateStr, cycleAnchor);
-  };
+  // Same answer as the Today view: a date with a saved workout shows the day
+  // that workout was saved as; every other date follows the cycle.
+  const resolveDay = (dateStr) => calendarDayOf(workoutMap[dateStr], cycleDayFor(dateStr, cycleAnchor));
+  const whenOf = (dateStr) => (dateStr < todayStr ? 'past' : dateStr === todayStr ? 'today' : 'future');
+  const inWindow = (dateStr) => !!earliestEngagement && dateStr >= earliestEngagement;
 
   const goPrevMonth = () => {
     setViewMonth(({ year, month }) => month === 0 ? { year: year - 1, month: 11 } : { year, month: month - 1 });
@@ -29195,18 +29277,21 @@ function CalendarView({ onPickDate, activeDate }) {
   // Stats for the visible month
   const monthStats = useMemo(() => {
     const dates = grid.filter(Boolean);
+    // A session counts when the grid marks it done or partly done, so the
+    // numbers up here always match the marks below. Rest days are not sessions.
     let logged = 0, lifts = 0, cardio = 0;
     for (const d of dates) {
-      if (workoutMap[d]?.hasLog) {
-        logged++;
-        const sd = resolveDay(d);
-        if (SCHEDULE[sd]?.type === 'lift') lifts++;
-        else if (SCHEDULE[sd]?.type === 'cardio') cardio++;
-      }
+      const session = SCHEDULE[resolveDay(d)];
+      if (!session || session.type === 'rest') continue;
+      const st = calendarStatus(session, workoutMap[d], whenOf(d), inWindow(d));
+      if (st !== 'complete' && st !== 'partial') continue;
+      logged++;
+      if (session.type === 'lift') lifts++;
+      else if (session.type === 'cardio') cardio++;
     }
     return { logged, lifts, cardio };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grid, workoutMap, dayOverrides]);
+  }, [grid, workoutMap, cycleAnchor, earliestEngagement, todayStr]);
 
   return (
     <div>
@@ -29220,11 +29305,11 @@ function CalendarView({ onPickDate, activeDate }) {
           </div>
         </div>
         <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
-          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">This Month</div>
+          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">Sessions</div>
           <div className="display text-2xl font-semibold tabular mt-0.5">{monthStats.logged}</div>
         </div>
         <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
-          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">L · C</div>
+          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">Lift · Cardio</div>
           <div className="display text-2xl font-semibold tabular mt-0.5">
             <span className="text-amber-400">{monthStats.lifts}</span>
             <span className="text-stone-700 mx-1">·</span>
@@ -29265,39 +29350,21 @@ function CalendarView({ onPickDate, activeDate }) {
             const session = SCHEDULE[sd];
             const dayNum = parseInt(dateStr.split('-')[2]);
 
-            // Total exercises planned for this date's schedule day
-            const totalScheduled = session?.blocks?.reduce((n, b) => n + b.exercises.length, 0) || 0;
-            const completedCount = wo?.completedCount || 0;
-            const isRest = session?.type === 'rest';
-            // Only credit rest days / show "missed" markers within the user's
-            // actual training window (from earliest engagement onward).
-            // Without this, every pre-tracking rest day would show as "done"
-            // and every pre-tracking workout day as "missed".
-            const inTrackingWindow = !!earliestEngagement && dateStr >= earliestEngagement;
-
             // Determine completion status. The completion CHECKBOXES are the
             // source of truth for "did I do this" — logged set data (weights/
             // reps) alone does NOT mark a day done, so unchecking everything
             // clears the marker even if old set numbers remain in storage.
             //   'complete' → all scheduled exercises checked (or past rest day)
             //   'partial'  → some (but not all) exercises checked
-            //   'scheduled'→ a past workout day with nothing checked (missed)
+            //   'missed'   → a past workout day with nothing checked
             //   null       → future / no marker / pre-tracking
-            let status = null;
-            if (isRest && inTrackingWindow && (isPast || isToday)) {
-              status = 'complete'; // rest days auto-count as kept
-            } else if (totalScheduled > 0 && completedCount >= totalScheduled) {
-              status = 'complete';
-            } else if (completedCount > 0) {
-              status = 'partial';
-            } else if (isPast && session && !isRest && inTrackingWindow) {
-              status = 'scheduled'; // missed
-            }
+            const status = calendarStatus(session, wo, whenOf(dateStr), inWindow(dateStr));
 
             return (
               <button
                 key={dateStr}
                 onClick={() => onPickDate(dateStr)}
+                data-cal-day={dateStr} data-cal-status={status || ''} data-cal-sd={sd}
                 className={`relative aspect-square rounded-md flex flex-col items-center justify-center transition-all ${
                   isActive
                     ? 'ring-2 ring-amber-400 bg-stone-800'
@@ -29327,7 +29394,7 @@ function CalendarView({ onPickDate, activeDate }) {
                     }}
                   />
                 )}
-                {status === 'scheduled' && (
+                {status === 'missed' && (
                   <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full border border-stone-600" />
                 )}
               </button>
@@ -29355,17 +29422,19 @@ function CalendarView({ onPickDate, activeDate }) {
       <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Recent Sessions</div>
       <div className="space-y-1.5">
         {Object.keys(workoutMap)
-          .filter((d) => workoutMap[d].hasLog)
+          .filter((d) => workoutMap[d].hasAnyEngagement)
           .sort((a, b) => b.localeCompare(a))
           .slice(0, 7)
           .map((d) => {
             const sd = resolveDay(d);
-            const session = SCHEDULE[sd];
+            const session = SCHEDULE[sd] || { name: `Day ${sd}`, type: 'rest' };
             const typeColor = session.type === 'lift' ? 'text-amber-400' : session.type === 'cardio' ? 'text-sky-400' : 'text-stone-500';
+            const prog = calendarDone(session, workoutMap[d]);
             return (
               <button
                 key={d}
                 onClick={() => onPickDate(d)}
+                data-cal-recent={d}
                 className="w-full text-left bg-stone-900 border border-stone-900 rounded px-3 py-2.5 flex items-center justify-between hover:border-stone-800"
               >
                 <div className="min-w-0 flex-1">
@@ -29374,14 +29443,14 @@ function CalendarView({ onPickDate, activeDate }) {
                     <span className="text-sm text-stone-200 truncate">{session.name}</span>
                   </div>
                   <div className="text-[12px] mono text-stone-500 mt-0.5">
-                    {fmtDateLong(d)} · {workoutMap[d].exerciseCount} exercises
+                    {fmtDateLong(d)} · {prog.total > 0 ? `${prog.done} of ${prog.total} done` : `${workoutMap[d].exerciseCount} logged`}
                   </div>
                 </div>
                 <ChevronRight size={14} className="text-stone-600 flex-shrink-0 ml-2" />
               </button>
             );
           })}
-        {Object.keys(workoutMap).filter((d) => workoutMap[d].hasLog).length === 0 && (
+        {Object.keys(workoutMap).filter((d) => workoutMap[d].hasAnyEngagement).length === 0 && (
           <div className="text-xs mono text-stone-500 text-center py-6">No sessions logged yet.</div>
         )}
       </div>
