@@ -6,8 +6,12 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PREP GUIDE'), b = src.indexOf('// <<< PREP GUIDE');
 assert.ok(a >= 0 && b > a, 'could not find the PREP GUIDE block');
-const { PREP_GUIDE, PREP_SOURCES, prepGuideSort, prepServings, prepRangeText } =
-  new Function(`${src.slice(a, b)}\nreturn { PREP_GUIDE, PREP_SOURCES, prepGuideSort, prepServings, prepRangeText };`)();
+const { PREP_GUIDE, PREP_SOURCES, PREP_RECIPES, prepGuideSort, prepServings, prepRangeText } =
+  new Function(`${src.slice(a, b)}\nreturn { PREP_GUIDE, PREP_SOURCES, PREP_RECIPES, prepGuideSort, prepServings, prepRangeText };`)();
+// The Meals engine, for the food table and the macro maths.
+const ea = src.indexOf('// >>> MEAL TREE ENGINE'), eb = src.indexOf('// <<< MEAL TREE ENGINE');
+const eng = new Function(`${src.slice(ea, eb)}\nreturn { parseFoodsCsv, mealFoodIndex, mealMacros, MEAL_DISH_TYPES, mealYield };`)();
+const ix = eng.mealFoodIndex(eng.parseFoodsCsv(readFileSync(new URL('../src/data/foods.csv', import.meta.url), 'utf8')));
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -64,6 +68,33 @@ test('servings and the wording of a range', () => {
   assert.equal(prepRangeText([7, 10], 'day'), '7 to 10 days');
   assert.equal(prepRangeText([6, 6], 'month'), '6 months');
   assert.equal(prepRangeText([1, 2], 'month'), '1 to 2 months');
+});
+
+test('every prep recipe uses foods from the table and a real storage row', () => {
+  assert.ok(PREP_RECIPES.length >= 12);
+  assert.equal(new Set(PREP_RECIPES.map((r) => r.id)).size, PREP_RECIPES.length);
+  const types = eng.MEAL_DISH_TYPES.map((t) => t[0]);
+  for (const r of PREP_RECIPES) {
+    assert.ok(by(r.keeps), `${r.id}: no storage row ${r.keeps}`);
+    assert.ok(types.includes(r.type), `${r.id}: dish type ${r.type}`);
+    assert.ok(r.steps.length >= 3 && r.mins > 0 && r.mealType.length > 0, r.id);
+    assert.equal(new Set(r.parts.map((pt) => pt[0])).size, r.parts.length, `${r.id}: a food is listed twice`);
+    for (const [food, grams, kind] of r.parts) {
+      assert.ok(ix[food], `${r.id}: ${food} is not in foods.csv`);
+      assert.ok(grams >= 5 && grams <= 400 && ['protein', 'carb', 'fat', 'veg', 'fixed'].includes(kind), `${r.id}: ${food}`);
+    }
+    assert.ok(r.parts.some((pt) => pt[2] === 'protein'), `${r.id}: nothing for the tree to resize as protein`);
+  }
+});
+
+test('prep recipes are meal sized and high in protein', () => {
+  for (const r of PREP_RECIPES) {
+    const m = eng.mealMacros(r.parts.map(([food, grams]) => ({ food, grams })), ix);
+    const snack = r.mealType.includes('snack');
+    assert.ok(snack ? m.kcal >= 150 && m.kcal <= 350 : m.kcal >= 400 && m.kcal <= 750, `${r.id}: ${Math.round(m.kcal)} kcal`);
+    assert.ok(m.protein >= (snack ? 15 : 35), `${r.id}: ${Math.round(m.protein)} g protein`);
+    assert.ok((m.protein * 4) / m.kcal >= 0.25, `${r.id}: protein is under a quarter of calories`);
+  }
 });
 
 console.log(`\n${n} prep guide tests passed`);

@@ -27638,7 +27638,155 @@ function prepRangeText(r, unit) {
   if (unit === 'day' && r[0] % 7 === 0 && r[1] % 7 === 0) return `${r[0] / 7} to ${r[1] / 7} weeks`;
   return r[0] === r[1] ? `${r[1]} ${u(r[1])}` : `${r[0]} to ${r[1]} ${unit}s`;
 }
+// Recipes built to be cooked in a batch. parts are for ONE serving, in grams of
+// the food table's foods (cooked weights where the table says cooked), so the
+// macros are worked out from the table rather than typed in. keeps points at
+// the PREP_GUIDE row that sets how long it lasts. Seasonings in the steps are
+// not counted. kind is what the Meals tree may resize: protein, carb, fat, veg
+// or fixed.
+const PREP_RECIPES = [
+  { id: 'burrito_bowl', name: 'Chicken burrito bowls', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'bowls', mins: 40,
+    parts: [['Chicken breast, cooked', 170, 'protein'], ['White rice, cooked', 200, 'carb'], ['Black beans, cooked', 80, 'carb'], ['Corn kernels, cooked', 50, 'veg'], ['Bell pepper, red', 60, 'veg'], ['Cheddar', 15, 'fat']],
+    steps: ['Season the chicken with chili powder, cumin, garlic powder and salt. Bake at 425°F for 18 to 22 minutes, to 165°F inside, then dice.', 'Cook the rice. Drain and rinse the beans. Dice the peppers.', 'Divide rice, beans, corn, peppers and chicken between containers and top with the cheddar.', 'Keep salsa and lime in a separate small container and add after reheating.'] },
+  { id: 'turkey_taco', name: 'Turkey taco rice skillet', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'bowls', mins: 30,
+    parts: [['Ground turkey 93%, cooked', 150, 'protein'], ['Jasmine rice, cooked', 200, 'carb'], ['Black beans, cooked', 60, 'carb'], ['Bell pepper, green', 60, 'veg'], ['Cheddar', 15, 'fat']],
+    steps: ['Start the rice.', 'Brown the turkey in a large pan, breaking it up. Add diced peppers and taco seasoning with a splash of water and cook 5 minutes.', 'Stir in the rinsed beans and the cooked rice.', 'Portion into containers and top each with cheddar.'] },
+  { id: 'bbq_chicken', name: 'BBQ chicken, sweet potato and green beans', mealType: ['lunch', 'dinner'], type: 'plate', keeps: 'meat', mins: 45,
+    parts: [['Chicken thigh, skinless, cooked', 170, 'protein'], ['Sweet potato, baked', 250, 'carb'], ['Green beans, raw', 120, 'veg'], ['BBQ sauce', 30, 'fixed'], ['Olive oil', 5, 'fat']],
+    steps: ['Cube the sweet potatoes, toss with the olive oil, salt and paprika, and roast at 425°F for 30 minutes.', 'Season the thighs with salt, pepper and garlic powder. Roast on a second tray for 20 to 25 minutes, to 175°F inside.', 'Add the green beans to the potato tray for the last 12 minutes.', 'Brush the chicken with BBQ sauce and portion everything into containers.'] },
+  { id: 'beef_broccoli', name: 'Beef and broccoli rice', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'bowls', mins: 30,
+    parts: [['Ground beef 93%, cooked', 150, 'protein'], ['White rice, cooked', 220, 'carb'], ['Broccoli, raw', 150, 'veg'], ['Honey', 8, 'fixed'], ['Olive oil', 5, 'fat']],
+    steps: ['Start the rice.', 'Brown the beef in the oil with garlic and ginger.', 'Stir in soy sauce and the honey, add the broccoli florets with a splash of water, cover and steam 4 minutes.', 'Portion rice into containers and spoon the beef and broccoli over it.'] },
+  { id: 'turkey_chili', name: 'Turkey chili', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'soup', mins: 50,
+    parts: [['Ground turkey 93%, cooked', 150, 'protein'], ['Kidney beans, cooked', 130, 'carb'], ['Tomato, raw', 180, 'veg'], ['Onion, raw', 50, 'veg'], ['Bell pepper, red', 50, 'veg'], ['Cheddar', 15, 'fat']],
+    steps: ['Brown the turkey with the diced onion and pepper in a large pot.', 'Add chili powder, cumin, smoked paprika and salt and stir for a minute.', 'Add the tomatoes (canned crushed works) and the rinsed beans. Simmer 30 minutes.', 'Cool, then portion. This is the one that freezes best: freeze flat in bags or in single containers. Add the cheddar when you reheat.'] },
+  { id: 'chicken_pasta', name: 'Chicken marinara pasta bake', mealType: ['lunch', 'dinner'], type: 'pasta', keeps: 'bowls', mins: 45,
+    parts: [['Chicken breast, cooked', 150, 'protein'], ['Pasta, cooked', 200, 'carb'], ['Marinara sauce', 120, 'fixed'], ['Mozzarella, part-skim', 30, 'fat'], ['Spinach, raw', 40, 'veg']],
+    steps: ['Boil the pasta 2 minutes short of the box time and drain.', 'Dice the chicken, season with Italian seasoning and salt, and cook in a pan until done.', 'Mix pasta, chicken, marinara and spinach in a baking dish. Top with mozzarella.', 'Bake at 400°F for 15 minutes, then cut into portions.'] },
+  { id: 'pork_potato', name: 'Pork tenderloin, potatoes and green beans', mealType: ['lunch', 'dinner'], type: 'plate', keeps: 'meat', mins: 45,
+    parts: [['Pork tenderloin, cooked', 170, 'protein'], ['Potato, boiled', 300, 'carb'], ['Green beans, raw', 120, 'veg'], ['Olive oil', 5, 'fat']],
+    steps: ['Rub the tenderloins with salt, pepper, garlic powder and mustard. Roast at 425°F for 20 to 25 minutes, to 145°F inside. Rest 5 minutes, then slice.', 'Boil halved small potatoes until tender, about 15 minutes. Drain and toss with the olive oil and salt.', 'Steam or roast the green beans.', 'Portion into containers.'] },
+  { id: 'salmon_quinoa', name: 'Salmon, quinoa and broccoli', mealType: ['lunch', 'dinner'], type: 'plate', keeps: 'fish', mins: 30,
+    parts: [['Salmon (farmed), cooked', 150, 'protein'], ['Quinoa, cooked', 180, 'carb'], ['Broccoli, raw', 130, 'veg'], ['Olive oil', 5, 'fat']],
+    steps: ['Cook the quinoa.', 'Season the salmon with salt, pepper and lemon. Bake at 400°F for 12 to 15 minutes.', 'Toss the broccoli in the olive oil and roast it on the same tray.', 'Portion into containers. Eat these first in the week; fish is the least forgiving.'] },
+  { id: 'lentil_soup', name: 'Chicken and lentil soup', mealType: ['lunch', 'dinner'], type: 'bowl', keeps: 'soup', mins: 45,
+    parts: [['Chicken breast, cooked', 130, 'protein'], ['Lentils, cooked', 160, 'carb'], ['Carrots, raw', 60, 'veg'], ['Onion, raw', 40, 'veg'], ['Spinach, raw', 30, 'veg'], ['Olive oil', 5, 'fat']],
+    steps: ['Soften the diced onion and carrot in the olive oil.', 'Add dry lentils, chicken broth, cumin and salt. Simmer 25 minutes.', 'Add diced cooked chicken and the spinach for the last 5 minutes.', 'Cool, then portion. Freezes well.'] },
+  { id: 'breakfast_burrito', name: 'Freezer breakfast burritos', mealType: ['breakfast'], type: 'handheld', keeps: 'eggcass', mins: 30,
+    parts: [['Flour tortilla', 60, 'carb'], ['Egg whites', 150, 'protein'], ['Breakfast sausage, chicken or turkey (cooked)', 60, 'protein'], ['Cheddar', 20, 'fat'], ['Bell pepper, red', 40, 'veg']],
+    steps: ['Brown the sausage and peppers, then set aside.', 'Scramble the egg whites until just set.', 'Fill each tortilla with eggs, sausage, peppers and cheddar. Roll tightly.', 'Wrap each in foil or parchment. Freeze the ones you will not eat in 4 days. Reheat from frozen in the microwave for about 2 minutes, turning once.'] },
+  { id: 'egg_bake', name: 'Egg, potato and spinach bake', mealType: ['breakfast'], type: 'eggs', keeps: 'quiche', mins: 45,
+    parts: [['Egg, whole boiled', 100, 'protein'], ['Egg whites', 120, 'protein'], ['Potato, boiled', 120, 'carb'], ['Spinach, raw', 40, 'veg'], ['Bell pepper, red', 40, 'veg'], ['Cheddar', 20, 'fat']],
+    steps: ['Dice cooked potatoes and spread them in a greased baking dish with the spinach and peppers.', 'Whisk whole eggs (2 per serving) with the egg whites, salt and pepper, and pour over.', 'Top with cheddar and bake at 375°F for 30 to 35 minutes, until set in the middle.', 'Cool and cut into squares, one per serving.'] },
+  { id: 'overnight_oats', name: 'Overnight protein oats', mealType: ['breakfast'], type: 'oats', keeps: 'oats', mins: 10,
+    parts: [['Oats, dry', 60, 'carb'], ['Greek yogurt, nonfat', 150, 'protein'], ['Whey protein powder', 25, 'protein'], ['Milk, skim', 120, 'fixed'], ['Chia seeds', 10, 'fat'], ['Blueberries', 80, 'fixed']],
+    steps: ['In each jar, stir the oats, whey and chia together dry so the powder does not clump.', 'Add the milk and yogurt and stir well.', 'Top with blueberries, lid on, and refrigerate at least 4 hours.', 'Eat cold. Make no more than 4 days ahead.'] },
+  { id: 'egg_snack', name: 'Egg, hummus and carrot snack box', mealType: ['snack'], type: 'other', keeps: 'eggs', mins: 20,
+    parts: [['Egg, whole boiled', 100, 'protein'], ['Hummus', 40, 'fat'], ['Carrots, raw', 80, 'veg']],
+    steps: ['Boil the eggs 10 to 11 minutes, cool in ice water, and leave them in the shell until you eat them.', 'Cut the carrots into sticks.', 'Pack 2 eggs, the hummus and carrots in each box. The eggs keep a week; cut carrots are best within 5 days.'] },
+];
 // <<< PREP GUIDE
+
+// The Library form of a prep recipe, and the conversion the Meals tree needs
+// to resize it. Both are written when you add one to your recipes.
+function prepRecipeEntry(r, batch) {
+  const per = mealMacros(r.parts.map(([food, grams]) => ({ food, grams })), MEAL_IX);
+  const row = PREP_GUIDE.find((x) => x.id === r.keeps);
+  const entry = {
+    id: `prep_${r.id}`, name: r.name, mealType: r.mealType, totalTime: r.mins, difficulty: 'easy', servings: batch,
+    macros: { cal: Math.round(per.kcal), protein: Math.round(per.protein), carbs: Math.round(per.carbs), fat: Math.round(per.fat) },
+    ingredients: r.parts.map(([food, grams]) => ({ qty: Math.round(grams * batch), unit: 'g', name: food })),
+    instructions: r.steps, source: 'prep-guide', sourceRef: '', folderId: null, tags: ['meal prep'], createdAt: Date.now(),
+    notes: `Meal prep. Fridge ${prepRangeText(row.fridge, 'day')}; ${row.freezer ? `freezer ${prepRangeText(row.freezer, 'month')}` : 'do not freeze'}. Weights are cooked weights where the food is cooked.`,
+  };
+  const conv = { sig: mealLibSig(entry), type: r.type, alter: true, parts: r.parts.map(([food, grams, kind]) => ({ food, grams, kind })), at: Date.now() };
+  return { entry, conv };
+}
+
+function PrepRecipes({ perDay }) {
+  const [open, setOpen] = useState(null);
+  const [batch, setBatch] = useState(6);
+  const [saved, setSaved] = useState({});
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const have = {};
+      for (const r of PREP_RECIPES) if (await storage.get(`recipe:prep_${r.id}`)) have[r.id] = true;
+      if (!cancelled) setSaved(have);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const add = async (r) => {
+    const { entry, conv } = prepRecipeEntry(r, batch);
+    await storage.set(`recipe:${entry.id}`, entry);
+    await storage.set(`mealtree:lib:${entry.id}`, conv);
+    setSaved((cur) => ({ ...cur, [r.id]: true }));
+  };
+  const lb = (g) => (g >= 340 ? ` (${(g / 453.6).toFixed(1)} lb)` : '');
+  return (
+    <div className="mb-5" data-prep-recipes>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Recipes to prep</div>
+        <div className="flex items-center gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1" role="tablist" aria-label="Batch size">
+          <span className="mono text-[10px] text-stone-600 pl-1.5 pr-0.5">Batch</span>
+          {[4, 6, 8].map((n) => (
+            <button key={n} role="tab" aria-selected={batch === n} onClick={() => setBatch(n)} data-prep-batch={n}
+              className={`mono text-[11px] px-2.5 py-1 rounded-md ${batch === n ? 'bg-stone-800 text-amber-400' : 'text-stone-500'}`}>{n}</button>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        {PREP_RECIPES.map((r) => {
+          const per = mealMacros(r.parts.map(([food, grams]) => ({ food, grams })), MEAL_IX);
+          const row = PREP_GUIDE.find((x) => x.id === r.keeps);
+          const fridge = Math.min(batch, prepServings(row, perDay));
+          const extra = batch - fridge;
+          const isOpen = open === r.id;
+          return (
+            <div key={r.id} className="bg-stone-900 border border-stone-800 rounded-lg" data-prep-recipe={r.id}>
+              <button onClick={() => setOpen(isOpen ? null : r.id)} data-prep-recipe-toggle className="w-full text-left px-3 py-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-sm font-semibold text-stone-100 leading-snug">{r.name}{saved[r.id] && <Check size={12} className="inline ml-1.5 -mt-0.5 text-emerald-400" />}</div>
+                  <ChevronDown size={14} className={`shrink-0 mt-1 text-stone-500 transition-transform ${isOpen ? 'rotate-180 text-amber-400' : ''}`} />
+                </div>
+                <div className="mono text-[11px] text-stone-400 mt-0.5" data-prep-recipe-macros>{mealFmt(per.kcal)} kcal · {mealFmt(per.protein)} P · {mealFmt(per.carbs)} C · {mealFmt(per.fat)} F per serving</div>
+                <div className="mono text-[11px] text-stone-500 mt-0.5" data-prep-recipe-plan>
+                  {r.mealType.join(' / ')} · {r.mins} min · {fridge} for the fridge{extra > 0 ? (row.freezer ? `, freeze ${extra}` : `, ${extra} too many: do not freeze`) : ''}
+                </div>
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3 border-t border-stone-800 pt-2.5" data-prep-recipe-body>
+                  <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1">For {batch} servings</div>
+                  {r.parts.map(([food, grams]) => {
+                    const total = grams * batch; const f = MEAL_IX[food]; const y = mealYield(f);
+                    const raw = y !== 1 ? total / y : null;
+                    return (
+                      <div key={food} className="flex items-baseline justify-between gap-2 py-0.5 text-[13px]" data-prep-part>
+                        <span className="text-stone-200 min-w-0">{mealShortName(food)}</span>
+                        <span className="mono text-[11px] text-stone-400 text-right shrink-0">{mealFmt(total)} g{raw ? ` cooked · ${y < 1 ? 'buy' : 'from'} ~${mealFmt(Math.round(raw / 10) * 10)} g ${y < 1 ? 'raw' : 'dry'}${lb(raw)}` : lb(total)}</span>
+                      </div>
+                    );
+                  })}
+                  <div className="mono text-[10px] text-stone-600 mt-1">{mealFmt(grams1(r))} g per serving · raw and dry amounts are estimates</div>
+                  <ol className="mt-2.5 space-y-1.5 text-[13px] text-stone-300 list-decimal pl-4">
+                    {r.steps.map((st, k) => <li key={k} className="leading-snug">{st}</li>)}
+                  </ol>
+                  <div className="mono text-[11px] text-stone-400 mt-2.5">Keeps: fridge <span className="text-stone-200">{prepRangeText(row.fridge, 'day')}</span> · {row.freezer ? <>freezer <span className="text-stone-200">{prepRangeText(row.freezer, 'month')}</span></> : <span className="text-rose-300">do not freeze</span>}</div>
+                  <button onClick={() => add(r)} data-prep-recipe-add className={`mt-2.5 w-full text-sm font-semibold rounded-md py-2.5 ${saved[r.id] ? 'bg-stone-800 text-stone-300' : 'bg-amber-500 text-stone-950'}`}>
+                    {saved[r.id] ? `In your recipes · save again as a batch of ${batch}` : 'Add to my recipes'}
+                  </button>
+                  <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Adding it puts it in Library → Recipes and in the Meals tree, where the portions resize to your targets like the built-in recipes.</div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="text-[11px] text-stone-500 leading-snug mt-2">Macros are worked out from the app's food table at the weights shown. Seasonings, broth, soy sauce and salsa are not counted.</div>
+    </div>
+  );
+}
+const grams1 = (r) => r.parts.reduce((t, pt) => t + pt[1], 0);
 
 function PrepGuide() {
   const [by, setBy] = useState('fridge');
@@ -27646,6 +27794,8 @@ function PrepGuide() {
   const list = prepGuideSort(PREP_GUIDE, by);
   return (
     <div data-prep-guide>
+      <PrepRecipes perDay={perDay} />
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">How long food keeps</div>
       <div className="text-sm text-stone-300 leading-snug mb-3">How long prepped food keeps, so you know how many servings to cook at once and what to freeze.</div>
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1" role="tablist" aria-label="Order by">
