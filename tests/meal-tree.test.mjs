@@ -439,6 +439,36 @@ test('use it up: the slot list puts expiring food first and shuffle keeps it, wi
   console.log(`   (${lists} slot lists led by the expiring food; it stayed in ${kept} of ${rolled} shuffles, every day in range)`);
 });
 
+test('added ingredients: kept at the amount given, the recipe re-sizes around them, the day stays in range', () => {
+  const extra = [{ food: 'Feta', grams: 30 }, { food: 'Banana peppers', servings: 1, per: { cal: 5, protein: 0, carbs: 1, fat: 0 }, from: 'estimate' }];
+  const em = api.mealMixedMacros(extra, ix);
+  let checked = 0;
+  for (const d of ['lift', 'cardio', 'rest']) for (const slot of api.MEAL_EFFORT_SLOTS) for (const o of api.MEAL_OPTIONS[slot]) {
+    const key = `${slot}:${o.id}`;
+    const plain = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx }).slots[slot];
+    const withX = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx, extrasOf: { [key]: extra } }).slots[slot];
+    const a = plain.options.find((x) => x.id === o.id), b = withX.options.find((x) => x.id === o.id);
+    assert.deepEqual(b.extras, extra); assert.deepEqual(a.extras, []);
+    for (const m of ['kcal', 'protein', 'carbs', 'fat']) near(b.want[m], Math.max(0, plain.want[m] - em[m]), 1e-9);
+    // Every other recipe in the slot is untouched.
+    for (const other of withX.options) if (other.id !== o.id) assert.deepEqual(other.macros, plain.options.find((x) => x.id === other.id).macros);
+    if (!a.fits) continue;
+    // The meal never ends up smaller than without the extra, and at most the extra bigger (when nothing can shrink).
+    assert.ok(b.macros.kcal >= a.macros.kcal - 25 && b.macros.kcal <= a.macros.kcal + em.kcal + 25, `${d} ${key}: ${b.macros.kcal} vs ${a.macros.kcal}`);
+    let eaten = api.mealZero(); const done = [];
+    for (const s of api.MEAL_SLOTS) {
+      const t = api.mealBuildTree({ tree, targets, dayType: d, stall: false, eaten, doneSlots: done, ix, swapIx, extrasOf: { [key]: extra } });
+      const l = t.slots[s].options;
+      const opt = s === slot ? l.find((x) => x.id === o.id) : (l.find((x) => x.effort === 'mid') || l[0]);
+      eaten = api.mealAdd(eaten, opt.macros); done.push(s);
+    }
+    assert.deepEqual(api.mealInRange(api.mealTargetsFor(targets, d, false), eaten), OK, `${d} ${key}: ${JSON.stringify(eaten)}`);
+    checked++;
+  }
+  assert.ok(checked > 60, `${checked} recipes checked`);
+  console.log(`   (${checked} recipe and day-type pairs with 30 g feta and banana peppers added, every day in range)`);
+});
+
 test('targets from Settings goals: a band around each number, and the tree still lands in range', () => {
   const goals = { lift: { cal: 2500, protein: 215, carbs: 250, fat: 70 }, cardio: { cal: 2300, protein: 205, carbs: 200, fat: 72 }, rest: { cal: 2300, protein: 205, carbs: 200, fat: 72 } };
   const g = api.mealTargetsFromGoals(goals);

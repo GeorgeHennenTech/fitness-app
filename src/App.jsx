@@ -20411,7 +20411,7 @@ function mealSizeOption(option, want, ix) {
 }
 // The tree for the rest of the day: for every meal not yet eaten, each option
 // sized to that meal's share of what is left.
-function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, variantOf, swapIx }) {
+function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, variantOf, swapIx, extrasOf }) {
   const target = mealTargetsFor(targets, dayType, stall);
   const remaining = mealRemaining(target, eaten);
   const open = MEAL_SLOTS.filter((s) => !doneSlots.includes(s));
@@ -20420,7 +20420,15 @@ function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, va
   for (const s of open) {
     const want = {};
     for (const m of MEAL_MACROS) want[m] = remaining[m] * shares[s][m];
-    slots[s] = { want, options: MEAL_OPTIONS[s].map((o) => { const z = mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), want, ix); z.build = !!o.build; z.fits = mealFitsWant(z.macros, want); return z; }) };
+    slots[s] = { want, options: MEAL_OPTIONS[s].map((o) => {
+      // Ingredients you added stay at the amount you gave; the recipe is sized to what is left of the meal's share.
+      const extras = extrasOf?.[`${s}:${o.id}`] || [];
+      const em = extras.length ? mealMixedMacros(extras, ix) : null;
+      const net = {}; for (const m of MEAL_MACROS) net[m] = em ? Math.max(0, want[m] - em[m]) : want[m];
+      const z = mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), net, ix);
+      z.want = net; z.extras = extras; if (em) z.macros = mealAdd(z.macros, em);
+      z.build = !!o.build; z.fits = mealFitsWant(z.macros, want); return z;
+    }) };
   }
   return { target, remaining, open, slots };
 }
@@ -20794,6 +20802,8 @@ function MealTreeView({ day, activeDate }) {
   const [receipts, setReceipts] = useState([]);
   const [priceBook, setPriceBook] = useState(null);
   const [costOpen, setCostOpen] = useState(null); // `${slot}:${optionId}` whose price breakdown is open
+  const [extras, setExtras] = useState({});       // `${slot}:${optionId}` -> ingredients you added to that recipe
+  const [adding, setAdding] = useState(null);     // { key, text, busy, items, unknown, error }
   const [weights, setWeights] = useState([]);
   const [howOpen, setHowOpen] = useState(false);
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
@@ -20818,6 +20828,7 @@ function MealTreeView({ day, activeDate }) {
       setEffort(st?.effort && typeof st.effort === 'object' ? st.effort : {});
       setFavs(Array.isArray(st?.favs) ? st.favs : []);
       setTargetSrc(st?.targetSrc === 'goals' ? 'goals' : 'plan');
+      setExtras(st?.extras && typeof st.extras === 'object' ? st.extras : {});
       setLoaded(true);
       // Extras that only change the order of suggestions and the stall note.
       const prev = await Promise.all([1, 2].map((n) => storage.get(`mealtree:${addDays(date, -n)}`)));
@@ -20847,8 +20858,8 @@ function MealTreeView({ day, activeDate }) {
   }, [entries]);
   const doneSlots = MEAL_SLOTS.filter((s) => mt.done?.[s]);
   const tree = useMemo(
-    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX }),
-    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets],
+    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras }),
+    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
@@ -20888,12 +20899,12 @@ function MealTreeView({ day, activeDate }) {
   };
   const optFor = (slot) => { const list = optsFor(slot); return list.find((o) => o.id === pick[slot]) || list[0]; };
   const itemsFor = (slot) => {
-    return optFor(slot).items;
+    const o = optFor(slot); return o.extras?.length ? [...o.items, ...o.extras] : o.items;
   };
   // Where the day lands if the rest of the tree is followed as shown.
   const projected = useMemo(() => {
     let t = { ...eaten };
-    for (const s of tree.open) t = mealAdd(t, mealMacros(itemsFor(s), MEAL_IX));
+    for (const s of tree.open) t = mealAdd(t, mealMixedMacros(itemsFor(s), MEAL_IX));
     return t;
   }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent]);
   // Money: what is logged today (any entry that carries a cost) and what the rest of the tree adds.
@@ -20955,7 +20966,7 @@ function MealTreeView({ day, activeDate }) {
     await storage.set(`nutrition:${date}`, next);
     setEntries(next);
     await saveMt({ ...mt, done: { ...mt.done, [slot]: { label, at: Date.now(), ...(recipeId ? { id: recipeId } : {}) } } });
-    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setFlow((f) => f + 1);
+    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setFlow((f) => f + 1);
     const nextSlot = MEAL_SLOTS.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
@@ -20966,6 +20977,28 @@ function MealTreeView({ day, activeDate }) {
     const done = { ...mt.done }; delete done[slot];
     await saveMt({ ...mt, done });
     setFlow((f) => f + 1);
+  };
+  // Ingredients added to a recipe. They are kept with the recipe (in mealtree:settings) until removed.
+  const saveExtras = (next) => { setExtras(next); saveSettings({ extras: next }); };
+  const readAdd = async () => {
+    setAdding((a) => ({ ...a, busy: true, error: '' }));
+    try {
+      const r = await mealParseFreeText(adding.text);
+      setAdding((a) => (a ? { ...a, busy: false, items: r.items, unknown: r.unknown } : a));
+    } catch (e) {
+      setAdding((a) => (a ? { ...a, busy: false, error: e.message || String(e) } : a));
+    }
+  };
+  const confirmAdd = () => {
+    const clean = (adding.items || []).map((x) => (x.per ? { ...x, servings: parseFloat(x.servings) || 0 } : { food: x.food, grams: parseFloat(x.grams) || 0 })).filter((x) => (x.per ? x.servings : x.grams) > 0);
+    if (!clean.length) return;
+    saveExtras({ ...extras, [adding.key]: [...(extras[adding.key] || []), ...clean] });
+    setAdding(null); setSwapFor(null);
+  };
+  const removeExtra = (key, k) => {
+    const list = (extras[key] || []).filter((_, j) => j !== k);
+    const next = { ...extras }; if (list.length) next[key] = list; else delete next[key];
+    saveExtras(next);
   };
   const readFree = async () => {
     setFree((f) => ({ ...f, busy: true, error: '' }));
@@ -21058,7 +21091,7 @@ function MealTreeView({ day, activeDate }) {
           const recipe = MEAL_OPTIONS[slot].find((o) => o.id === opt.id);
           const slotEffort = effortOf(slot);
           const items = itemsFor(slot);
-          const im = mealMacros(items, MEAL_IX);
+          const im = mealMixedMacros(items, MEAL_IX);
           return (
             <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-5 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
               {isCurrent && doneSlots.length > 0 && <div className="absolute -left-[18px] -top-10 h-10"><div className="mt-flow bg-amber-400" /></div>}
@@ -21146,10 +21179,10 @@ function MealTreeView({ day, activeDate }) {
                         </button>
                       </div>
                       <div className="mt-2">
-                        {items.map((it) => {
+                        {opt.items.map((it) => {
                           const from = Object.keys(opt.swaps || {}).find((f) => opt.swaps[f] === it.food) || it.food;
                           const key = `${slot}:${from}`;
-                          const choices = swapFor === key ? mealIngredientOptions(recipe, opt.swaps, from, node.want, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, 10, urgent) : null;
+                          const choices = swapFor === key ? mealIngredientOptions(recipe, opt.swaps, from, opt.want || node.want, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, 10, urgent) : null;
                           const unit = mealUnitText(it.food, it.grams);
                           return (
                             <div key={from} className="py-1.5 border-b border-stone-800/70 last:border-0">
@@ -21185,6 +21218,62 @@ function MealTreeView({ day, activeDate }) {
                           );
                         })}
                       </div>
+                      {(() => {
+                        const ek = `${slot}:${opt.id}`; const mine = opt.extras || []; const open = adding?.key === ek;
+                        return (
+                          <div data-meal-extras>
+                            {mine.map((x, k) => (
+                              <div key={k} className="flex items-center justify-between gap-2 py-1.5 border-t border-stone-800/70" data-meal-extra={x.food}>
+                                <span className="text-[13px] text-stone-200 min-w-0">{x.per ? x.food : mealShortName(x.food)}
+                                  <span className="block mono text-[10px] uppercase tracking-wider text-stone-500">added by you{x.from === 'estimate' ? ' · AI estimate' : ''}</span>
+                                </span>
+                                <span className="flex items-center gap-2 shrink-0">
+                                  <span className="mono text-sm text-stone-100 tabular">{x.per ? `× ${x.servings}` : `${mealRoundGrams(x.grams)} g`}</span>
+                                  <button onClick={() => removeExtra(ek, k)} data-meal-extra-remove aria-label={`Remove ${x.food}`} className="text-stone-500 p-1 -m-1"><X size={14} /></button>
+                                </span>
+                              </div>
+                            ))}
+                            {!open ? (
+                              <button onClick={() => { setAdding({ key: ek, text: '' }); setSwapFor(null); }} data-meal-add-open className="mt-1.5 text-[12px] text-amber-300 flex items-center gap-1"><Plus size={12} /> Add an ingredient</button>
+                            ) : (
+                              <div className="mt-2 p-2 rounded-lg border border-stone-700 mt-node" data-meal-add>
+                                <div className="flex items-baseline justify-between mb-1.5">
+                                  <span className="text-[12px] font-semibold text-stone-100">Add to this recipe</span>
+                                  <button onClick={() => setAdding(null)} data-meal-add-close className="text-[11px] mono text-stone-500 underline underline-offset-2">Cancel</button>
+                                </div>
+                                <div className="flex gap-2">
+                                  <input type="text" value={adding.text} onChange={(e) => setAdding({ ...adding, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && adding.text.trim() && !adding.busy) readAdd(); }} placeholder="banana peppers, 30 g" data-meal-add-text
+                                    className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm text-stone-100 placeholder-stone-600" />
+                                  <button onClick={readAdd} disabled={adding.busy || !adding.text.trim()} data-meal-add-read className="shrink-0 bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md px-3 disabled:opacity-40 flex items-center gap-1.5">
+                                    {adding.busy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Find it
+                                  </button>
+                                </div>
+                                {adding.error && <div className="text-xs text-amber-300 mt-1.5">{adding.error}</div>}
+                                {adding.items && (
+                                  <div className="mt-2" data-meal-add-confirm>
+                                    {adding.items.length === 0 && <div className="text-xs text-amber-300">Could not put numbers on that. Try naming the food more plainly.</div>}
+                                    {adding.items.map((it, k) => (
+                                      <div key={k} className="flex items-center gap-2 py-1" data-meal-add-item={it.per ? it.from : 'table'}>
+                                        <span className="flex-1 min-w-0 text-[13px] text-stone-200">{it.per ? it.food : mealShortName(it.food)}
+                                          {it.per && <span className={`ml-1 mono text-[10px] rounded px-1 border ${it.from === 'estimate' ? 'text-amber-400 border-amber-400/40' : 'text-stone-400 border-stone-700'}`}>{MEAL_FROM_LABEL[it.from]}</span>}
+                                          {it.per && <span className="block mono text-[11px] text-stone-500">{mealFmt(it.per.cal)} kcal · {mealFmt(it.per.protein)} P · {mealFmt(it.per.carbs)} C · {mealFmt(it.per.fat)} F each</span>}
+                                        </span>
+                                        <input type="number" inputMode="decimal" value={it.per ? it.servings : it.grams} aria-label={it.per ? 'Servings' : 'Grams'}
+                                          onChange={(e) => setAdding({ ...adding, items: adding.items.map((x, j) => (j === k ? { ...x, [it.per ? 'servings' : 'grams']: e.target.value } : x)) })}
+                                          className="w-20 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-sm mono text-right" />
+                                        <span className="text-[11px] text-stone-500 w-3">{it.per ? '×' : 'g'}</span>
+                                      </div>
+                                    ))}
+                                    {adding.unknown?.length > 0 && <div className="text-xs text-amber-300 mt-1">Could not put numbers on: {adding.unknown.join(', ')}.</div>}
+                                    {adding.items.length > 0 && <button onClick={confirmAdd} data-meal-add-confirm-btn className="mt-2 w-full bg-amber-500 text-stone-950 text-[13px] font-semibold rounded-md py-2">Add to this recipe</button>}
+                                  </div>
+                                )}
+                                <div className="text-[10px] text-stone-600 mt-1.5 leading-relaxed">It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.</div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(im.kcal)} kcal · {mealFmt(im.protein)} P · {mealFmt(im.carbs)} C · {mealFmt(im.fat)} F</div>
                       {(() => {
                         const c = mealCost(items, prices); const ck = `${slot}:${opt.id}`;
@@ -21211,9 +21300,9 @@ function MealTreeView({ day, activeDate }) {
                           </div>
                         );
                       })()}
-                      <button onClick={() => logItems(slot, opt.label, items, opt.id)} data-meal-log className="mt-3 w-full bg-amber-500 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
+                      <button onClick={() => logItems(slot, opt.extras?.length ? `${opt.label} + ${opt.extras.map((x) => (x.per ? x.food : mealShortName(x.food)).toLowerCase()).join(', ')}`.slice(0, 80) : opt.label, items, opt.id)} data-meal-log className="mt-3 w-full bg-amber-500 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
                       {recipe.build && (
-                        <button onClick={() => shuffleBuild(slot, recipe, opt, node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
+                        <button onClick={() => shuffleBuild(slot, recipe, opt, opt.want || node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
                       )}
                       <div className="grid grid-cols-3 gap-2 mt-2">
                         <button onClick={() => nextIdea(slot)} data-meal-next className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Another idea</button>
