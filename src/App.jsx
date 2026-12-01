@@ -3998,28 +3998,47 @@ function LiftScoreBadge({ name, cm, className = '' }) {
   const tone = sc.forYou >= 8 ? 'text-emerald-300 border-emerald-400/40' : sc.forYou >= 6.5 ? 'text-amber-300 border-amber-400/40' : 'text-stone-300 border-stone-600';
   return <span className={`mono text-[10px] bg-stone-950/85 border rounded px-1 ${tone} ${className}`} data-lift-score={sc.forYou}>{sc.forYou.toFixed(1)}</span>;
 }
-// Studies from PubMed on this lift, closed until tapped.
+// Studies from PubMed on this lift, closed until tapped. Direct studies first,
+// then my extrapolations from studies on related lifts, labelled as such.
 function LiftStudies({ name }) {
   const [open, setOpen] = useState(false);
-  const list = liftStudies(name);
-  if (!list.length) return <div className="text-[11px] text-stone-500 mt-2 pt-2 border-t border-stone-800" data-lift-studies="0">Studies: none found on PubMed that tested this lift directly.</div>;
+  const list = liftStudies(name), ext = liftExtrapolations(name);
+  if (!list.length && !ext.length) return <div className="text-[11px] text-stone-500 mt-2 pt-2 border-t border-stone-800" data-lift-studies="0">Studies: none found on PubMed for this lift or a close relative.</div>;
+  const Source = ({ st }) => (
+    <>
+      <div className="text-[11px] text-stone-500 mt-0.5">{st.who} · {st.where} · {st.how}</div>
+      <a href={liftStudyUrl(st)} target="_blank" rel="noopener noreferrer" className="text-[11px] text-sky-300 underline underline-offset-2 break-all">{st.doi ? `doi.org/${st.doi}` : `pubmed.ncbi.nlm.nih.gov/${st.pmid}`}</a>
+    </>
+  );
   return (
-    <div className="mt-2 pt-2 border-t border-stone-800" data-lift-studies={list.length}>
-      <button onClick={() => setOpen(!open)} aria-expanded={open} data-lift-studies-toggle className="w-full flex items-center justify-between text-left">
-        <span className="text-[12px] text-stone-200">Studies <span className="mono text-stone-500">{list.length}</span></span>
-        <ChevronDown size={14} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+    <div className="mt-2 pt-2 border-t border-stone-800" data-lift-studies={list.length} data-lift-ext={ext.length}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} data-lift-studies-toggle className="w-full flex items-center justify-between text-left gap-2">
+        <span className="text-[12px] text-stone-200">Studies <span className="mono text-stone-500">{list.length}</span>{ext.length > 0 && <span className="text-violet-300/90"> · {ext.length} extrapolated</span>}</span>
+        <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div className="mt-1.5 space-y-2.5">
           {list.map((st) => (
-            <div key={st.doi} className="text-[12px] leading-snug" data-lift-study={st.doi}>
+            <div key={st.doi || st.pmid} className="text-[12px] leading-snug" data-lift-study={st.doi || st.pmid}>
               <div className="text-stone-200">{st.found}</div>
-              {st.against && <div className="text-amber-300/90 text-[11px] mt-0.5">This cuts against the score above, which rates these lifts differently.</div>}
-              <div className="text-[11px] text-stone-500 mt-0.5">{st.who} · {st.where} · {st.how}</div>
-              <a href={`https://doi.org/${st.doi}`} target="_blank" rel="noopener noreferrer" className="text-[11px] text-sky-300 underline underline-offset-2 break-all">doi.org/{st.doi}</a>
+              {st.adjusted && <div className="text-emerald-300/90 text-[11px] mt-0.5" data-lift-adjusted>Scores changed to match: {st.adjusted}</div>}
+              {st.against && <div className="text-amber-300/90 text-[11px] mt-0.5">This cuts against the score above.</div>}
+              <Source st={st} />
             </div>
           ))}
-          <div className="text-[10px] text-stone-600 leading-snug">Found on PubMed. Each line is a short summary of the paper's abstract; one study is not the final word, and many of these used beginners.</div>
+          {ext.length > 0 && (
+            <div className="border border-violet-400/30 bg-violet-400/5 rounded-md p-2 space-y-2.5" data-lift-ext-block>
+              <div className="text-[11px] text-violet-200 leading-snug"><span className="mono uppercase tracking-wider">Extrapolated</span> · Not tested on this lift. These are my inferences from studies on related lifts.</div>
+              {ext.map((x, i) => (
+                <div key={i} className="text-[12px] leading-snug" data-lift-ext-item>
+                  <div className="text-stone-200"><span className="text-violet-300">My inference:</span> {x.note}</div>
+                  <div className="text-[11px] text-stone-400 mt-0.5">The study it rests on: {x.study.found}</div>
+                  <Source st={x.study} />
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="text-[10px] text-stone-600 leading-snug">Found on PubMed. Each finding is a short summary of the paper's abstract. One study is not the final word; many used beginners, and the muscle-activity studies measured one session, not growth.</div>
         </div>
       )}
     </div>
@@ -21290,8 +21309,10 @@ function exerciseRecommended(cm) {
 // Lift scores. Six digits per lift, each 1 to 5: how hard it loads the muscle
 // when stretched, how stable it is, how easy it is to add weight, how it treats
 // the joints, then how well it fits a tall lifter and a short one. These are
-// coaching judgments about building muscle, not findings from studies.
-const LIFT_SCORE_PARTS = [['stretch', 'Loads the muscle when stretched', 0.35], ['stability', 'Stable, so the muscle is the limit', 0.25], ['load', 'Easy to add weight over time', 0.25], ['joints', 'Easy on the joints', 0.15]];
+// coaching judgments about building muscle. Where a study in LIFT_STUDIES
+// disagreed, the digits (and the weights below) were changed to match it;
+// each such study says so in its `adjusted` note.
+const LIFT_SCORE_PARTS = [['stretch', 'Loads the muscle when stretched', 0.4], ['stability', 'Stable, so the muscle is the limit', 0.15], ['load', 'Easy to add weight over time', 0.25], ['joints', 'Easy on the joints', 0.2]];
 const LIFT_SCORES = {
   "Flat Barbell Bench Press": '345335',
   "Incline Barbell Bench Press": '445334',
@@ -21325,14 +21346,14 @@ const LIFT_SCORES = {
   "T-Bar Row": '435334',
   "Machine Row": '455543',
   "Smith Machine Row": '434334',
-  "Inverted Row": '332434',
+  "Inverted Row": '432534',
   "Pull-Ups": '534325',
   "Chin-Ups": '534325',
   "Neutral-Grip Pull-Ups": '534455',
-  "Wide-Grip Pull-Ups": '434325',
+  "Wide-Grip Pull-Ups": '534325',
   "Assisted Pull-Ups": '544434',
   "Lat Pulldown (med grip)": '545454',
-  "Wide-Grip Lat Pulldown": '445344',
+  "Wide-Grip Lat Pulldown": '545344',
   "Close-Grip Lat Pulldown": '545454',
   "Underhand Lat Pulldown": '545444',
   "Single-Arm Lat Pulldown": '534554',
@@ -21348,8 +21369,8 @@ const LIFT_SCORES = {
   "Smith Machine Shoulder Press": '455344',
   "Arnold Press": '433334',
   "Push Press": '225334',
-  "DB Lateral Raises": '233434',
-  "Cable Lateral Raises": '533454',
+  "DB Lateral Raises": '333434',
+  "Cable Lateral Raises": '333454',
   "Machine Lateral Raise": '354433',
   "Front Raise": '233334',
   "Face Pulls": '333544',
@@ -21371,7 +21392,7 @@ const LIFT_SCORES = {
   "Rope Hammer Curl": '434444',
   "Tricep Pushdown": '345454',
   "Single-Arm Cable Pushdown": '334544',
-  "Overhead Tricep Extension": '534344',
+  "Overhead Tricep Extension": '534354',
   "DB Overhead Triceps Extension": '533334',
   "Skull Crushers": '534234',
   "Close-Grip Bench Press": '345335',
@@ -21382,10 +21403,10 @@ const LIFT_SCORES = {
   "Farmer's Carry": '235434',
   "Back Squat": '435325',
   "Front Squat": '434354',
-  "Safety Bar Squat": '435454',
+  "Safety Bar Squat": '434454',
   "Box Squat": '335434',
   "Goblet Squat": '432555',
-  "Smith Machine Squat": '555344',
+  "Smith Machine Squat": '455344',
   "Hack Squat": '555353',
   "Pendulum Squat": '555443',
   "Belt Squat": '445554',
@@ -21399,7 +21420,7 @@ const LIFT_SCORES = {
   "Sissy Squat": '522224',
   "Leg Extension": '355333',
   "Calf Raises": '455433',
-  "Seated Calf Raise": '355433',
+  "Seated Calf Raise": '255433',
   "Leg Press Calf Raise": '555443',
   "Smith Machine Calf Raise": '545444',
   "Tibialis Raise": '343433',
@@ -21409,8 +21430,8 @@ const LIFT_SCORES = {
   "Stiff-Leg Deadlift": '535334',
   "Single-Leg RDL": '512434',
   "Good Morning": '524224',
-  "Hip Thrusts": '245454',
-  "Hip Thrust Machine": '255443',
+  "Hip Thrusts": '345454',
+  "Hip Thrust Machine": '355443',
   "Glute Bridge": '142544',
   "Hamstring Curl": '355433',
   "Seated Leg Curl": '555453',
@@ -21423,14 +21444,14 @@ const LIFT_SCORES = {
   "Glute Kickback": '333544',
   "Hip Abduction Machine": '255533',
   "Hanging Leg Raises": '422424',
-  "Hanging Knee Raises": '322434',
+  "Hanging Knee Raises": '422434',
   "Toes-to-Bar": '422324',
   "Weighted Decline Crunch": '444334',
   "Cable Crunch": '435444',
   "Ab Wheel Rollout": '522324',
   "Russian Twist": '223334',
   "Crunch": '241434',
-  "Reverse Crunch": '331434',
+  "Reverse Crunch": '431434',
   "Sit-Up": '332334',
   "Decline Sit-Up": '444334',
   "Ab Crunch Machine": '355433',
@@ -21487,55 +21508,134 @@ function liftScoreSort(list, cm) {
 // against: true when the finding cuts against the score above it.
 const LIFT_STUDIES = [
   { who: 'Maeo et al., 2021', where: 'Medicine and Science in Sports and Exercise', how: '20 adults, one leg each way, 12 weeks, MRI', doi: '10.1249/MSS.0000000000002523', lifts: ['Seated Leg Curl', 'Hamstring Curl'],
-    found: 'Seated leg curls grew the hamstrings more than lying leg curls (+14% vs +9% muscle volume).' },
+    found: 'Seated leg curls grew the hamstrings more than lying leg curls (+14% vs +9% muscle volume).',
+    ext: [{ lifts: ['Kneeling Leg Curl'], note: 'The hip stays straight on this machine, as in the lying curl, so I expect it to trail the seated curl the same way.' }] },
   { who: 'Maeo et al., 2023', where: 'European Journal of Sport Science', how: '21 adults, one arm each way, 12 weeks, MRI', doi: '10.1080/17461391.2022.2100279', lifts: ['Overhead Tricep Extension', 'Tricep Pushdown'],
-    found: 'Cable triceps extensions done overhead grew the triceps about 1.4 times more than the same movement with the arm at the side (+19.9% vs +13.9%), even with lighter loads.' },
+    found: 'Cable triceps extensions done overhead grew the triceps about 1.4 times more than the same movement with the arm at the side (+19.9% vs +13.9%), even with lighter loads.',
+    ext: [{ lifts: ['DB Overhead Triceps Extension', 'Skull Crushers'], note: 'The arm is overhead or tilted back here too, so the long head of the triceps is stretched. I expect an edge over pushdowns, smaller for skull crushers.' }, { lifts: ['Single-Arm Cable Pushdown', 'Tricep Kickback', 'Machine Triceps Dip'], note: 'The arm stays by the side, like the position that grew less in that study.' }] },
   { who: 'Plotkin et al., 2023', where: 'bioRxiv (a preprint, listed on PubMed)', how: 'Untrained college-aged adults, 9 weeks, MRI', doi: '10.1101/2023.06.21.545949', lifts: ['Hip Thrusts', 'Back Squat'],
-    found: 'Hip thrusts and back squats grew the glutes about the same. Squats grew the quads and inner thighs more, and both carried over to the deadlift equally.' },
+    found: 'Hip thrusts and back squats grew the glutes about the same. Squats grew the quads and inner thighs more, and both carried over to the deadlift equally.',
+    adjusted: 'Hip Thrusts and Hip Thrust Machine: raised one bar.',
+    ext: [{ lifts: ['Hip Thrust Machine', 'Glute Bridge'], note: 'The same movement as the barbell hip thrust. The glute bridge has a shorter range, so I expect less from it.' }] },
   { who: 'van Dyk et al., 2019', where: 'British Journal of Sports Medicine', how: 'Review of 15 studies, 8,459 athletes', doi: '10.1136/bjsports-2018-100045', lifts: ['Nordic Curl'],
-    found: 'Programmes that included the Nordic curl had about half the hamstring injuries of those that did not (risk ratio 0.49).' },
+    found: 'Programmes that included the Nordic curl had about half the hamstring injuries of those that did not (risk ratio 0.49).',
+    ext: [{ lifts: ['Glute-Ham Raise'], note: 'A close cousin of the Nordic curl. The injury evidence is for the Nordic curl itself.' }] },
   { who: 'Kubo et al., 2019', where: 'European Journal of Applied Physiology', how: '17 men, 10 weeks, MRI', doi: '10.1007/s00421-019-04181-y', lifts: ['Back Squat'],
-    found: 'Full-depth squats grew the glutes and inner thighs more than half squats. Quad growth was the same, about 5%, at either depth.' },
+    found: 'Full-depth squats grew the glutes and inner thighs more than half squats. Quad growth was the same, about 5%, at either depth.',
+    ext: [{ lifts: ['Front Squat', 'Goblet Squat', 'Smith Machine Squat', 'Hack Squat', 'Pendulum Squat', 'Belt Squat', 'Leg Press'], note: 'Depth should matter the same way here: going deeper should add glute and inner-thigh growth without changing quad growth.' }] },
   { who: 'Kinoshita et al., 2023', where: 'Frontiers in Physiology', how: '14 untrained adults, one leg each way, 12 weeks, MRI', doi: '10.3389/fphys.2023.1272106', lifts: ['Calf Raises', 'Seated Calf Raise'],
-    found: 'Standing calf raises grew the gastrocnemius far more than seated ones (about +9% to +12% vs +1% to +2%). Soleus growth was similar.' },
+    found: 'Standing calf raises grew the gastrocnemius far more than seated ones (about +9% to +12% vs +1% to +2%). Soleus growth was similar.',
+    adjusted: 'Seated Calf Raise: lowered one bar.',
+    ext: [{ lifts: ['Smith Machine Calf Raise', 'Leg Press Calf Raise'], note: 'The knee is straight here, as in the standing raise that grew the calf far more.' }] },
   { who: 'Kassiano et al., 2023', where: 'Journal of Strength and Conditioning Research', how: '42 young women, 8 weeks, ultrasound', doi: '10.1519/JSC.0000000000004460', lifts: ['Leg Press Calf Raise', 'Calf Raises'],
-    found: 'Calf raises on a leg press done only in the bottom, stretched half grew the inner calf more than full-range or top-half reps (+15% vs +7% and +3%).' },
+    found: 'Calf raises on a leg press done only in the bottom, stretched half grew the inner calf more than full-range or top-half reps (+15% vs +7% and +3%).',
+    ext: [{ lifts: ['Smith Machine Calf Raise', 'Seated Calf Raise'], note: 'The stretched bottom half probably matters most on any calf raise, so pause at the bottom here too.' }] },
   { who: 'Zabaleta-Korta et al., 2023', where: 'Journal of Human Kinetics', how: '38 trained women, 9 weeks, ultrasound', doi: '10.5114/jhk/163561', lifts: ['Preacher Curl', 'Incline DB Curl'],
     found: 'Preacher curls thickened the lower part of the upper arm; incline curls produced no significant growth. The difference between the two groups was not significant.' },
   { who: 'Kobayashi et al., 2026', where: 'Journal of Sports Sciences', how: '21 untrained adults, one arm each way, 12 weeks, MRI', doi: '10.1080/02640414.2026.2741751', lifts: ['Incline DB Curl', 'Preacher Curl'],
-    found: 'Incline curls grew the biceps slightly more (+22% vs +19%); preacher curls grew the brachialis and brachioradialis more. Total growth did not differ.' },
+    found: 'Incline curls grew the biceps slightly more (+22% vs +19%); preacher curls grew the brachialis and brachioradialis more. Total growth did not differ.',
+    ext: [{ lifts: ['Machine Preacher Curl', 'Spider Curl'], note: 'The arm is in front of the body, as in the preacher curl: expect a little more brachialis and a little less biceps than an incline curl.' }] },
   { who: 'Swinton et al., 2011', where: 'Journal of Strength and Conditioning Research', how: '19 male powerlifters, one session', doi: '10.1519/JSC.0b013e3181e73f87', lifts: ['Trap Bar Deadlift', 'Deadlift'],
     found: 'Lifters pulled more with the trap bar (265 vs 245 kg), with lower peak loads at the lower back and hip and more at the knee.' },
   { who: 'Camara et al., 2016', where: 'Journal of Strength and Conditioning Research', how: '20 men with deadlift experience, muscle activity', doi: '10.1519/JSC.0000000000001352', lifts: ['Trap Bar Deadlift', 'Deadlift'],
     found: 'The trap bar worked the quads harder; the straight bar worked the hamstrings and lower back harder. Max strength was the same on both.' },
   { who: 'Andersen et al., 2014', where: 'Journal of Strength and Conditioning Research', how: '15 men, muscle activity', doi: '10.1097/JSC.0000000000000232', lifts: ['Lat Pulldown (med grip)', 'Wide-Grip Lat Pulldown'],
-    found: 'Lat activation was similar with narrow, medium and wide overhand grips. Lifters handled slightly less weight with the wide grip.' },
+    found: 'Lat activation was similar with narrow, medium and wide overhand grips. Lifters handled slightly less weight with the wide grip.',
+    adjusted: 'Wide-Grip Lat Pulldown: raised one bar to match the medium grip.',
+    ext: [{ lifts: ['Wide-Grip Pull-Ups'], note: 'Grip width changed little on pulldowns, so I expect the same on pull-ups.' }] },
   { who: 'Kikuchi and Nakazato, 2017', where: 'Journal of Exercise Science and Fitness', how: '18 men, 8 weeks, ultrasound', doi: '10.1016/j.jesf.2017.06.003', lifts: ['Push-Ups', 'Flat Barbell Bench Press'],
     found: 'Push-ups matched to a light bench press load (40% of max) gave similar chest and triceps growth and similar strength gains.' },
   { who: 'Chaves et al., 2020', where: 'International Journal of Exercise Science', how: '47 untrained men, 8 weeks, ultrasound', doi: '10.70252/FDNB1158', lifts: ['Incline Barbell Bench Press', 'Flat Barbell Bench Press'],
-    found: 'Incline pressing thickened the upper chest more than flat pressing. Growth at the other chest sites and strength gains were the same.' },
+    found: 'Incline pressing thickened the upper chest more than flat pressing. Growth at the other chest sites and strength gains were the same.',
+    ext: [{ lifts: ['Incline DB Press', 'Smith Machine Incline Press', 'Incline Machine Press', 'Low-to-High Cable Fly'], note: 'The same upward pressing angle, so I expect the same upper-chest emphasis.' }] },
   { who: 'Mausehund et al., 2022', where: 'Journal of Strength and Conditioning Research', how: '35 strength-trained adults, joint loads and muscle activity', doi: '10.1519/JSC.0000000000003948', lifts: ['Flat Barbell Bench Press', 'Close-Grip Bench Press'],
     found: 'A narrower grip put more load on the elbows and raised triceps, front delt and upper chest activity. A wider grip loaded the shoulders and lower chest more.' },
   { who: 'Harøy et al., 2019', where: 'British Journal of Sports Medicine', how: '35 football teams, 652 players, one season', doi: '10.1136/bjsports-2017-098937', lifts: ['Copenhagen Plank'],
-    found: 'A programme built on the Copenhagen adduction exercise cut the risk of groin problems by 41%.' },
-  { who: 'Larsen et al., 2025', where: 'Frontiers in Physiology', how: '24 trained lifters, one arm each way, 8 weeks, ultrasound', doi: '10.3389/fphys.2025.1611468', lifts: ['DB Lateral Raises', 'Cable Lateral Raises'], against: true,
-    found: 'Dumbbell and cable lateral raises grew the side delts the same amount.' },
+    found: 'A programme built on the Copenhagen adduction exercise cut the risk of groin problems by 41%.',
+    ext: [{ lifts: ['Hip Adduction Machine'], note: 'It also strengthens the inner thigh, which is how that programme is thought to work. The machine itself was not tested.' }] },
+  { who: 'Larsen et al., 2025', where: 'Frontiers in Physiology', how: '24 trained lifters, one arm each way, 8 weeks, ultrasound', doi: '10.3389/fphys.2025.1611468', lifts: ['DB Lateral Raises', 'Cable Lateral Raises'],
+    found: 'Dumbbell and cable lateral raises grew the side delts the same amount.',
+    adjusted: 'Dumbbell and cable lateral raises now get the same four bars. Cable still fits a tall lifter better, which is a separate rating.',
+    ext: [{ lifts: ['Machine Lateral Raise'], note: 'Dumbbells and cables came out equal, so I expect the machine to grow the side delts about the same.' }] },
   { who: 'Larsen et al., 2025', where: 'Journal of Sports Sciences', how: '22 untrained men, one leg each way, 10 weeks, ultrasound', doi: '10.1080/02640414.2024.2444713', lifts: ['Leg Extension'],
     found: 'Leg extensions done leaning back grew the rectus femoris (the middle quad) more than sitting upright. Outer quad growth was the same.' },
   { who: 'Gullett et al., 2009', where: 'Journal of Strength and Conditioning Research', how: '15 trained adults, one session', doi: '10.1519/JSC.0b013e31818546bb', lifts: ['Front Squat', 'Back Squat'],
-    found: 'Front squats recruited the leg muscles as well as back squats, with lower compressive forces at the knee.' },
+    found: 'Front squats recruited the leg muscles as well as back squats, with lower compressive forces at the knee.',
+    ext: [{ lifts: ['Goblet Squat', 'Safety Bar Squat'], note: 'Loaded in front and upright like the front squat, so knee compression is probably lower than in a back squat.' }] },
   { who: 'Helme et al., 2022', where: 'Journal of Strength and Conditioning Research', how: '26 trained men, force plates', doi: '10.1519/JSC.0000000000003727', lifts: ['Bulgarian Split Squat'],
     found: 'The front leg produced about 84% of the force, so it works as a true single-leg lift.' },
   { who: 'Lake and Lauder, 2012', where: 'Journal of Strength and Conditioning Research', how: '21 men, 6 weeks, twice a week', doi: '10.1519/JSC.0b013e31825c2c9b', lifts: ['Kettlebell Swing', 'Jump Squat'],
     found: 'Kettlebell swings improved half-squat strength and jump height as much as jump squat training did (about +10% and +20% across both groups).' },
-  { who: 'Haugen et al., 2023', where: 'BMC Sports Science, Medicine and Rehabilitation', how: 'Review of 13 studies, 1,016 people', doi: '10.1186/s13102-023-00713-4', lifts: [], machines: true, against: true,
-    found: 'Machines and free weights produced the same muscle growth. Strength gains were greatest on whichever kind people trained with. This is about machines in general, not this lift alone.' },
+  { who: 'Schwanbeck et al., 2009', where: 'Journal of Strength and Conditioning Research', how: '6 people, one session, muscle activity', doi: '10.1519/JSC.0b013e3181b1b181', lifts: ['Smith Machine Squat', 'Back Squat'],
+    found: 'Muscle activity averaged 43% higher in the free-weight squat than the Smith machine squat, mainly in the calves, hamstrings and inner quad.',
+    adjusted: 'Smith Machine Squat: lowered one bar.',
+    ext: [{ lifts: ['Smith Machine Bench Press', 'Smith Machine Shoulder Press', 'Smith Machine Row'], note: 'The fixed bar path likely lowers stabiliser activity here as it did on the squat. Growth of the main muscle was not measured.' }] },
+  { who: 'Saeterbakken et al., 2016', where: 'European Journal of Applied Physiology', how: '36 trained men, 10 weeks', doi: '10.1007/s00421-016-3470-3', lifts: ['Flat DB Bench Press', 'Smith Machine Bench Press'],
+    found: 'Pressing with dumbbells or a Smith machine both raised strength. Dumbbell gains were biggest on the dumbbell press itself; Smith machine gains carried over evenly to other presses.' },
+  { who: 'Saeterbakken and Fimland, 2013', where: 'Journal of Strength and Conditioning Research', how: '15 men, one session, muscle activity', doi: '10.1519/JSC.0b013e318276b873', lifts: ['Overhead Press', 'Seated DB Shoulder Press', 'Standing DB Shoulder Press'],
+    found: 'Standing dumbbell presses produced the highest deltoid activity but the lowest max weight. Front delt activity was 11% to 15% lower with a barbell than with dumbbells.',
+    ext: [{ lifts: ['Machine Shoulder Press', 'Smith Machine Shoulder Press', 'Arnold Press'], note: 'The pattern in that study was more stability, more weight, less deltoid activity per rep. I expect these to follow it according to how stable they are.' }] },
+  { who: 'Escamilla et al., 2001', where: 'Medicine and Science in Sports and Exercise', how: '40 powerlifters filmed in competition', doi: '10.1097/00005768-200108000-00016', lifts: ['Sumo Deadlift', 'Deadlift'],
+    found: 'Sumo pulls had a more upright trunk and 10% less bar travel, and loaded the quads more. Conventional pulls loaded the hamstrings more.' },
+  { who: 'McAllister et al., 2014', where: 'Journal of Strength and Conditioning Research', how: '12 trained men, one session, muscle activity', doi: '10.1519/JSC.0000000000000302', lifts: ['Romanian Deadlift', 'Glute-Ham Raise', 'Good Morning', 'Hamstring Curl'],
+    found: 'Of the leg curl, good morning, glute-ham raise and Romanian deadlift, hamstring activity was highest in the Romanian deadlift and the glute-ham raise.',
+    ext: [{ lifts: ['Stiff-Leg Deadlift', 'DB Romanian Deadlift', 'Single-Leg RDL'], note: 'The same hip hinge as the Romanian deadlift, so I expect similarly high hamstring activity.' }, { lifts: ['Nordic Curl'], note: 'Very close to the glute-ham raise, which was one of the two highest.' }] },
+  { who: 'Dickie et al., 2017', where: 'Journal of Electromyography and Kinesiology', how: '19 trained men, one session, muscle activity', doi: '10.1016/j.jelekin.2016.11.004', lifts: ['Pull-Ups', 'Chin-Ups', 'Neutral-Grip Pull-Ups'],
+    found: 'Muscle activity was similar with overhand, underhand and neutral grips. The one difference was more mid-trap activity overhand than neutral.',
+    adjusted: 'Wide-Grip Pull-Ups: raised one bar to match the other grips.',
+    ext: [{ lifts: ['Wide-Grip Pull-Ups', 'Assisted Pull-Ups'], note: 'Grip made little difference in that study, so I expect these to work the same muscles about as hard.' }] },
+  { who: 'Fenwick et al., 2009', where: 'Journal of Strength and Conditioning Research', how: '7 men, one session, muscle activity and spine load', doi: '10.1519/JSC.0b013e3181942019', lifts: ['Inverted Row', 'Barbell Row'],
+    found: 'The inverted row gave the highest lat and upper-back activity with the lowest load on the lower spine. The bent-over row worked the whole back but loaded the spine most.',
+    adjusted: 'Inverted Row: raised two bars.',
+    ext: [{ lifts: ['Chest-Supported Row', 'Machine Row'], note: 'The chest is supported, so I expect the low spine load the inverted row showed.' }, { lifts: ['Pendlay Row', 'T-Bar Row', 'Smith Machine Row'], note: 'Bent over like the barbell row, so expect a similar load on the lower spine.' }] },
+  { who: 'Marcolin et al., 2018', where: 'PeerJ', how: '12 people, one session, muscle activity', doi: '10.7717/peerj.5165', lifts: ['Barbell Curl', 'EZ-Bar Curl'],
+    found: 'The EZ bar produced more biceps and brachioradialis activity than dumbbell curls. EZ and straight bar were close enough that the choice comes down to comfort.' },
+  { who: 'Hecker et al., 2019', where: 'Journal of Strength and Conditioning Research', how: '12 powerlifters, one session', doi: '10.1519/JSC.0000000000002912', lifts: ['Safety Bar Squat', 'Back Squat'],
+    found: 'Lifters squatted 11% less with the safety bar and stayed more upright. Leg muscle activity was 9% to 19% lower and lower-trap activity 50% higher.',
+    adjusted: 'Safety Bar Squat: lowered one bar.' },
+  { who: 'Bourne et al., 2017', where: 'British Journal of Sports Medicine', how: '30 active men, 10 weeks, MRI and ultrasound', doi: '10.1136/bjsports-2016-096130', lifts: ['Nordic Curl'],
+    found: 'Nordic curls and a hip extension exercise both lengthened hamstring fibres. The hip extension exercise grew the outer hamstring (biceps femoris) more.',
+    ext: [{ lifts: ['Back Extension', 'Reverse Hyper', 'Romanian Deadlift'], note: 'These extend the hip against load like the exercise that grew the outer hamstring more. I am assuming they behave like it; the abstract does not name the exact exercise.' }, { lifts: ['Glute-Ham Raise'], note: 'Close to the Nordic curl, so I expect similar fibre-length changes.' }] },
+  { who: 'Hackett et al., 2016', where: 'British Journal of Sports Medicine', how: 'Review of 6 studies, 232 people', doi: '10.1136/bjsports-2015-094951', lifts: ['Power Clean', 'Hang Clean', 'Snatch', 'Clean and Press'],
+    found: 'Olympic lifting programmes raised jump height 7.7% over no training and 5.1% over ordinary strength training, and matched jump training. This covers the Olympic lifts as a group.',
+    ext: [{ lifts: ['DB Snatch', 'Kettlebell Clean'], note: 'Lighter cousins of the Olympic lifts. I expect a smaller version of the same jump benefit.' }, { lifts: ['Box Jump', 'Jump Squat'], note: 'Jump training matched Olympic lifting for jump height in that review, and these are jump training.' }] },
+  { who: 'Escamilla et al., 2006', where: 'Physical Therapy', how: '21 adults, one session, muscle activity', pmid: '16649890', lifts: ['Ab Wheel Rollout', 'Hanging Knee Raises', 'Reverse Crunch', 'Crunch', 'Sit-Up'],
+    found: 'Ab wheel moves, hanging knee raises and incline reverse crunches produced the highest ab activity, above crunches and sit-ups.',
+    adjusted: 'Hanging Knee Raises and Reverse Crunch: raised one bar each.',
+    ext: [{ lifts: ['Hanging Leg Raises', 'Toes-to-Bar', "Captain's Chair Leg Raise"], note: 'Harder or supported versions of the hanging knee raise, which was in the top group.' }, { lifts: ['Weighted Decline Crunch', 'Cable Crunch', 'Ab Crunch Machine', 'Decline Sit-Up'], note: 'Plain crunches and sit-ups sat below the top group, but these add load, which that study did not test. I rate them higher for that reason.' }] },
+  { who: 'Evans et al., 2019', where: 'Journal of Strength and Conditioning Research', how: '31 people, one session, muscle activity', doi: '10.1519/JSC.0000000000002052', lifts: ['Belt Squat', 'Back Squat'],
+    found: 'Quad activity was similar in belt squats and back squats. Glute activity was lower in the belt squat.' },
+  { who: 'Lawrence et al., 2019', where: 'Journal of Strength and Conditioning Research', how: '20 active people, one session', doi: '10.1519/JSC.0000000000003146', lifts: ['Reverse Hyper', 'Back Extension'],
+    found: 'At equal loads the back extension produced more glute and hamstring activity. The reverse hyper moved the hips through a bigger range with less rounding of the lower back.' },
+  { who: 'McGill et al., 2009', where: 'Journal of Strength and Conditioning Research', how: 'Strongman competitors, one session', doi: '10.1519/JSC.0b013e318198f8f7', lifts: ["Farmer's Carry", 'Suitcase Carry'],
+    found: 'Loaded carries challenged the trunk and hips differently from lifts, which suggests carries add something a lifting-only programme lacks.' },
+  { who: 'Neto et al., 2020', where: 'Journal of Sports Science and Medicine', how: 'Review of 16 muscle-activity studies', pmid: '32132843', lifts: ['Step-Ups', 'Hip Thrusts', 'Trap Bar Deadlift', 'Deadlift', 'Belt Squat', 'Walking Lunges'],
+    found: 'Step-ups showed the highest glute activity of the loaded lifts reviewed, followed by deadlifts, hip thrusts, lunges and squats.',
+    ext: [{ lifts: ['Bulgarian Split Squat', 'Reverse Lunges', 'Barbell Lunge'], note: 'Split squats and lunges were in the review\'s very-high glute group. These are the same pattern.' }] },
+  { who: 'Schoenfeld et al., 2013', where: 'Journal of Strength and Conditioning Research', how: '19 trained men, one session, muscle activity', doi: '10.1519/JSC.0b013e318281e1e9', lifts: ['Reverse Pec Deck'],
+    found: 'A neutral, palms-in grip produced more rear delt activity than a palms-down grip.',
+    ext: [{ lifts: ['Rear Delt Fly', 'Cable Rear Delt Fly'], note: 'The same movement, so a palms-in grip may help here too.' }] },
+  { who: 'Sperandei et al., 2009', where: 'Journal of Strength and Conditioning Research', how: '24 trained men, one session, muscle activity', doi: '10.1519/JSC.0b013e3181b8d30a', lifts: ['Lat Pulldown (med grip)', 'Close-Grip Lat Pulldown'],
+    found: 'Lat activity was the same pulling to the front, behind the neck or with a V-bar. The authors advise pulling to the front, not behind the neck.',
+    ext: [{ lifts: ['Underhand Lat Pulldown', 'Single-Arm Lat Pulldown'], note: 'Bar and grip changes did not change lat activity, so I expect these to be about equal for the lats.' }] },
+  { who: 'Haugen et al., 2023', where: 'BMC Sports Science, Medicine and Rehabilitation', how: 'Review of 13 studies, 1,016 people', doi: '10.1186/s13102-023-00713-4', lifts: [], machines: true,
+    found: 'Machines and free weights produced the same muscle growth. Strength gains were greatest on whichever kind people trained with. This is about machines in general, not this lift alone.',
+    adjusted: 'Stability now counts for 15% of every score, down from 25%, so machines get less of a head start.' },
 ];
 // The studies for one lift. Machine and Smith machine lifts also get the general machines review.
 function liftStudies(name) {
   const e = EXERCISE_LIBRARY.find((x) => x.name === name);
   const machine = !!e && ['Machine', 'Smith machine'].includes(e.equipment) && !!LIFT_SCORES[name];
   return LIFT_STUDIES.filter((s) => s.lifts.includes(name) || (s.machines && machine));
+}
+// Where a study's paper lives: its DOI, or its PubMed page when it has none.
+function liftStudyUrl(s) { return s.doi ? `https://doi.org/${s.doi}` : `https://pubmed.ncbi.nlm.nih.gov/${s.pmid}/`; }
+// My own extrapolations: studies on a related lift, with why I think they carry over.
+// These were not tested on this lift, and the app says so wherever they show.
+function liftExtrapolations(name) {
+  const out = [];
+  for (const s of LIFT_STUDIES) for (const x of s.ext || []) if (x.lifts.includes(name) && !s.lifts.includes(name)) out.push({ note: x.note, study: s });
+  return out;
 }
 // prefs: { fav: [names], avoid: [names] }. An exercise is in one list at most.
 function exercisePrefsToggle(prefs, name, list) {

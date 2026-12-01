@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> EXERCISE LIBRARY'), b = src.indexOf('// <<< EXERCISE LIBRARY');
-const L = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_LIBRARY, EXERCISE_DEMOS, HEIGHT_PICKS, LIFT_SCORE_PARTS, LIFT_SCORES, liftScore, liftScoreSort, LIFT_STUDIES, liftStudies };`)();
+const L = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_LIBRARY, EXERCISE_DEMOS, HEIGHT_PICKS, LIFT_SCORE_PARTS, LIFT_SCORES, liftScore, liftScoreSort, LIFT_STUDIES, liftStudies, liftStudyUrl, liftExtrapolations };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -26,8 +26,8 @@ test('every strength lift has a score, and nothing else does', () => {
 test('the number is the weighted bars, out of 10', () => {
   const s = L.liftScore('Seated Leg Curl', MID); // 5 5 5 4
   assert.deepEqual(s.parts, { stretch: 5, stability: 5, load: 5, joints: 4 });
-  assert.equal(s.overall, 9.7); assert.equal(s.fit, null); assert.equal(s.forYou, 9.7);
-  assert.equal(L.liftScore('Tricep Kickback', null).overall, 3.9); // 1 2 2 4: (0.35 + 0.5 + 0.5 + 0.6) x 2
+  assert.equal(s.overall, 9.6); assert.equal(s.fit, null); assert.equal(s.forYou, 9.6); // (2 + 0.75 + 1.25 + 0.8) x 2
+  assert.equal(L.liftScore('Tricep Kickback', null).overall, 4); // 1 2 2 4: (0.4 + 0.3 + 0.5 + 0.8) x 2
   assert.equal(L.liftScore('Running', TALL), null);
   assert.equal(L.liftScore('Butterfly Stretch', TALL), null);
   assert.equal(L.liftScore('Nope', TALL), null);
@@ -67,29 +67,57 @@ test('the new lifts are in, and most have a demo', () => {
   assert.ok(strength.length >= 165);
 });
 
-test('studies: each has a DOI link, a finding, and names real lifts', () => {
+test('studies: each has a link, a finding, and names real lifts', () => {
   const names = new Set(L.EXERCISE_LIBRARY.map((e) => e.name));
-  assert.ok(L.LIFT_STUDIES.length >= 20);
-  assert.equal(new Set(L.LIFT_STUDIES.map((s) => s.doi)).size, L.LIFT_STUDIES.length);
+  assert.ok(L.LIFT_STUDIES.length >= 38);
+  assert.equal(new Set(L.LIFT_STUDIES.map((s) => s.doi || s.pmid)).size, L.LIFT_STUDIES.length);
   for (const s of L.LIFT_STUDIES) {
-    assert.ok(/^10\.\d{4,9}\/\S+$/.test(s.doi), s.doi);
-    assert.ok(/\d{4}$/.test(s.who) && s.where.length > 5 && s.how.length > 5 && s.found.length > 40 && s.found.length < 240, s.who);
+    assert.ok(s.doi ? /^10\.\d{4,9}\/\S+$/.test(s.doi) : /^\d{7,9}$/.test(s.pmid), s.who);
+    assert.ok(L.liftStudyUrl(s).startsWith(s.doi ? 'https://doi.org/10.' : 'https://pubmed.ncbi.nlm.nih.gov/'), s.who);
+    assert.ok(/\d{4}$/.test(s.who) && s.where.length > 4 && s.how.length > 5 && s.found.length > 40 && s.found.length < 250, `${s.who}: ${s.found.length}`);
     assert.ok(s.machines || s.lifts.length > 0, s.who);
     for (const l of s.lifts) { assert.ok(names.has(l), `${s.who}: ${l}`); assert.ok(L.LIFT_SCORES[l], `${l} has no score to sit under`); }
+    for (const x of s.ext || []) {
+      assert.ok(x.note.length > 40 && x.lifts.length > 0, s.who);
+      for (const l of x.lifts) { assert.ok(names.has(l), `${s.who} ext: ${l}`); assert.ok(L.LIFT_SCORES[l], l); assert.ok(!s.lifts.includes(l), `${l} is both tested and extrapolated in ${s.who}`); }
+    }
   }
 });
 
-test('studies: a lift gets its own, machines also get the general review, most lifts get none', () => {
+test('studies: a lift gets its own, machines also get the general review', () => {
   assert.deepEqual(L.liftStudies('Seated Leg Curl').map((s) => s.who), ['Maeo et al., 2021', 'Haugen et al., 2023']);
-  assert.deepEqual(L.liftStudies('Nordic Curl').map((s) => s.who), ['van Dyk et al., 2019']);
-  assert.equal(L.liftStudies('Back Squat').length, 3);
-  assert.deepEqual(L.liftStudies('Smith Machine Squat').map((s) => s.who), ['Haugen et al., 2023']);
-  assert.deepEqual(L.liftStudies('Barbell Row'), []);
+  assert.equal(L.liftStudies('Back Squat').length, 6);
+  assert.deepEqual(L.liftStudies('Smith Machine Squat').map((s) => s.who), ['Schwanbeck et al., 2009', 'Haugen et al., 2023']);
+  assert.deepEqual(L.liftStudies('Shrugs'), []);
   assert.deepEqual(L.liftStudies('Stationary Bike'), []); // a machine, but not a scored lift
   assert.deepEqual(L.liftStudies('Nope'), []);
-  assert.ok(L.liftStudies('Cable Lateral Raises')[0].against);
   const direct = L.EXERCISE_LIBRARY.filter((e) => L.LIFT_STUDIES.some((s) => s.lifts.includes(e.name))).length;
-  assert.ok(direct >= 25 && direct <= 40, `${direct} lifts with a direct study`);
+  assert.ok(direct >= 55, `${direct} lifts with a direct study`);
+});
+
+test('extrapolations are kept apart from tested findings and carry their source', () => {
+  const x = L.liftExtrapolations('DB Overhead Triceps Extension');
+  assert.equal(x.length, 1); assert.equal(x[0].study.who, 'Maeo et al., 2023'); assert.ok(/overhead/.test(x[0].note));
+  assert.deepEqual(L.liftStudies('DB Overhead Triceps Extension'), []); // not presented as tested
+  assert.deepEqual(L.liftExtrapolations('Overhead Tricep Extension'), []); // tested directly instead
+  assert.ok(L.liftExtrapolations('Hack Squat').some((e) => e.study.who === 'Kubo et al., 2019'));
+  assert.deepEqual(L.liftExtrapolations('Shrugs'), []); assert.deepEqual(L.liftExtrapolations('Nope'), []);
+  const covered = L.EXERCISE_LIBRARY.filter((e) => L.LIFT_STUDIES.some((s) => s.lifts.includes(e.name)) || L.liftExtrapolations(e.name).length).length;
+  assert.ok(covered >= 100, `${covered} lifts with a study or an extrapolation`);
+});
+
+test('scores follow the studies that disagreed with them', () => {
+  const o = (n) => L.liftScore(n, null).overall;
+  assert.equal(o('DB Lateral Raises'), o('Cable Lateral Raises'));           // same growth
+  assert.ok(o('Overhead Tricep Extension') > o('Tricep Pushdown'));           // overhead grew more
+  assert.ok(L.liftScore('Overhead Tricep Extension', TALL).forYou > L.liftScore('Tricep Pushdown', TALL).forYou); // and height fit does not flip it
+  assert.ok(o('Seated Leg Curl') > o('Hamstring Curl'));                      // seated grew more
+  assert.ok(o('Calf Raises') - o('Seated Calf Raise') >= 1.5);                // standing grew far more
+  assert.equal(o('Wide-Grip Lat Pulldown') >= o('Lat Pulldown (med grip)') - 0.5, true); // grip width barely matters
+  assert.ok(o('Back Squat') - o('Hip Thrusts') < 1);                          // similar glute growth
+  assert.ok(o('Inverted Row') > o('Push-Ups'));
+  for (const s of L.LIFT_STUDIES) assert.ok(!s.against, `${s.who} still cuts against a score`);
+  assert.ok(L.LIFT_STUDIES.filter((s) => s.adjusted).length >= 10);
 });
 
 console.log(`\n${n} lift score tests passed`);
