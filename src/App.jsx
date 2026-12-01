@@ -3518,7 +3518,8 @@ function ExerciseLibraryPanel({ onPlanChange }) {
   const band = heightBand(heightCm);
   const picks = exerciseRecommended(heightCm);
   const names = view === 'picks' ? picks.map((e) => e.name) : view === 'fav' ? prefs.fav : view === 'avoid' ? prefs.avoid : view === 'plan' ? [...new Set(planNames)] : null;
-  const list = exerciseFilter(all, { q, group, names });
+  const found = exerciseFilter(all, { q, group, names });
+  const list = view === 'top' ? liftScoreSort(found.filter((e) => liftScore(e.name, heightCm)), heightCm) : found;
   const whyOf = Object.fromEntries(picks.map((e) => [e.name, e.why]));
   const animated = (name) => /\.gif$/i.test(FORM_GUIDES[name]?.gifUrl || '');
   const toggle = async (name, which) => { const next = exercisePrefsToggle(prefs, name, which); setPrefs(next); await storage.set('exercise:prefs', next); };
@@ -3545,7 +3546,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
     setNote(msg);
     if (onPlanChange) await onPlanChange();
   };
-  const VIEWS = [['all', 'All'], ['picks', 'For my height'], ['fav', 'Favorites'], ['avoid', 'Least favorite'], ['plan', 'In my plan']];
+  const VIEWS = [['all', 'All'], ['top', 'Top rated'], ['picks', 'For my height'], ['fav', 'Favorites'], ['avoid', 'Least favorite'], ['plan', 'In my plan']];
   return (
     <div className="mt-8" data-exercise-library>
       <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Exercise library</div>
@@ -3602,7 +3603,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
                 <div key={e.name} className={`bg-stone-900 border rounded-lg ${isSel ? 'border-amber-400/60' : 'border-stone-800'}`} data-exlib-item={e.name}>
                   <div className="flex items-center gap-1 pl-3 pr-1.5 py-2">
                     <button onClick={() => { setSel(isSel ? null : e.name); setNote(''); }} data-exlib-toggle className="flex-1 min-w-0 text-left">
-                      <div className="text-sm text-stone-100 leading-snug">{e.name}{whyOf[e.name] && <span className="ml-1.5 mono text-[10px] text-sky-300 border border-sky-400/40 rounded px-1">fits you</span>}</div>
+                      <div className="text-sm text-stone-100 leading-snug">{e.name}{whyOf[e.name] && <span className="ml-1.5 mono text-[10px] text-sky-300 border border-sky-400/40 rounded px-1">fits you</span>}<LiftScoreBadge name={e.name} cm={heightCm} className="ml-1.5" /></div>
                       <div className="mono text-[11px] text-stone-500 truncate">{[e.muscles.join(', '), e.equipment].filter(Boolean).join(' · ') || e.group}{days.length ? ` · in D${days.join(', D')}` : ''}</div>
                       {view === 'picks' && whyOf[e.name] && <div className="text-[12px] text-sky-200/90 leading-snug mt-1" data-exlib-row-why>Why at {heightText(heightCm)}: {whyOf[e.name]}</div>}
                     </button>
@@ -3634,6 +3635,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
                           <ul className="space-y-1">{hc.map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-sky-400 flex-shrink-0">·</span><span>{c}</span></li>)}</ul>
                         </div>
                       )}
+                      <LiftScoreBlock name={e.name} cm={heightCm} />
                       <div className="mt-3">
                         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1.5">Add to a day of your plan</div>
                         <div className="grid grid-cols-7 gap-1">
@@ -3989,6 +3991,39 @@ function pickerList(all, { q = '', group = '', only = null, prefs = null } = {})
 }
 // <<< PLAN BUILDER
 
+// The score for one lift: a number out of 10 for you, and what it is made of.
+function LiftScoreBadge({ name, cm, className = '' }) {
+  const sc = liftScore(name, cm);
+  if (!sc) return null;
+  const tone = sc.forYou >= 8 ? 'text-emerald-300 border-emerald-400/40' : sc.forYou >= 6.5 ? 'text-amber-300 border-amber-400/40' : 'text-stone-300 border-stone-600';
+  return <span className={`mono text-[10px] bg-stone-950/85 border rounded px-1 ${tone} ${className}`} data-lift-score={sc.forYou}>{sc.forYou.toFixed(1)}</span>;
+}
+function LiftScoreBlock({ name, cm }) {
+  const sc = liftScore(name, cm);
+  if (!sc) return null;
+  return (
+    <div className="mt-3 bg-stone-950 border border-stone-800 rounded-lg p-2.5" data-lift-score-block>
+      <div className="flex items-baseline justify-between gap-2 mb-1.5">
+        <span className="text-[11px] uppercase tracking-wider text-stone-500 mono">Score for building muscle</span>
+        <span className="mono text-sm text-stone-100"><span className="text-amber-300 font-semibold">{sc.forYou.toFixed(1)}</span><span className="text-stone-600"> / 10{sc.fit ? ' for you' : ''}</span></span>
+      </div>
+      {LIFT_SCORE_PARTS.map(([id, label]) => (
+        <div key={id} className="flex items-center gap-2 py-0.5" data-lift-part={id}>
+          <span className="text-[11px] text-stone-400 flex-1 min-w-0 truncate">{label}</span>
+          <span className="flex gap-0.5 shrink-0" aria-label={`${sc.parts[id]} out of 5`}>{[1, 2, 3, 4, 5].map((i) => <span key={i} className={`w-3 h-1.5 rounded-sm ${i <= sc.parts[id] ? 'bg-amber-400' : 'bg-stone-800'}`} />)}</span>
+        </div>
+      ))}
+      {sc.fit ? (
+        <div className="flex items-center gap-2 py-0.5 mt-1 border-t border-stone-800 pt-1.5" data-lift-fit={sc.fit}>
+          <span className="text-[11px] text-sky-200 flex-1 min-w-0 truncate">{LIFT_FIT_WORDS[sc.fit]} at {heightText(cm)}</span>
+          <span className="flex gap-0.5 shrink-0" aria-label={`${sc.fit} out of 5`}>{[1, 2, 3, 4, 5].map((i) => <span key={i} className={`w-3 h-1.5 rounded-sm ${i <= sc.fit ? 'bg-sky-400' : 'bg-stone-800'}`} />)}</span>
+        </div>
+      ) : <div className="text-[11px] text-stone-500 mt-1">{cm > 0 ? 'At your height every lift fits with the standard setup, so height does not change the score.' : 'Enter your height in the Exercise library to add a height fit.'}</div>}
+      <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">{sc.fit ? `${sc.overall.toFixed(1)} from the four bars, adjusted for height fit. ` : ''}A coaching judgment, not a study result. Core holds and power lifts score low here because they are in a plan for other reasons.</div>
+    </div>
+  );
+}
+
 // A still picture for an exercise, light enough to scroll a long list of them.
 const EXERCISE_THUMB_HOST = 'https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/main/images/';
 function exerciseThumbUrl(name) {
@@ -4027,7 +4062,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
   const only = view === 'picks' ? picks.map((e) => e.name) : view === 'fav' ? prefs.fav : null;
   const found = pickerList(all, { q, group, only, prefs });
   // Suggestions you were given come best first.
-  const list = view === 'picks' && givenPicks ? [...found].sort((x, y) => givenPicks.findIndex((p) => p.name === x.name) - givenPicks.findIndex((p) => p.name === y.name)) : found;
+  const list = view === 'top' ? liftScoreSort(found.filter((e) => liftScore(e.name, heightCm)), heightCm) : view === 'picks' && givenPicks ? [...found].sort((x, y) => givenPicks.findIndex((p) => p.name === x.name) - givenPicks.findIndex((p) => p.name === y.name)) : found;
   const add = (name) => { onAdd(name); setCount((c) => c + 1); };
   const typed = q.trim();
   const exact = all.some((e) => e.name.toLowerCase() === typed.toLowerCase());
@@ -4049,7 +4084,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
             className="w-full bg-stone-900 border border-stone-800 rounded-lg pl-9 pr-3 py-2 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-400 focus:outline-none" />
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1.5">
-          {[['all', 'All'], ['picks', picksLabel], ['fav', `Favorites${prefs.fav.length ? ` ${prefs.fav.length}` : ''}`]].map(([id, label]) => (
+          {[['all', 'All'], ...(items ? [] : [['top', 'Top rated']]), ['picks', picksLabel], ['fav', `Favorites${prefs.fav.length ? ` ${prefs.fav.length}` : ''}`]].map(([id, label]) => (
             <button key={id} onClick={() => setView(id)} data-picker-view={id} className={`shrink-0 mono text-[11px] px-2.5 py-1.5 rounded-md border ${view === id ? 'bg-amber-400/10 border-amber-400 text-amber-300' : 'bg-stone-900 border-stone-800 text-stone-400'}`}>{label}</button>
           ))}
           <span className="w-px bg-stone-800 shrink-0 mx-0.5" />
@@ -4073,6 +4108,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
                     <ExerciseThumb name={e.name} />
                     {whyOf[e.name] && <span className="absolute top-1 left-1 mono text-[9px] text-sky-200 bg-stone-950/80 border border-sky-400/40 rounded px-1">{givenPicks ? 'suggested' : 'fits you'}</span>}
                     {isAvoid && <span className="absolute top-1 left-1 mono text-[9px] text-rose-200 bg-stone-950/80 border border-rose-400/40 rounded px-1">least favorite</span>}
+                    <LiftScoreBadge name={e.name} cm={heightCm} className="absolute bottom-1 right-1" />
                   </div>
                   <div className="text-[13px] text-stone-100 leading-tight mt-1.5 line-clamp-2 min-h-[2.2em]">{e.name}</div>
                   <div className="mono text-[10px] text-stone-500 truncate mt-0.5">{e.muscles.join(', ') || e.group}</div>
@@ -4112,6 +4148,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
                 <ul className="space-y-1">{exerciseHeightCues(pv.name, heightCm).map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-sky-400 shrink-0">·</span><span>{c}</span></li>)}</ul>
               </div>
             )}
+            <LiftScoreBlock name={pv.name} cm={heightCm} />
             <button onClick={() => { add(pv.name); setPreview(null); }} data-picker-sheet-add className="w-full mt-4 bg-amber-400 text-stone-950 font-semibold rounded-lg py-3 text-sm">Add to {title}</button>
           </div>
         </div>
@@ -20787,7 +20824,7 @@ function WiiFigure({ f, view, facing }) {
 // Rows: [name, group, equipment, pattern, muscles]. Muscles use the same words
 // as MUSCLE_MAP. pattern picks the height cues below.
 // Abs are the lifts that curl the trunk or raise the legs; Core is holding still against a load.
-const EXERCISE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Glutes and hamstrings', 'Abs', 'Core', 'Cardio', 'Stretching', 'Mobility and warm-up'];
+const EXERCISE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Glutes and hamstrings', 'Abs', 'Core', 'Power and Olympic', 'Cardio', 'Stretching', 'Mobility and warm-up'];
 const EXERCISE_ROWS = [
   ['Flat Barbell Bench Press', 'Chest', 'Barbell', 'bench', ['chest', 'front delts', 'triceps']],
   ['Incline Barbell Bench Press', 'Chest', 'Barbell', 'bench', ['upper chest', 'front delts', 'triceps']],
@@ -20900,6 +20937,75 @@ const EXERCISE_ROWS = [
   ['Elliptical', 'Cardio', 'Machine', 'cardio', []],
   ['Jump Rope', 'Cardio', 'Rope', 'cardio', []],
   ['Sled Push', 'Cardio', 'Sled', 'cardio', ['quads', 'glutes']],
+  ["Smith Machine Bench Press", 'Chest', 'Smith machine', 'bench', ['chest', 'front delts', 'triceps']],
+  ["Smith Machine Incline Press", 'Chest', 'Smith machine', 'bench', ['upper chest', 'front delts', 'triceps']],
+  ["Incline Machine Press", 'Chest', 'Machine', 'machine', ['upper chest', 'front delts', 'triceps']],
+  ["Decline Machine Press", 'Chest', 'Machine', 'machine', ['chest', 'triceps']],
+  ["Low-to-High Cable Fly", 'Chest', 'Cable', 'fly', ['upper chest']],
+  ["High-to-Low Cable Fly", 'Chest', 'Cable', 'fly', ['chest']],
+  ["DB Pullover", 'Chest', 'Dumbbells', 'fly', ['chest', 'lats']],
+  ["Assisted Dips", 'Chest', 'Machine', 'dip', ['chest', 'triceps', 'front delts']],
+  ["Sumo Deadlift", 'Back', 'Barbell', 'hinge', ['glutes', 'quads', 'back', 'traps', 'forearms']],
+  ["Pendlay Row", 'Back', 'Barbell', 'row', ['back', 'lats', 'rear delts', 'biceps']],
+  ["Smith Machine Row", 'Back', 'Smith machine', 'row', ['back', 'lats', 'rear delts', 'biceps']],
+  ["Wide-Grip Pull-Ups", 'Back', 'Bodyweight', 'pullup', ['lats', 'back', 'biceps']],
+  ["Wide-Grip Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
+  ["Close-Grip Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
+  ["Underhand Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
+  ["Single-Arm Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
+  ["Machine High Row", 'Back', 'Machine', 'machine', ['lats', 'back', 'biceps']],
+  ["Machine Pullover", 'Back', 'Machine', 'machine', ['lats']],
+  ["Standing DB Shoulder Press", 'Shoulders', 'Dumbbells', 'press', ['front delts', 'side delts', 'triceps']],
+  ["Push Press", 'Shoulders', 'Barbell or dumbbells', 'press', ['front delts', 'side delts', 'triceps', 'quads']],
+  ["Smith Machine Shoulder Press", 'Shoulders', 'Smith machine', 'press', ['front delts', 'side delts', 'triceps']],
+  ["Machine Lateral Raise", 'Shoulders', 'Machine', 'machine', ['side delts']],
+  ["Cable Rear Delt Fly", 'Shoulders', 'Cable', 'raise', ['rear delts']],
+  ["Spider Curl", 'Arms', 'EZ bar', 'curl', ['biceps']],
+  ["Reverse Curl", 'Arms', 'Barbell', 'curl', ['forearms', 'biceps']],
+  ["Zottman Curl", 'Arms', 'Dumbbells', 'curl', ['biceps', 'forearms']],
+  ["Machine Preacher Curl", 'Arms', 'Machine', 'machine', ['biceps']],
+  ["Rope Hammer Curl", 'Arms', 'Cable', 'curl', ['biceps', 'forearms']],
+  ["Reverse Wrist Curl", 'Arms', 'Dumbbells', 'curl', ['forearms']],
+  ["DB Overhead Triceps Extension", 'Arms', 'Dumbbells', 'triceps', ['triceps']],
+  ["Single-Arm Cable Pushdown", 'Arms', 'Cable', 'triceps', ['triceps']],
+  ["Machine Triceps Dip", 'Arms', 'Machine', 'machine', ['triceps', 'chest']],
+  ["Smith Machine Squat", 'Legs', 'Smith machine', 'squat', ['quads', 'glutes']],
+  ["Pendulum Squat", 'Legs', 'Machine', 'legpress', ['quads', 'glutes']],
+  ["Belt Squat", 'Legs', 'Machine', 'squat', ['quads', 'glutes']],
+  ["Single-Leg Leg Press", 'Legs', 'Machine', 'legpress', ['quads', 'glutes']],
+  ["Barbell Lunge", 'Legs', 'Barbell', 'lunge', ['quads', 'glutes']],
+  ["Sissy Squat", 'Legs', 'Bodyweight', 'squat', ['quads']],
+  ["Leg Press Calf Raise", 'Legs', 'Machine', 'legmachine', ['calves']],
+  ["Smith Machine Calf Raise", 'Legs', 'Smith machine', 'legmachine', ['calves']],
+  ["Tibialis Raise", 'Legs', 'Bodyweight', 'legmachine', []],
+  ["Hip Adduction Machine", 'Legs', 'Machine', 'legmachine', []],
+  ["Stiff-Leg Deadlift", 'Glutes and hamstrings', 'Barbell', 'hinge', ['hamstrings', 'glutes', 'back']],
+  ["DB Romanian Deadlift", 'Glutes and hamstrings', 'Dumbbells', 'hinge', ['hamstrings', 'glutes', 'forearms']],
+  ["Glute-Ham Raise", 'Glutes and hamstrings', 'Machine', 'legmachine', ['hamstrings', 'glutes']],
+  ["Reverse Hyper", 'Glutes and hamstrings', 'Machine', 'hinge', ['glutes', 'hamstrings', 'back']],
+  ["Kneeling Leg Curl", 'Glutes and hamstrings', 'Machine', 'legmachine', ['hamstrings']],
+  ["Hip Thrust Machine", 'Glutes and hamstrings', 'Machine', 'thrust', ['glutes', 'hamstrings']],
+  ["Toes-to-Bar", 'Abs', 'Bodyweight', 'hang', ['core', 'forearms']],
+  ["Cable Woodchop", 'Abs', 'Cable', 'core', ['core']],
+  ["Dragon Flag", 'Abs', 'Bench', 'core', ['core']],
+  ["L-Sit", 'Abs', 'Bodyweight', 'core', ['core', 'triceps']],
+  ["Hollow Hold", 'Core', 'Bodyweight', 'core', ['core']],
+  ["Copenhagen Plank", 'Core', 'Bench', 'core', ['core']],
+  ["Suitcase Carry", 'Core', 'Dumbbells', 'carry', ['core', 'forearms', 'traps']],
+  ["Turkish Get-Up", 'Core', 'Kettlebell', 'core', ['core', 'front delts', 'glutes']],
+  ["Kettlebell Windmill", 'Core', 'Kettlebell', 'core', ['core', 'glutes', 'hamstrings']],
+  ["Power Clean", 'Power and Olympic', 'Barbell', 'power', ['quads', 'glutes', 'hamstrings', 'traps', 'back']],
+  ["Hang Clean", 'Power and Olympic', 'Barbell', 'power', ['quads', 'glutes', 'hamstrings', 'traps']],
+  ["Clean and Press", 'Power and Olympic', 'Barbell', 'power', ['quads', 'glutes', 'front delts', 'traps', 'triceps']],
+  ["Snatch", 'Power and Olympic', 'Barbell', 'power', ['quads', 'glutes', 'hamstrings', 'traps', 'back']],
+  ["DB Snatch", 'Power and Olympic', 'Dumbbells', 'power', ['quads', 'glutes', 'traps', 'front delts']],
+  ["Kettlebell Clean", 'Power and Olympic', 'Kettlebell', 'power', ['glutes', 'hamstrings', 'forearms', 'traps']],
+  ["Box Jump", 'Power and Olympic', 'Box', 'power', ['quads', 'glutes', 'calves']],
+  ["Jump Squat", 'Power and Olympic', 'Bodyweight', 'power', ['quads', 'glutes', 'calves']],
+  ["Medicine Ball Slam", 'Power and Olympic', 'Medicine ball', 'power', ['core', 'lats', 'front delts']],
+  ["Assault Bike", 'Cardio', 'Machine', 'cardio', []],
+  ["SkiErg", 'Cardio', 'Machine', 'cardio', []],
+  ["Battle Ropes", 'Cardio', 'Rope', 'cardio', []],
 ];
 // Stretches. Rows: [name, areas (main one first), kind, sets, dose, seconds a set
 // takes (both sides), equipment, what it helps]. kind: 'dynamic' is a moving
@@ -21082,6 +21188,7 @@ const HEIGHT_CUES = {
   core: { tall: ['A long body is a long lever. Shorten it (bend your knees, plank from the forearms) before you lose position.'], short: [] },
   hang: { tall: ['Bend your knees if your feet touch down. Straight-leg raises are much harder with long legs, so earn them from knee raises.'], short: ['Use a box to reach the bar.'] },
   cardio: { tall: ['Raise the seat and handles to their upper settings, and stay in the middle of the treadmill belt so a long stride does not clip the front.'], short: ['Lower the seat until your knee is only slightly bent at the bottom of the stroke.'] },
+  power: { tall: ['Long levers make the bar travel further, so learn these light and keep the bar close to your body.', 'Start from the hang or from blocks if you cannot hold a flat back at the floor.', 'Check the ceiling height before anything goes overhead.'], short: [] },
   mobility: { tall: [], short: [] },
 };
 // The pattern for an exercise that is not in the library (plan and imported names).
@@ -21151,6 +21258,200 @@ const HEIGHT_PICKS = {
 function exerciseRecommended(cm) {
   const picks = HEIGHT_PICKS[heightBand(cm)] || {};
   return EXERCISE_LIBRARY.filter((e) => picks[e.name]).map((e) => ({ ...e, why: picks[e.name] }));
+}
+// Lift scores. Six digits per lift, each 1 to 5: how hard it loads the muscle
+// when stretched, how stable it is, how easy it is to add weight, how it treats
+// the joints, then how well it fits a tall lifter and a short one. These are
+// coaching judgments about building muscle, not findings from studies.
+const LIFT_SCORE_PARTS = [['stretch', 'Loads the muscle when stretched', 0.35], ['stability', 'Stable, so the muscle is the limit', 0.25], ['load', 'Easy to add weight over time', 0.25], ['joints', 'Easy on the joints', 0.15]];
+const LIFT_SCORES = {
+  "Flat Barbell Bench Press": '345335',
+  "Incline Barbell Bench Press": '445334',
+  "Flat DB Bench Press": '434455',
+  "Incline DB Press": '534454',
+  "Decline Bench Press": '345434',
+  "Machine Chest Press": '455453',
+  "Push-Ups": '332435',
+  "Dips": '534225',
+  "Cable Fly": '533444',
+  "Pec Deck": '554433',
+  "DB Fly": '522334',
+  "Landmine Press": '333554',
+  "Smith Machine Bench Press": '455344',
+  "Smith Machine Incline Press": '455344',
+  "Incline Machine Press": '455443',
+  "Decline Machine Press": '355443',
+  "Low-to-High Cable Fly": '433444',
+  "High-to-Low Cable Fly": '433444',
+  "DB Pullover": '523334',
+  "Assisted Dips": '544334',
+  "Deadlift": '235325',
+  "Trap Bar Deadlift": '235454',
+  "Rack Pull": '135454',
+  "Sumo Deadlift": '235334',
+  "Barbell Row": '424325',
+  "Pendlay Row": '424325',
+  "Chest-Supported Row": '454554',
+  "Seated Cable Row": '545454',
+  "One-Arm DB Row": '434445',
+  "T-Bar Row": '435334',
+  "Machine Row": '455543',
+  "Smith Machine Row": '434334',
+  "Inverted Row": '332434',
+  "Pull-Ups": '534325',
+  "Chin-Ups": '534325',
+  "Neutral-Grip Pull-Ups": '534455',
+  "Wide-Grip Pull-Ups": '434325',
+  "Assisted Pull-Ups": '544434',
+  "Lat Pulldown (med grip)": '545454',
+  "Wide-Grip Lat Pulldown": '445344',
+  "Close-Grip Lat Pulldown": '545454',
+  "Underhand Lat Pulldown": '545444',
+  "Single-Arm Lat Pulldown": '534554',
+  "Straight-Arm Pulldown": '433434',
+  "Machine High Row": '555443',
+  "Machine Pullover": '554433',
+  "Shrugs": '345434',
+  "Back Extension": '443434',
+  "Overhead Press": '324335',
+  "Seated DB Shoulder Press": '444354',
+  "Standing DB Shoulder Press": '424334',
+  "Machine Shoulder Press": '455333',
+  "Smith Machine Shoulder Press": '455344',
+  "Arnold Press": '433334',
+  "Push Press": '225334',
+  "DB Lateral Raises": '233434',
+  "Cable Lateral Raises": '533454',
+  "Machine Lateral Raise": '354433',
+  "Front Raise": '233334',
+  "Face Pulls": '333544',
+  "Reverse Pec Deck": '454533',
+  "Rear Delt Fly": '322434',
+  "Cable Rear Delt Fly": '533444',
+  "Upright Row": '234234',
+  "Barbell Curl": '335334',
+  "EZ-Bar Curl": '335434',
+  "Hammer Curls": '334434',
+  "Incline DB Curl": '543344',
+  "Preacher Curl": '554334',
+  "Machine Preacher Curl": '555433',
+  "Cable Curl": '434444',
+  "Concentration Curl": '243434',
+  "Spider Curl": '244434',
+  "Reverse Curl": '334334',
+  "Zottman Curl": '333434',
+  "Rope Hammer Curl": '434444',
+  "Tricep Pushdown": '345454',
+  "Single-Arm Cable Pushdown": '334544',
+  "Overhead Tricep Extension": '534344',
+  "DB Overhead Triceps Extension": '533334',
+  "Skull Crushers": '534234',
+  "Close-Grip Bench Press": '345335',
+  "Tricep Kickback": '122434',
+  "Machine Triceps Dip": '355333',
+  "Wrist Curl": '443333',
+  "Reverse Wrist Curl": '343333',
+  "Farmer's Carry": '235434',
+  "Back Squat": '435325',
+  "Front Squat": '434354',
+  "Safety Bar Squat": '435454',
+  "Box Squat": '335434',
+  "Goblet Squat": '432555',
+  "Smith Machine Squat": '555344',
+  "Hack Squat": '555353',
+  "Pendulum Squat": '555443',
+  "Belt Squat": '445554',
+  "Leg Press": '455453',
+  "Single-Leg Leg Press": '454443',
+  "Bulgarian Split Squat": '524454',
+  "Reverse Lunges": '424454',
+  "Walking Lunges": '424444',
+  "Barbell Lunge": '424334',
+  "Step-Ups": '323443',
+  "Sissy Squat": '522224',
+  "Leg Extension": '355333',
+  "Calf Raises": '455433',
+  "Seated Calf Raise": '355433',
+  "Leg Press Calf Raise": '555443',
+  "Smith Machine Calf Raise": '545444',
+  "Tibialis Raise": '343433',
+  "Hip Adduction Machine": '455433',
+  "Romanian Deadlift": '535454',
+  "DB Romanian Deadlift": '533444',
+  "Stiff-Leg Deadlift": '535334',
+  "Single-Leg RDL": '512434',
+  "Good Morning": '524224',
+  "Hip Thrusts": '245454',
+  "Hip Thrust Machine": '255443',
+  "Glute Bridge": '142544',
+  "Hamstring Curl": '355433',
+  "Seated Leg Curl": '555453',
+  "Kneeling Leg Curl": '344433',
+  "Nordic Curl": '432324',
+  "Glute-Ham Raise": '443324',
+  "Reverse Hyper": '344433',
+  "Cable Pull-Through": '433544',
+  "Kettlebell Swing": '323434',
+  "Glute Kickback": '333544',
+  "Hip Abduction Machine": '255533',
+  "Hanging Leg Raises": '422424',
+  "Hanging Knee Raises": '322434',
+  "Toes-to-Bar": '422324',
+  "Weighted Decline Crunch": '444334',
+  "Cable Crunch": '435444',
+  "Ab Wheel Rollout": '522324',
+  "Russian Twist": '223334',
+  "Crunch": '241434',
+  "Reverse Crunch": '331434',
+  "Sit-Up": '332334',
+  "Decline Sit-Up": '444334',
+  "Ab Crunch Machine": '355433',
+  "Captain's Chair Leg Raise": '342434',
+  "Lying Leg Raise": '331324',
+  "V-Up": '321324',
+  "Oblique Crunch": '231434',
+  "Bicycle Crunch": '221434',
+  "Cable Woodchop": '334444',
+  "Dragon Flag": '421214',
+  "L-Sit": '121325',
+  "RKC Plank": '141534',
+  "Plank": '142534',
+  "Side Plank": '132534',
+  "Dead Bugs": '241534',
+  "Pallof Press": '134544',
+  "Bird Dog": '131534',
+  "Hollow Hold": '131424',
+  "Copenhagen Plank": '232334',
+  "Suitcase Carry": '135434',
+  "Turkish Get-Up": '223434',
+  "Kettlebell Windmill": '323334',
+  "Power Clean": '124324',
+  "Hang Clean": '124334',
+  "Clean and Press": '224324',
+  "Snatch": '114224',
+  "DB Snatch": '123334',
+  "Kettlebell Clean": '123334',
+  "Box Jump": '131333',
+  "Jump Squat": '232333',
+  "Medicine Ball Slam": '132443',
+};
+// name, height in cm → { parts, overall (out of 10), fit (1 to 5, or null when
+// height is mid or unknown), forYou (out of 10) }. null for cardio and stretches.
+function liftScore(name, cm) {
+  const d = LIFT_SCORES[name];
+  if (!d) return null;
+  const parts = {}; let sum = 0;
+  LIFT_SCORE_PARTS.forEach(([id, , weight], i) => { parts[id] = +d[i]; sum += +d[i] * weight; });
+  const overall = Math.round(sum * 20) / 10;
+  const band = heightBand(cm);
+  const fit = band === 'tall' ? +d[4] : band === 'short' ? +d[5] : null;
+  const forYou = fit ? Math.round((overall * 0.75 + fit * 2 * 0.25) * 10) / 10 : overall;
+  return { parts, overall, fit, forYou };
+}
+const LIFT_FIT_WORDS = ['', 'A poor fit', 'An awkward fit', 'An average fit', 'A good fit', 'A great fit'];
+// Best for you first; lifts with no score keep their order at the end.
+function liftScoreSort(list, cm) {
+  return (list || []).map((e, i) => ({ e, i, s: liftScore(e.name, cm)?.forYou ?? -1 })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.e);
 }
 // prefs: { fav: [names], avoid: [names] }. An exercise is in one list at most.
 function exercisePrefsToggle(prefs, name, list) {
@@ -21309,6 +21610,75 @@ const LIBRARY_GUIDES = {
   "Ankle Circles": { cues: ["Stand on one leg or sit, and lift the other foot off the floor", "Draw slow, full circles with your toes", "Move only at the ankle, keeping the shin still", "Reverse direction, then switch feet"], avoid: "Small, fast circles that skip the ends of the range" },
   "Wrist Pull Stretch": { cues: ["Hold one arm out in front with the elbow straight", "With the other hand, gently bend the wrist back, fingers toward you", "Hold, then bend it the other way, palm toward you", "Switch arms"], avoid: "Pulling on the fingertips, forcing past a mild stretch" },
   "Wrist Circles": { cues: ["Hold your arms out or clasp your hands together", "Roll your wrists in slow, full circles", "Keep your forearms still", "Reverse direction after each set"], avoid: "Rushing through tiny circles" },
+  "Smith Machine Bench Press": { cues: ["Set the bench so the bar comes down to your mid-chest", "Shoulder blades pinned back and down, feet planted", "Unhook, lower under control until the bar touches your chest", "Press up and re-hook only after the last rep"], avoid: "Bench placed so the bar lands on your neck or stomach" },
+  "Smith Machine Incline Press": { cues: ["Set the bench to 30 to 45 degrees under the bar", "Line the bar up with your upper chest", "Lower until it touches just below the collarbones", "Press up without letting your shoulders roll forward"], avoid: "Bench set too steep, elbows flared straight out" },
+  "Incline Machine Press": { cues: ["Set the seat so the handles start level with your upper chest", "Shoulder blades back against the pad", "Press up and slightly in until your arms are nearly straight", "Return slowly to a stretch across the upper chest"], avoid: "Shoulders lifting off the pad at the top" },
+  "Decline Machine Press": { cues: ["Set the seat so the handles line up with your lower chest", "Back and head against the pad", "Press down and forward until your arms are nearly straight", "Return slowly until your chest stretches"], avoid: "Leaning forward off the pad to finish the rep" },
+  "Low-to-High Cable Fly": { cues: ["Set both pulleys at the lowest position, one foot forward", "Start with your hands by your hips, palms forward", "Sweep your hands up and together to about chin height", "Lower slowly back along the same arc"], avoid: "Bending the elbows and curling the weight up" },
+  "High-to-Low Cable Fly": { cues: ["Set both pulleys above head height, one foot forward", "Keep a soft, fixed bend in your elbows", "Sweep your hands down and together in front of your hips", "Let your arms rise slowly until the chest stretches"], avoid: "Leaning over and pressing the handles down with bodyweight" },
+  "DB Pullover": { cues: ["Lie on a bench holding one dumbbell over your chest with both hands", "Keep a slight bend in your elbows that does not change", "Lower the dumbbell back behind your head until you feel a deep stretch", "Pull it back over your chest along the same arc"], avoid: "Bending the elbows more to turn it into a triceps extension" },
+  "Assisted Dips": { cues: ["Kneel or stand on the pad and grip the handles", "Shoulders pressed down away from your ears", "Lower until your upper arms are about level with the floor", "Press up and reduce the assistance over time"], avoid: "Using so much assistance that the pad does the work" },
+  "Sumo Deadlift": { cues: ["Take a wide stance with your toes turned out and shins close to the bar", "Grip inside your knees, chest up, hips low", "Push your knees out and the floor apart as you stand", "Lock out by squeezing your glutes, then lower along the same path"], avoid: "Knees caving in, hips shooting up first" },
+  "Pendlay Row": { cues: ["Hinge until your torso is level with the floor, back flat", "Start every rep with the bar resting on the floor", "Pull hard to your lower chest without raising your torso", "Lower it back to the floor and reset"], avoid: "Standing up as you pull, yanking with a rounded back" },
+  "Smith Machine Row": { cues: ["Hinge to about 45 degrees with a flat back, bar at arm's length", "Brace your abs and keep your knees soft", "Pull the bar to your lower ribs, elbows close to your sides", "Lower until your arms are straight"], avoid: "Standing up with each rep" },
+  "Wide-Grip Pull-Ups": { cues: ["Grip the bar well outside shoulder width, palms away", "Start from a full hang, then pull your shoulders down", "Drive your elbows down and out until your chin clears the bar", "Lower all the way under control"], avoid: "Half reps, shrugging the shoulders to the ears" },
+  "Wide-Grip Lat Pulldown": { cues: ["Grip the bar wider than your shoulders and lock your thighs under the pad", "Lean back slightly, chest up", "Pull the bar to your upper chest, elbows driving down and out", "Let it rise slowly until your arms are straight"], avoid: "Pulling behind the neck, leaning far back to row it" },
+  "Close-Grip Lat Pulldown": { cues: ["Use the close parallel handle, thighs locked under the pad", "Start with your arms fully stretched overhead", "Pull the handle to your upper chest, elbows close to your ribs", "Return slowly to a full stretch"], avoid: "Rocking back and forth to move the weight" },
+  "Underhand Lat Pulldown": { cues: ["Grip the bar at shoulder width with your palms facing you", "Chest up, slight lean back", "Pull the bar to your upper chest, elbows tight to your sides", "Return slowly to straight arms"], avoid: "Curling the bar down with the arms only" },
+  "Single-Arm Lat Pulldown": { cues: ["Sit or kneel under a high pulley with a single handle", "Start with your arm fully stretched and shoulder raised", "Pull your elbow down to your hip, leaning slightly toward that side", "Return slowly to a full stretch, then switch sides"], avoid: "Twisting your trunk to pull the weight" },
+  "Machine High Row": { cues: ["Set the seat so you can just reach the handles with straight arms", "Chest against the pad, feet flat", "Pull the handles down and back toward your ribs", "Return slowly to a full stretch overhead"], avoid: "Leaning back off the chest pad" },
+  "Machine Pullover": { cues: ["Set the seat so your shoulders line up with the machine pivot", "Elbows on the pads, hands resting lightly on the bar", "Drive your elbows down in an arc until the bar reaches your hips", "Return slowly until your arms are overhead"], avoid: "Pulling with your hands instead of pushing with your elbows" },
+  "Standing DB Shoulder Press": { cues: ["Stand tall with the dumbbells at ear height, forearms vertical", "Squeeze your glutes and keep your ribs down", "Press up until your arms are straight, biceps by your ears", "Lower to ear height under control"], avoid: "Leaning back and turning it into an incline press" },
+  "Push Press": { cues: ["Start with the weight at your shoulders, feet hip width", "Dip a few inches by bending your knees, torso upright", "Drive up hard with your legs and let that carry the weight overhead", "Lock out, then lower it back to your shoulders under control"], avoid: "Dipping forward onto your toes, pressing before the legs finish" },
+  "Smith Machine Shoulder Press": { cues: ["Set an upright bench so the bar passes just in front of your face", "Grip a little wider than your shoulders", "Lower the bar to about chin height", "Press up until your arms are straight"], avoid: "Bench too far forward, so the bar comes down behind your head" },
+  "Machine Lateral Raise": { cues: ["Set the seat so your shoulders line up with the machine pivots", "Elbows or forearms against the pads", "Raise your arms out to the sides to shoulder height", "Lower slowly without letting the stack rest"], avoid: "Shrugging the weight up with your traps" },
+  "Cable Rear Delt Fly": { cues: ["Set both pulleys at about head height and cross the cables, one in each hand", "Step back with your arms out in front, elbows soft", "Pull your hands out and back until your arms are in line with your shoulders", "Return slowly until your hands cross again"], avoid: "Bending the elbows and rowing the handles back" },
+  "Spider Curl": { cues: ["Lie chest-down on an incline bench with your arms hanging straight down", "Keep your upper arms vertical and still", "Curl the bar up and squeeze hard at the top", "Lower slowly to straight arms"], avoid: "Swinging the elbows back to help" },
+  "Reverse Curl": { cues: ["Hold the bar with your palms facing down, hands shoulder width", "Elbows pinned to your sides", "Curl the bar up, keeping your wrists straight", "Lower slowly to straight arms"], avoid: "Wrists bending back, elbows drifting forward" },
+  "Zottman Curl": { cues: ["Curl the dumbbells up with your palms facing up", "At the top, turn your palms to face down", "Lower slowly in that palms-down position", "Turn your palms up again at the bottom and repeat"], avoid: "Rushing the slow lowering, which is the point of the lift" },
+  "Machine Preacher Curl": { cues: ["Set the seat so your armpits sit at the top edge of the pad", "Upper arms flat on the pad, elbows in line with the pivot", "Curl the handles up and squeeze", "Lower slowly, stopping just short of fully straight"], avoid: "Hips lifting off the seat to heave the weight" },
+  "Rope Hammer Curl": { cues: ["Attach a rope to a low pulley and hold it with your palms facing each other", "Elbows at your sides, a small step back from the stack", "Curl the rope up toward your shoulders", "Lower slowly, keeping tension the whole way"], avoid: "Elbows swinging forward, leaning back" },
+  "Reverse Wrist Curl": { cues: ["Rest your forearms on a bench or your thighs, palms down", "Let your hands drop toward the floor", "Lift the backs of your hands as high as they go", "Lower slowly"], avoid: "Lifting the forearms off the support" },
+  "DB Overhead Triceps Extension": { cues: ["Sit tall and hold one dumbbell overhead with both hands", "Keep your elbows pointing forward and close to your head", "Lower the dumbbell behind your head until your triceps stretch", "Press back up to straight arms"], avoid: "Elbows flaring wide, arching the lower back" },
+  "Single-Arm Cable Pushdown": { cues: ["Stand facing a high pulley with a single handle", "Elbow pinned to your side", "Push down until your arm is straight and squeeze", "Let it rise slowly to just above 90 degrees, then switch arms"], avoid: "Leaning over the handle, the elbow drifting back" },
+  "Machine Triceps Dip": { cues: ["Sit back against the pad and grip the handles beside your hips", "Keep your elbows close to your body", "Press down until your arms are straight", "Return slowly until your elbows are at about 90 degrees"], avoid: "Shoulders shrugging up toward your ears" },
+  "Smith Machine Squat": { cues: ["Set the bar on your upper back and place your feet slightly in front of it", "Unhook and brace your abs", "Sit straight down until your thighs are at least level", "Drive up through your whole foot"], avoid: "Feet directly under the bar, heels lifting" },
+  "Pendulum Squat": { cues: ["Shoulders under the pads, back flat against the pad", "Feet shoulder width, low to middle of the platform", "Lower as deep as you can keep your heels down", "Drive up without locking your knees hard"], avoid: "Hips lifting off the pad at the bottom" },
+  "Belt Squat": { cues: ["Clip the belt around your hips and stand over the attachment", "Hold the handles lightly for balance, chest tall", "Sit straight down between your hips to full depth", "Stand up by pushing the floor away"], avoid: "Leaning on the handles and pulling yourself up" },
+  "Single-Leg Leg Press": { cues: ["Place one foot in the middle of the platform, the other on the floor", "Lower until your knee is deeply bent, hips flat on the seat", "Press up without locking the knee hard", "Finish the set, then switch legs"], avoid: "Hips twisting or lifting off the seat" },
+  "Barbell Lunge": { cues: ["Bar on your upper back, feet hip width", "Step forward far enough that the front shin stays close to vertical", "Lower the back knee to just above the floor", "Push off the front foot to return, then switch legs"], avoid: "Short steps, the torso folding forward" },
+  "Sissy Squat": { cues: ["Hold a post lightly for balance and rise onto the balls of your feet", "Lean back and let your knees travel forward", "Keep hips and shoulders in one straight line as you lower", "Squeeze your quads to come back up"], avoid: "Bending at the hips, dropping deeper than your knees tolerate" },
+  "Leg Press Calf Raise": { cues: ["Sit in the leg press with the balls of your feet on the bottom edge of the platform", "Keep your knees almost straight and the safeties on", "Let your heels sink for a full stretch", "Press through your toes as far as you can and pause"], avoid: "Bouncing, bending the knees to help" },
+  "Smith Machine Calf Raise": { cues: ["Stand on a step or plate under the bar with the balls of your feet", "Bar on your upper back, knees straight", "Lower your heels for a full stretch", "Rise as high as you can and pause"], avoid: "Short, bouncing reps" },
+  "Tibialis Raise": { cues: ["Stand with your back against a wall and your feet about a foot in front", "Keep your legs straight", "Pull your toes up toward your shins as high as they go", "Lower slowly and repeat"], avoid: "Bending the knees, rushing the reps" },
+  "Hip Adduction Machine": { cues: ["Sit back against the pad with the pads on the inside of your knees", "Start as wide as is comfortable", "Squeeze your knees together and pause", "Open slowly without letting the stack rest"], avoid: "Starting wider than your groin tolerates, rocking the torso" },
+  "Stiff-Leg Deadlift": { cues: ["Stand tall with the bar at your thighs, knees almost straight", "Push your hips back and lower the bar close to your legs", "Go as low as your hamstrings allow with a flat back", "Drive your hips forward to stand"], avoid: "Rounding the back to reach the floor" },
+  "DB Romanian Deadlift": { cues: ["Hold the dumbbells in front of your thighs, knees soft", "Push your hips straight back, dumbbells sliding down your legs", "Stop when your hamstrings are fully stretched, back flat", "Squeeze your glutes to stand"], avoid: "Squatting it down, letting the dumbbells drift forward" },
+  "Glute-Ham Raise": { cues: ["Set the pad just above your knees with your feet locked in", "Start upright, body straight from knee to head", "Lower forward under control until you are level", "Pull back up by driving your knees into the pad and curling with your hamstrings"], avoid: "Folding at the hips to make it easier" },
+  "Reverse Hyper": { cues: ["Lie face down on the pad with your hips at the edge and hold the handles", "Let your legs hang, feet in the strap or against the roller", "Raise your legs until they are in line with your body", "Lower slowly without swinging"], avoid: "Swinging the weight, arching hard at the top" },
+  "Kneeling Leg Curl": { cues: ["Kneel one leg on the pad with the other heel under the roller", "Lean on the front pad with your hips square", "Curl your heel toward your glute and squeeze", "Lower slowly, finish the set, then switch legs"], avoid: "Hips lifting or twisting to help" },
+  "Hip Thrust Machine": { cues: ["Sit with your upper back on the pad and the belt across your hips", "Feet flat, shins vertical at the top", "Drive your hips up until your body is level and squeeze your glutes", "Lower under control"], avoid: "Arching the lower back instead of finishing with the glutes" },
+  "Toes-to-Bar": { cues: ["Hang from the bar with your shoulders pulled down", "Press down on the bar and curl your hips up", "Bring your toes to the bar, bending the knees if you need to", "Lower under control without swinging"], avoid: "Swinging for momentum, dropping the legs" },
+  "Cable Woodchop": { cues: ["Stand side-on to a high pulley and hold the handle with both hands", "Turn your shoulders and pull the handle down and across to the opposite hip", "Let your back foot pivot, arms staying long", "Return slowly, finish the set, then switch sides"], avoid: "Pulling with the arms only, with no turn from the trunk" },
+  "Dragon Flag": { cues: ["Lie on a bench and hold it behind your head", "Lift your whole body up onto your shoulders in one straight line", "Lower slowly, staying rigid from shoulders to feet", "Stop before your back arches, then raise again"], avoid: "Bending at the hips, lower back sagging" },
+  "L-Sit": { cues: ["Sit with your hands on the floor or parallel bars beside your hips", "Press down until your arms are straight and your hips lift", "Hold your legs straight out in front, level with your hips", "Keep your shoulders pressed down and breathe"], avoid: "Shoulders shrugging up, legs dropping" },
+  "Hollow Hold": { cues: ["Lie on your back and press your lower back into the floor", "Lift your shoulders and legs a few inches, arms overhead", "Hold a shallow banana shape and breathe", "Bend your knees or lower your arms to make it easier"], avoid: "Lower back lifting off the floor" },
+  "Copenhagen Plank": { cues: ["Lie on your side with your top leg on a bench and your elbow under your shoulder", "Lift your hips until your body is one straight line", "Bring the bottom leg up to meet the bench", "Hold, then switch sides"], avoid: "Hips sagging or rolling forward" },
+  "Suitcase Carry": { cues: ["Pick up one heavy dumbbell or kettlebell like a deadlift", "Stand tall without leaning toward or away from the weight", "Walk with short, even steps", "Set it down, switch hands and walk back"], avoid: "Leaning to the side, shrugging the loaded shoulder" },
+  "Turkish Get-Up": { cues: ["Lie down holding the kettlebell straight up, that knee bent", "Keep your eyes on the bell and roll up to your elbow, then your hand", "Lift your hips, sweep the straight leg back to a kneel, then stand", "Reverse every step to lie back down"], avoid: "Rushing, letting the arm bend or drift" },
+  "Kettlebell Windmill": { cues: ["Press the kettlebell overhead and turn your feet away from it", "Keep your eyes on the bell and push your hip out toward that side", "Slide your free hand down the inside of your front leg", "Stand back up by driving the hip through"], avoid: "Bending the overhead arm, rounding the back" },
+  "Power Clean": { cues: ["Start like a deadlift with your shoulders over the bar", "Stand up fast and extend hard through hips, knees and ankles", "Shrug, then pull yourself under and catch the bar on your shoulders, elbows high", "Stand tall, then lower the bar to your thighs and to the floor"], avoid: "Pulling with the arms early, catching with elbows down" },
+  "Hang Clean": { cues: ["Stand tall with the bar, then hinge until it is just above your knees", "Jump straight up, extending hips, knees and ankles", "Pull yourself under and catch the bar on your shoulders, elbows high", "Stand up, lower the bar to your thighs and reset"], avoid: "Curling the bar up with the arms" },
+  "Clean and Press": { cues: ["Clean the bar from the floor to your shoulders", "Reset your feet and brace", "Press the bar overhead until your arms are straight", "Lower to your shoulders, then to the floor"], avoid: "Leaning back hard to finish the press" },
+  "Snatch": { cues: ["Take a wide grip with your shoulders over the bar and your back flat", "Stand up fast and extend hard through hips, knees and ankles", "Pull yourself under and catch the bar overhead with straight arms", "Stand up, then lower it under control"], avoid: "Learning it heavy; this lift needs coaching and light practice first" },
+  "DB Snatch": { cues: ["Stand over one dumbbell with your feet a little wider than your hips", "Hinge and grip it with a flat back", "Jump up and pull the dumbbell close to your body", "Punch it overhead to a straight arm, lower it and switch hands"], avoid: "Swinging the dumbbell out in a wide arc" },
+  "Kettlebell Clean": { cues: ["Hike the kettlebell back between your legs", "Snap your hips and keep your elbows close to your ribs", "Let the bell roll around your hands into the rack at your chest", "Drop it back between your legs and repeat"], avoid: "Letting the bell flip over and bang your forearms" },
+  "Box Jump": { cues: ["Stand a short step from a box you can clear easily", "Swing your arms back, then jump and land softly with your whole foot on the box", "Land in a shallow squat, knees over toes", "Stand tall and step down, never jump down"], avoid: "Picking a box so high you land in a deep tuck" },
+  "Jump Squat": { cues: ["Stand with your feet shoulder width", "Dip to a quarter squat and jump as high as you can", "Land softly through the balls of your feet into the next dip", "Reset your balance between reps if you need to"], avoid: "Landing stiff-legged, knees caving in" },
+  "Medicine Ball Slam": { cues: ["Stand tall and lift the ball overhead, rising onto your toes", "Throw it into the floor just in front of your feet as hard as you can", "Follow through by hinging at the hips", "Catch it on the bounce or pick it up and repeat"], avoid: "Using a ball that bounces back into your face" },
+  "Assault Bike": { cues: ["Set the seat so your knee is slightly bent at the bottom of the stroke", "Push and pull the handles in time with your legs", "Sit tall and keep your grip relaxed", "Use short hard efforts with easy pedaling between"], avoid: "Sprinting flat out on the first interval" },
+  "SkiErg": { cues: ["Stand facing the machine with your arms reaching up to the handles", "Pull down by hinging at the hips and bending your knees slightly", "Finish with your hands past your thighs", "Stand tall and reach up again in one smooth rhythm"], avoid: "Pulling with the arms only" },
+  "Battle Ropes": { cues: ["Hold one rope end in each hand in a quarter squat", "Keep your back flat and your abs braced", "Whip your arms up and down to send waves to the anchor", "Work in short bursts with rest between"], avoid: "Standing upright and using only the wrists" },
   "Sled Push": { cues: ["Arms straight or bent, body leaning at about 45 degrees", "Back flat, hips low", "Drive with short, powerful steps", "Keep the sled moving"], avoid: "Standing upright and pushing with the arms" },
 };
 // Demos linked live (media © Gym visual). Nothing is stored in the app: each
@@ -21384,6 +21754,63 @@ const EXERCISE_DEMOS = {
   "Stair Climber": { id: "j9Q5crt", n: "2311" }, // walking on stepmill
   "Hip Flexor Stretch": { id: "tFGKm99", n: "1564" }, // intermediate hip flexor and quad stretch
   "Pallof Press": { id: "9pa4H5m", n: "0979" }, // band horizontal pallof press
+  "Smith Machine Bench Press": { id: "trqKQv2", n: "0748" },
+  "Smith Machine Incline Press": { id: "5v7KYld", n: "0757" },
+  "Incline Machine Press": { id: "jHAnWmT", n: "1299" },
+  "Decline Machine Press": { id: "vsVoPHt", n: "1300" },
+  "Low-to-High Cable Fly": { id: "FVmZVhk", n: "0179" },
+  "High-to-Low Cable Fly": { id: "UKWTJWR", n: "1269" },
+  "DB Pullover": { id: "9XjtHvS", n: "0375" },
+  "Assisted Dips": { id: "PAgTVaK", n: "0009" },
+  "Sumo Deadlift": { id: "KgI0tqW", n: "0117" },
+  "Pendlay Row": { id: "r0z6xzQ", n: "3017" },
+  "Smith Machine Row": { id: "ZX9UZmj", n: "1359" },
+  "Wide-Grip Pull-Ups": { id: "Qqi7bko", n: "1429" },
+  "Wide-Grip Lat Pulldown": { id: "eYnzaCm", n: "0150" },
+  "Close-Grip Lat Pulldown": { id: "rkg41Fb", n: "0818" },
+  "Underhand Lat Pulldown": { id: "xBYcQHj", n: "0245" },
+  "Single-Arm Lat Pulldown": { id: "U5INZY6", n: "3563" },
+  "Machine High Row": { id: "nZZZy9m", n: "0581" },
+  "Machine Pullover": { id: "4U7iLb5", n: "2285" },
+  "Standing DB Shoulder Press": { id: "A6wtbuL", n: "0426" },
+  "Push Press": { id: "FS63wTN", n: "1700" },
+  "Smith Machine Shoulder Press": { id: "xUwnBMT", n: "0765" },
+  "Machine Lateral Raise": { id: "17lJ1kr", n: "0584" },
+  "Cable Rear Delt Fly": { id: "P5p0j8B", n: "0225" },
+  "Spider Curl": { id: "Ye5Qxb0", n: "0454" },
+  "Reverse Curl": { id: "xNrS20v", n: "0080" },
+  "Zottman Curl": { id: "kXaIn5A", n: "0439" },
+  "Machine Preacher Curl": { id: "b6hQYMb", n: "0592" },
+  "Rope Hammer Curl": { id: "HPlPoQA", n: "0165" },
+  "Reverse Wrist Curl": { id: "BLCvwr2", n: "0385" },
+  "DB Overhead Triceps Extension": { id: "kont8Ut", n: "2188" },
+  "Single-Arm Cable Pushdown": { id: "qRZ5S1N", n: "1723" },
+  "Machine Triceps Dip": { id: "BRImeP8", n: "1451" },
+  "Smith Machine Squat": { id: "jFtipLl", n: "0770" },
+  "Single-Leg Leg Press": { id: "WWD6FzI", n: "1425" },
+  "Barbell Lunge": { id: "t8iSghb", n: "0054" },
+  "Sissy Squat": { id: "xdYPUtE", n: "1489" },
+  "Leg Press Calf Raise": { id: "ykHcWme", n: "1391" },
+  "Smith Machine Calf Raise": { id: "6MaEjVA", n: "0773" },
+  "Hip Adduction Machine": { id: "oHsrypV", n: "0598" },
+  "Stiff-Leg Deadlift": { id: "hrVQWvE", n: "0116" },
+  "DB Romanian Deadlift": { id: "rR0LJzx", n: "1459" },
+  "Glute-Ham Raise": { id: "Vvwjz6N", n: "3193" },
+  "Reverse Hyper": { id: "Krmb3cB", n: "0593" },
+  "Kneeling Leg Curl": { id: "nnmCTLN", n: "0582" },
+  "Cable Woodchop": { id: "fhZQPlV", n: "0862" },
+  "L-Sit": { id: "UpWmA5E", n: "3419" },
+  "Copenhagen Plank": { id: "VO2qeJg", n: "1775" },
+  "Turkish Get-Up": { id: "Ha7SZ3y", n: "0551" },
+  "Kettlebell Windmill": { id: "9Tkqa9O", n: "0554" },
+  "Power Clean": { id: "SiWCcTN", n: "0648" },
+  "Clean and Press": { id: "SGY8Zui", n: "0028" },
+  "DB Snatch": { id: "6pTkI99", n: "3888" },
+  "Kettlebell Clean": { id: "7Ba7bQ2", n: "0552" },
+  "Jump Squat": { id: "LIlE5Tn", n: "0514" },
+  "Medicine Ball Slam": { id: "oHg8eop", n: "1354" },
+  "SkiErg": { id: "vpQaQkH", n: "2142" },
+  "Battle Ropes": { id: "RJa4tCo", n: "0128" },
   "Crunch": { id: "TFqbd8t", n: "0274" }, // crunch floor
   "Reverse Crunch": { id: "nCU1Ekp", n: "0872" }, // reverse crunch
   "Sit-Up": { id: "Bn6TXyO", n: "0735" }, // sit-up v. 2

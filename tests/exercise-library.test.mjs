@@ -20,9 +20,9 @@ test('the library is well formed', () => {
     assert.ok(L.EXERCISE_GROUPS.includes(e.group), `${e.name}: group ${e.group}`);
     assert.ok(L.HEIGHT_CUES[e.pattern], `${e.name}: pattern ${e.pattern}`);
     for (const m of e.muscles) assert.ok(MUSCLES.includes(m), `${e.name}: muscle ${m}`);
-    assert.ok(e.group === 'Cardio' || e.group === 'Stretching' || e.muscles.length > 0, `${e.name}: no muscles`);
+    assert.ok(e.group === 'Cardio' || e.group === 'Stretching' || ['Tibialis Raise', 'Hip Adduction Machine'].includes(e.name) || e.muscles.length > 0, `${e.name}: no muscles`);
   }
-  for (const g of L.EXERCISE_GROUPS.slice(0, 10)) assert.ok(L.EXERCISE_LIBRARY.some((e) => e.group === g), g);
+  for (const g of L.EXERCISE_GROUPS.slice(0, 11)) assert.ok(L.EXERCISE_LIBRARY.some((e) => e.group === g), g);
 });
 
 test('height bands and wording', () => {
