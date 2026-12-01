@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -103,6 +103,62 @@ test('the picker searches and filters, with favorites first and least favorites 
   assert.deepEqual(P.pickerList(all, { group: 'Chest' }).map((e) => e.name), ['Dips']);
   assert.deepEqual(P.pickerList(all, { only: ['Dips', 'Back Squat'] }).map((e) => e.name), ['Back Squat', 'Dips']);
   assert.deepEqual(P.pickerList(all, { q: 'zzz' }), []); assert.deepEqual(P.pickerList(undefined), []);
+});
+
+test('volume ramp: sets climb evenly from the start to the goal', () => {
+  const r = P.planRampClean({ to: 6, weeks: 8 }, 3, '2026-12-01');
+  assert.deepEqual(r, { from: 3, to: 6, weeks: 8, start: '2026-12-01' });
+  assert.deepEqual([0, 1, 2, 3, 5, 6, 7, 8, 30].map((w) => P.planRampSetsAt(r, w)), [3, 3, 3, 4, 4, 5, 5, 6, 6]);
+  assert.deepEqual(P.planRampSteps(r), [{ week: 1, sets: 3 }, { week: 4, sets: 4 }, { week: 7, sets: 5 }, { week: 9, sets: 6 }]);
+  assert.equal(P.planRampText(r), '3 → 6 sets over 8 weeks');
+  // one week: straight to the goal after week 1
+  assert.deepEqual(P.planRampSteps(P.planRampClean({ to: 5, weeks: 1 }, 3, '2026-12-01')), [{ week: 1, sets: 3 }, { week: 2, sets: 5 }]);
+  // not a ramp: no goal above the start, or no weeks
+  assert.equal(P.planRampClean({ to: 3, weeks: 6 }, 3, '2026-12-01'), null);
+  assert.equal(P.planRampClean({ to: 5, weeks: 0 }, 3, '2026-12-01'), null);
+  assert.equal(P.planRampClean(null, 3, '2026-12-01'), null);
+  assert.equal(P.planRampClean({ to: 99, weeks: 99, start: 'x' }, 3, '2026-12-01').to, 20);
+  assert.equal(P.planRampClean({ to: 5, weeks: 4, start: '2026-11-01' }, 3, '2026-12-01').start, '2026-11-01');
+  assert.equal(P.planRampSetsAt(null, 2), null); assert.deepEqual(P.planRampSteps(null), []);
+});
+
+test('volume ramp: weeks are counted from the start date', () => {
+  assert.equal(P.planRampWeek('2026-12-01', '2026-12-01'), 0); assert.equal(P.planRampWeek('2026-12-01', '2026-12-07'), 0);
+  assert.equal(P.planRampWeek('2026-12-01', '2026-12-08'), 1); assert.equal(P.planRampWeek('2026-12-01', '2027-01-26'), 8);
+  assert.equal(P.planRampWeek('2026-12-01', '2026-11-01'), 0); // not started yet
+  assert.equal(P.planRampWeek('bad', '2026-12-01'), 0);
+});
+
+test('volume ramp: the running plan gets this week\'s sets, and saving keeps the ramp', () => {
+  const soft = () => false;
+  const draft = { 1: { name: 'Legs', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Leg Press', sets: 3, reps: '10-12', ramp: { to: 6, weeks: 8, start: '2026-12-01' } }, { name: 'Leg Extension', sets: 3, reps: '12-15' }, { name: 'Calf Raises', sets: 4, reps: '10', ramp: { to: 4, weeks: 4 } }] }] } };
+  const plan = P.planClean(draft, soft, '2026-12-01');
+  const ex = plan[1].blocks[0].exercises;
+  assert.deepEqual(ex[0].ramp, { from: 3, to: 6, weeks: 8, start: '2026-12-01' });
+  assert.equal(ex[1].ramp, undefined); assert.equal(ex[2].ramp, undefined); // a goal equal to the start is dropped
+  const before = JSON.stringify(plan);
+  const wk1 = P.planRampApply(plan, '2026-12-03'), wk4 = P.planRampApply(plan, '2026-12-23'), done = P.planRampApply(plan, '2027-03-01');
+  assert.equal(JSON.stringify(plan), before);
+  assert.equal(wk1[1].blocks[0].exercises[0].sets, 3); assert.equal(wk4[1].blocks[0].exercises[0].sets, 4); assert.equal(done[1].blocks[0].exercises[0].sets, 6);
+  assert.equal(wk4[1].blocks[0].exercises[0].rampNote, 'Volume ramp, week 4 of 8: 4 sets now, building to 6.');
+  assert.equal(done[1].blocks[0].exercises[0].rampNote, 'Volume ramp finished: holding at 6 sets.');
+  assert.equal(wk4[1].blocks[0].exercises[1].sets, 3); assert.equal(wk4[1].blocks[0].exercises[1].rampNote, undefined);
+  // running it twice changes nothing, and a plan with no ramps is handed back untouched
+  assert.equal(JSON.stringify(P.planRampApply(wk4, '2026-12-23')), JSON.stringify(wk4));
+  const plain = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Dips', sets: 3, reps: '8' }] }] } }, soft, '2026-12-01');
+  assert.equal(P.planRampApply(plain, '2026-12-23'), plain);
+  assert.equal(P.planRampApply(null, '2026-12-23'), null);
+  // opening the ramped plan in the builder puts sets back to the start, and saving does not move the goalposts
+  const base = P.planRampBase(done);
+  assert.equal(base[1].blocks[0].exercises[0].sets, 3); assert.equal(base[1].blocks[0].exercises[0].rampNote, undefined);
+  assert.deepEqual(P.planClean(base, soft, '2027-03-01')[1].blocks[0].exercises[0].ramp, { from: 3, to: 6, weeks: 8, start: '2026-12-01' });
+  assert.equal(P.planClean(done, soft, '2027-03-01')[1].blocks[0].exercises[0].rampNote, undefined);
+});
+
+test('the one-line summary of an exercise row', () => {
+  assert.equal(P.planExerciseLine({ sets: 3, reps: '10-12', rpe: '8', ramp: { to: 6 } }), '3 × 10-12 · RPE 8 · ramps to 6');
+  assert.equal(P.planExerciseLine({ sets: 1, reps: '20 min', track: false, rpe: '8' }), '1 × 20 min');
+  assert.equal(P.planExerciseLine({}), '1 × 10');
 });
 
 console.log(`\n${n} plan builder tests passed`);

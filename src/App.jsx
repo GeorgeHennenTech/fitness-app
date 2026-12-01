@@ -269,7 +269,8 @@ const DEFAULT_SCHEDULE_NAME = 'Seth Weekly v6 (default)';
 // External store for the active schedule. Components subscribe via useSchedule().
 const _scheduleListeners = new Set();
 function setActiveSchedule(s) {
-  SCHEDULE = s || DEFAULT_SCHEDULE;
+  // Exercises on a volume ramp run at this week's sets.
+  SCHEDULE = planRampApply(s || DEFAULT_SCHEDULE, today());
   _scheduleListeners.forEach((fn) => fn());
 }
 function useSchedule() {
@@ -3911,7 +3912,7 @@ function planReps(reps) {
   return a > 0 && b >= a ? { repMin: a, repMax: b } : {};
 }
 // One exercise as the app expects it. Lifts with a rep count are tracked (weights logged); timed work, cardio and warm-ups are tick-only.
-function planExercise(raw, softBlock, softExercise) {
+function planExercise(raw, softBlock, softExercise, todayStr) {
   const name = String(raw?.name ?? '').trim();
   if (!name) return null;
   const sets = Math.min(20, Math.max(1, Math.round(Number(raw.sets)) || 1));
@@ -3919,20 +3920,22 @@ function planExercise(raw, softBlock, softExercise) {
   const r = planReps(reps);
   const track = raw.track === true || (raw.track !== false && !softBlock && !softExercise && r.repMin > 0);
   const out = { ...raw, name, sets, reps, track };
-  delete out.repMin; delete out.repMax;
+  delete out.repMin; delete out.repMax; delete out.rampNote;
+  const ramp = planRampClean(raw.ramp, sets, todayStr || new Date().toISOString().slice(0, 10));
+  if (ramp) out.ramp = ramp; else delete out.ramp;
   if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
   return out;
 }
 // A draft made safe to save: seven days, tidy names, no empty rows.
 // isSoft(name) says an exercise is cardio or mobility, so it is not tracked by weight.
-function planClean(data, isSoft) {
+function planClean(data, isSoft, todayStr) {
   const out = {};
   for (let i = 1; i <= 7; i++) {
     const d = data?.[i] || planBlankDay('rest');
     const type = ['lift', 'cardio', 'rest'].includes(d.type) ? d.type : 'rest';
     const blocks = (Array.isArray(d.blocks) ? d.blocks : []).map((b) => {
       const soft = /warm|cool|posture|stretch|mobility|reset|cardio/i.test(b?.name || '');
-      return { name: String(b?.name ?? '').trim() || 'Block', exercises: (Array.isArray(b?.exercises) ? b.exercises : []).map((e) => planExercise(e, soft, isSoft ? isSoft(String(e?.name ?? '')) : false)).filter(Boolean) };
+      return { name: String(b?.name ?? '').trim() || 'Block', exercises: (Array.isArray(b?.exercises) ? b.exercises : []).map((e) => planExercise(e, soft, isSoft ? isSoft(String(e?.name ?? '')) : false, todayStr)).filter(Boolean) };
     }).filter((b) => b.exercises.length > 0);
     out[i] = { ...d, name: String(d.name ?? '').trim() || (type === 'rest' ? 'Rest' : type === 'cardio' ? 'Cardio' : 'Lift'), type, focus: String(d.focus ?? '').trim(), duration: Math.min(300, Math.max(5, Math.round(Number(d.duration)) || 60)), blocks };
   }
@@ -3979,6 +3982,70 @@ function planVolumeRows(total, targets) {
     const sets = Math.round((total?.[m] || 0) * 10) / 10, t = targets[m];
     return { muscle: m, sets, min: t.min, max: t.max, status: sets < t.min ? 'under' : sets > t.max ? 'over' : 'ok' };
   }).sort((a, b) => (a.status === b.status ? 0 : a.status === 'under' ? -1 : b.status === 'under' ? 1 : a.status === 'over' ? -1 : 1) || (a.min - a.sets < b.min - b.sets ? 1 : -1));
+}
+// Per-exercise volume ramp: start at `sets`, reach `to` sets after `weeks`
+// weeks, adding the extra sets evenly along the way. Kept on the exercise as
+// ramp: { from, to, weeks, start: 'YYYY-MM-DD' }.
+function planRampClean(raw, sets, todayStr) {
+  if (!raw) return null;
+  const from = Math.min(20, Math.max(1, Math.round(Number(sets)) || 1));
+  const to = Math.min(20, Math.round(Number(raw.to)) || 0), weeks = Math.min(52, Math.max(1, Math.round(Number(raw.weeks)) || 0));
+  if (!(to > from) || !(Number(raw.weeks) >= 1)) return null;
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.start || '')) ? raw.start : todayStr;
+  return { from, to, weeks, start };
+}
+// Whole weeks from start to today, never negative.
+function planRampWeek(start, todayStr) {
+  const a = Date.parse(`${start}T00:00:00Z`), b = Date.parse(`${todayStr}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.max(0, Math.floor((b - a) / (7 * 86400000)));
+}
+// Sets to do in a given week of the ramp (week 0 is the first week).
+function planRampSetsAt(ramp, week) {
+  if (!ramp) return null;
+  if (week >= ramp.weeks) return ramp.to;
+  return ramp.from + Math.floor(((ramp.to - ramp.from) * Math.max(0, week)) / ramp.weeks + 1e-9);
+}
+// The weeks where the set count changes: [{ week (1-based), sets }].
+function planRampSteps(ramp) {
+  if (!ramp) return [];
+  const out = [];
+  for (let w = 0; w <= ramp.weeks; w++) { const s = planRampSetsAt(ramp, w); if (!out.length || out[out.length - 1].sets !== s) out.push({ week: w + 1, sets: s }); }
+  return out;
+}
+// "3 → 6 sets over 8 weeks"
+function planRampText(ramp) { return ramp ? `${ramp.from} → ${ramp.to} sets over ${ramp.weeks} week${ramp.weeks === 1 ? '' : 's'}` : ''; }
+// The plan as it should run today: ramping exercises get this week's sets and
+// a line saying where they are. Safe to run on a plan that was already ramped.
+function planRampApply(data, todayStr) {
+  if (!data || typeof data !== 'object') return data;
+  let any = false;
+  const out = {};
+  for (const k of Object.keys(data)) {
+    const d = data[k];
+    if (!d || !Array.isArray(d.blocks)) { out[k] = d; continue; }
+    out[k] = { ...d, blocks: d.blocks.map((b) => ({ ...b, exercises: (b.exercises || []).map((e) => {
+      if (!e?.ramp || !(e.ramp.to > e.ramp.from)) return e;
+      any = true;
+      const week = planRampWeek(e.ramp.start, todayStr), sets = planRampSetsAt(e.ramp, week);
+      const done = week >= e.ramp.weeks;
+      return { ...e, sets, rampNote: done ? `Volume ramp finished: holding at ${e.ramp.to} sets.` : `Volume ramp, week ${week + 1} of ${e.ramp.weeks}: ${sets} set${sets === 1 ? '' : 's'} now, building to ${e.ramp.to}.` };
+    }) })) };
+  }
+  return any ? out : data;
+}
+// The plan with every ramping exercise back at its starting sets, for editing.
+function planRampBase(data) {
+  const next = JSON.parse(JSON.stringify(data || {}));
+  for (const k of Object.keys(next)) for (const b of next[k]?.blocks || []) for (const e of b.exercises || []) { if (e?.ramp?.from) e.sets = e.ramp.from; delete e.rampNote; }
+  return next;
+}
+// One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
+function planExerciseLine(e) {
+  const parts = [`${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
+  if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
+  if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
+  return parts.join(' · ');
 }
 // The picker's list: search and group filter, favorites first, least favorites last.
 function pickerList(all, { q = '', group = '', only = null, prefs = null } = {}) {
@@ -4204,18 +4271,38 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
   );
 }
 
+// A number with − and + either side, big enough to tap.
+function PlanStepper({ value, onChange, min = 1, max = 20, ...rest }) {
+  return (
+    <div className="flex items-center bg-stone-950 border border-stone-800 rounded-md">
+      <button onClick={() => onChange(Math.max(min, (Number(value) || min) - 1))} aria-label="One fewer" className="px-3 py-2 text-stone-400"><Minus size={14} /></button>
+      <input type="number" inputMode="numeric" value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...rest} className="w-10 bg-transparent text-center mono text-base text-stone-100 focus:outline-none" />
+      <button onClick={() => onChange(Math.min(max, (Number(value) || 0) + 1))} aria-label="One more" className="px-3 py-2 text-stone-400"><Plus size={14} /></button>
+    </div>
+  );
+}
 // The editor for one plan. Nothing is saved until you tap a save button.
+// One day is on screen at a time and one exercise is open at a time, so the
+// page stays short: everything else is a one-line row.
+const PLAN_TYPE_STYLE = {
+  lift: { dot: 'bg-amber-400', text: 'text-amber-300', on: 'bg-amber-400 text-stone-950', edge: 'border-l-amber-400' },
+  cardio: { dot: 'bg-sky-400', text: 'text-sky-300', on: 'bg-sky-400 text-stone-950', edge: 'border-l-sky-400' },
+  rest: { dot: 'bg-stone-600', text: 'text-stone-500', on: 'bg-stone-600 text-stone-50', edge: 'border-l-stone-600' },
+};
 function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [name, setName] = useState(entry.name || '');
   const [folder, setFolder] = useState(entry.folder || '');
-  const [data, setData] = useState(() => JSON.parse(JSON.stringify(entry.data || planBlank())));
+  const [data, setData] = useState(() => planRampBase(entry.data || planBlank()));
   const [day, setDay] = useState(1);
   const [tried, setTried] = useState(false);
   const [pickFor, setPickFor] = useState(null);   // block index the library is adding to
-  const [more, setMore] = useState(null);         // `${block}:${exercise}` whose extra options are open
+  const [openEx, setOpenEx] = useState(null);     // `${block}:${exercise}` being edited
+  const [dayOpts, setDayOpts] = useState(false);
   const [showVolume, setShowVolume] = useState(false);
   const d = data[day] || planBlankDay('rest');
+  const style = PLAN_TYPE_STYLE[d.type] || PLAN_TYPE_STYLE.rest;
   const edit = (fn) => setData((cur) => planEdit(cur, day, fn));
+  const goDay = (i) => { setDay(i); setOpenEx(null); setDayOpts(false); };
   const setType = (type) => edit((x) => {
     x.type = type;
     if (!String(x.name || '').trim() || ['Rest', 'Lift', 'Cardio'].includes(x.name)) x.name = planBlankDay(type).name;
@@ -4223,138 +4310,217 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
     if (type !== 'rest' && Number(x.duration) === 30) x.duration = 60; // 30 is only the rest-day default
   });
   const names = exerciseAll(Object.values(SCHEDULE || {}).flatMap((x) => (x?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name)))).map((e) => e.name);
+  const isSoft = (n) => ['cardio', 'mobility'].includes(exercisePattern(n));
   const problems = planProblems(name, data);
-  const inputClass = 'w-full bg-stone-950 border border-stone-800 rounded px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-400 focus:outline-none';
+  const counts = { lift: 0, cardio: 0, rest: 0 }; let total = 0;
+  for (let i = 1; i <= 7; i++) { const x = data[i]; if (!x) continue; counts[x.type] = (counts[x.type] || 0) + 1; for (const b of x.blocks || []) total += (b.exercises || []).length; }
+  const field = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm text-stone-100 focus:border-amber-400 focus:outline-none';
+  const label = 'block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1';
   const save = (activate) => {
     setTried(true);
     if (problems.length) return;
-    onSave({ ...entry, name: name.trim(), folder: folder.trim(), data: planClean(data, (n) => ['cardio', 'mobility'].includes(exercisePattern(n))) }, activate);
+    onSave({ ...entry, name: name.trim(), folder: folder.trim(), data: planClean(data, isSoft, today()) }, activate);
   };
   return (
-    <div className="mt-4 bg-stone-900 border border-amber-400/40 rounded-xl p-3" data-plan-builder>
-      <div className="flex items-center justify-between mb-2">
-        <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">{entry.id ? 'Edit plan' : 'New plan'}</div>
-        <button onClick={onCancel} data-plan-cancel className="text-[12px] text-stone-400 underline underline-offset-2">Cancel</button>
+    <div className="mt-4 rounded-2xl border border-amber-400/40 bg-stone-900 overflow-hidden" data-plan-builder>
+      <div className="p-4 bg-gradient-to-br from-amber-400/20 via-amber-400/5 to-transparent border-b border-stone-800">
+        <div className="flex items-center justify-between mb-2">
+          <div className="text-[11px] uppercase tracking-[0.18em] text-amber-300 mono">{entry.id ? 'Editing plan' : 'New plan'}</div>
+          <button onClick={onCancel} data-plan-cancel className="text-[12px] text-stone-300 underline underline-offset-2">Cancel</button>
+        </div>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your plan" aria-label="Plan name" data-plan-name
+          className="w-full bg-transparent border-0 border-b border-stone-700 focus:border-amber-400 focus:outline-none display text-2xl font-semibold text-stone-50 placeholder-stone-600 pb-1" />
+        <div className="flex flex-wrap items-center gap-1.5 mt-3" data-plan-summary>
+          <span className="mono text-[11px] px-2 py-1 rounded-full bg-amber-400/15 text-amber-300">{counts.lift} lift</span>
+          <span className="mono text-[11px] px-2 py-1 rounded-full bg-sky-400/15 text-sky-300">{counts.cardio} cardio</span>
+          <span className="mono text-[11px] px-2 py-1 rounded-full bg-stone-800 text-stone-400">{counts.rest} rest</span>
+          <span className="mono text-[11px] px-2 py-1 rounded-full bg-stone-800 text-stone-300">{total} exercise{total === 1 ? '' : 's'}</span>
+          <select value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder" data-plan-folder className="ml-auto bg-stone-950 border border-stone-800 rounded-full px-2.5 py-1 text-[11px] text-stone-300 max-w-[130px]">
+            <option value="">No folder</option>
+            {folders.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select>
+        </div>
       </div>
       <datalist id="plan-exercise-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
-      <div className="grid grid-cols-[1fr_130px] gap-2 mb-3">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Plan name" aria-label="Plan name" data-plan-name className={inputClass} />
-        <select value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder" data-plan-folder className={inputClass}>
-          <option value="">No folder</option>
-          {folders.map((f) => <option key={f} value={f}>{f}</option>)}
-        </select>
-      </div>
-      <div className="grid grid-cols-7 gap-1 mb-3" role="tablist" aria-label="Day">
+
+      <div className="grid grid-cols-7 gap-1.5 p-3 pb-0" role="tablist" aria-label="Day">
         {[1, 2, 3, 4, 5, 6, 7].map((i) => {
-          const t = data[i]?.type;
+          const x = data[i] || {}; const st = PLAN_TYPE_STYLE[x.type] || PLAN_TYPE_STYLE.rest;
+          const n = (x.blocks || []).reduce((t, b) => t + (b.exercises || []).length, 0);
           return (
-            <button key={i} role="tab" aria-selected={day === i} onClick={() => setDay(i)} data-plan-day={i}
-              className={`rounded-md py-1.5 border ${day === i ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-950'}`}>
-              <span className={`block mono text-[11px] ${day === i ? 'text-amber-300' : 'text-stone-300'}`}>D{i}</span>
-              <span className={`block text-[8px] uppercase tracking-tight ${t === 'lift' ? 'text-amber-400' : t === 'cardio' ? 'text-sky-400' : 'text-stone-600'}`}>{t}</span>
+            <button key={i} role="tab" aria-selected={day === i} onClick={() => goDay(i)} data-plan-day={i}
+              className={`rounded-xl pt-1.5 pb-2 border transition-colors ${day === i ? 'border-amber-400 bg-stone-800' : 'border-stone-800 bg-stone-950'}`}>
+              <span className={`block mx-auto w-5 h-1 rounded-full mb-1.5 ${st.dot}`} />
+              <span className={`block mono text-[11px] ${day === i ? 'text-stone-50' : 'text-stone-400'}`}>D{i}</span>
+              <span className={`block display text-lg leading-none mt-0.5 ${n ? 'text-stone-100' : 'text-stone-700'}`}>{n || '·'}</span>
             </button>
           );
         })}
       </div>
-      <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1 mb-2" role="tablist" aria-label="Day type">
-        {PLAN_TYPES.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={d.type === id} onClick={() => setType(id)} data-plan-type={id}
-            className={`flex-1 text-[12px] py-1.5 rounded-md ${d.type === id ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{label}</button>
-        ))}
-      </div>
-      <div className="grid grid-cols-[1fr_84px] gap-2 mb-2">
-        <input value={d.name || ''} onChange={(e) => edit((x) => { x.name = e.target.value; })} placeholder="Day name, e.g. Upper Body A" aria-label="Day name" data-plan-day-name className={inputClass} />
-        <input type="number" inputMode="numeric" value={d.duration ?? ''} onChange={(e) => edit((x) => { x.duration = e.target.value; })} placeholder="min" aria-label="Minutes" className={inputClass} />
-      </div>
-      <input value={d.focus || ''} onChange={(e) => edit((x) => { x.focus = e.target.value; })} placeholder="Focus (optional), e.g. Back width, biceps" aria-label="Focus" className={`${inputClass} mb-3`} />
-      <div className="flex items-center gap-2 mb-3" data-plan-day-tools>
-        <select value="" onChange={(e) => { const to = Number(e.target.value); if (to) setData((cur) => planCopyDay(cur, day, to)); }} aria-label="Copy this day to another day" data-plan-copy-day className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-[12px] text-stone-300">
-          <option value="">Copy this day to…</option>
-          {[1, 2, 3, 4, 5, 6, 7].filter((i) => i !== day).map((i) => <option key={i} value={i}>D{i} ({data[i]?.name || data[i]?.type}) — replaces it</option>)}
-        </select>
-        <button onClick={() => setData((cur) => ({ ...cur, [day]: planBlankDay('rest') }))} data-plan-clear-day className="shrink-0 text-[12px] text-stone-400 border border-stone-800 rounded px-2.5 py-1.5">Clear day</button>
-      </div>
-      {(d.blocks || []).map((b, bi) => (
-        <div key={bi} className="bg-stone-950/60 border border-stone-800 rounded-lg p-2.5 mb-2" data-plan-block={bi}>
-          <div className="flex items-center gap-1 mb-2">
-            <input value={b.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].name = e.target.value; })} placeholder="Block name, e.g. Warm-Up" aria-label="Block name" className={`${inputClass} font-semibold`} />
-            <button onClick={() => edit((x) => { x.blocks = planMove(x.blocks, bi, bi - 1); })} disabled={bi === 0} aria-label="Move block up" className="text-stone-500 disabled:opacity-25 p-1"><ArrowUp size={14} /></button>
-            <button onClick={() => edit((x) => { x.blocks = planMove(x.blocks, bi, bi + 1); })} disabled={bi === d.blocks.length - 1} aria-label="Move block down" className="text-stone-500 disabled:opacity-25 p-1"><ArrowDown size={14} /></button>
-            <button onClick={() => edit((x) => { x.blocks.splice(bi, 1); })} aria-label="Remove block" className="text-stone-500 p-1.5"><Trash2 size={14} /></button>
-          </div>
-          {(b.exercises || []).map((ex, ei) => (
-            <div key={ei} className="mb-2 pb-2 border-b border-stone-800/60 last:border-b-0" data-plan-exercise={ei}>
-              <div className="flex items-center gap-1.5">
-                <ExerciseThumb name={ex.name} size="w-9 shrink-0" />
-                <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={inputClass} />
-                <button onClick={() => edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); })} disabled={ei === 0} aria-label="Move up" className="text-stone-500 disabled:opacity-25 p-1"><ArrowUp size={14} /></button>
-                <button onClick={() => edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei + 1); })} disabled={ei === b.exercises.length - 1} aria-label="Move down" className="text-stone-500 disabled:opacity-25 p-1"><ArrowDown size={14} /></button>
-                <button onClick={() => edit((x) => { x.blocks[bi].exercises.splice(ei, 1); })} aria-label="Remove exercise" className="text-stone-500 p-1"><X size={14} /></button>
-              </div>
-              <div className="flex items-center gap-1.5 mt-1 pl-0.5">
-                <input type="number" inputMode="numeric" value={ex.sets ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].sets = e.target.value; })} aria-label="Sets" data-plan-ex-sets className="w-14 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono text-right" />
-                <span className="text-[11px] text-stone-500">sets ×</span>
-                <input value={ex.reps ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className="w-24 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono" />
-                <button onClick={() => setMore(more === `${bi}:${ei}` ? null : `${bi}:${ei}`)} data-plan-ex-more className={`ml-auto text-[11px] underline underline-offset-2 ${more === `${bi}:${ei}` ? 'text-amber-300' : 'text-stone-400'}`}>{more === `${bi}:${ei}` ? 'Less' : 'More'}</button>
-              </div>
-              {more === `${bi}:${ei}` && (
-                <div className="mt-2 bg-stone-950 border border-stone-800 rounded-md p-2 grid grid-cols-2 gap-2" data-plan-ex-options>
-                  <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-0.5">Effort (RPE)</span>
-                    <input value={ex.rpe ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1 text-[13px] mono" /></label>
-                  <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-0.5">Add when ready (lb)</span>
-                    <input type="number" inputMode="decimal" value={ex.progression ?? ''} onChange={(e) => edit((x) => { const v = parseFloat(e.target.value); x.blocks[bi].exercises[ei].progression = v > 0 ? v : undefined; })} placeholder="5" data-plan-ex-progression className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1 text-[13px] mono" /></label>
-                  <label className="block col-span-2"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-0.5">Note shown on Today</span>
-                    <input value={ex.note ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1 text-[13px]" /></label>
-                  <div className="col-span-2 flex items-center justify-between gap-2">
-                    <span className="text-[12px] text-stone-300">Log weights for this</span>
-                    <div className="flex gap-1">
-                      {[[undefined, 'Auto'], [true, 'Yes'], [false, 'No']].map(([v, label]) => (
-                        <button key={label} onClick={() => edit((x) => { if (v === undefined) delete x.blocks[bi].exercises[ei].track; else x.blocks[bi].exercises[ei].track = v; })} data-plan-ex-track={label}
-                          className={`text-[11px] px-2.5 py-1 rounded border ${ex.track === v ? 'bg-amber-400 text-stone-950 border-amber-400' : 'bg-stone-900 text-stone-400 border-stone-800'}`}>{label}</button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-          <button onClick={() => setPickFor(bi)} data-plan-add-exercise className="w-full mt-1 bg-stone-800 rounded-md py-2 text-[12px] font-semibold text-stone-100 flex items-center justify-center gap-1.5"><BookMarked size={13} className="text-amber-400" /> Add from the library</button>
-          <button onClick={() => edit((x) => { x.blocks[bi].exercises.push(x.type === 'cardio' ? { name: '', sets: 1, reps: '20 min' } : { name: '', sets: 3, reps: '10-12' }); })} data-plan-add-blank className="w-full mt-1 text-[11px] text-stone-500 underline underline-offset-2 py-1">or type one in</button>
-        </div>
-      ))}
-      {d.type === 'rest' && !(d.blocks || []).length && <div className="text-[12px] text-stone-500 mb-2">Rest day. Add a block if you want mobility or a walk on it.</div>}
-      <button onClick={() => edit((x) => { x.blocks = [...(x.blocks || []), { name: '', exercises: [] }]; })} data-plan-add-block className="w-full border border-dashed border-stone-700 rounded-md py-2 text-[12px] text-stone-300 flex items-center justify-center gap-1 mb-3"><Plus size={12} /> Add block</button>
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="mono text-[11px] text-stone-500" data-plan-summary>{planSummary(data)}</div>
-        <button onClick={() => setShowVolume(!showVolume)} data-plan-volume-toggle className="text-[11px] text-stone-300 underline underline-offset-2 shrink-0">{showVolume ? 'Hide weekly volume' : 'Weekly volume'}</button>
-      </div>
-      {showVolume && (() => {
-        const rows = planVolumeRows(plannedVolume(planClean(data, (n) => ['cardio', 'mobility'].includes(exercisePattern(n)))).total, MUSCLE_TARGETS);
-        const under = rows.filter((r) => r.status === 'under').length, over = rows.filter((r) => r.status === 'over').length;
-        return (
-          <div className="bg-stone-950 border border-stone-800 rounded-lg p-2.5 mb-3" data-plan-volume>
-            <div className="text-[12px] text-stone-300 mb-1.5">{under === 0 && over === 0 ? 'Every muscle is inside its weekly range.' : `${under} under their weekly minimum${over ? `, ${over} over the maximum` : ''}.`}</div>
-            {rows.map((r) => (
-              <div key={r.muscle} className="flex items-center justify-between gap-2 py-0.5" data-plan-volume-row={r.muscle}>
-                <span className="text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>
-                <span className={`mono text-[11px] shrink-0 ${r.status === 'under' ? 'text-amber-300' : r.status === 'over' ? 'text-rose-300' : 'text-emerald-300'}`}>{r.sets} <span className="text-stone-600">/ {r.min}–{r.max}</span></span>
-              </div>
+
+      <div className="p-3">
+        <div className={`rounded-xl border border-stone-800 border-l-4 ${style.edge} bg-stone-950/50 p-3 mb-3`} data-plan-day-card>
+          <div className="flex gap-1.5 mb-2.5" role="tablist" aria-label="Day type">
+            {PLAN_TYPES.map(([id, text]) => (
+              <button key={id} role="tab" aria-selected={d.type === id} onClick={() => setType(id)} data-plan-type={id}
+                className={`flex-1 text-[13px] py-2 rounded-lg font-semibold ${d.type === id ? PLAN_TYPE_STYLE[id].on : 'bg-stone-900 text-stone-500'}`}>{text}</button>
             ))}
-            <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">Working sets a week from exercises that log weights. A set counts 1 for the muscles a lift trains directly and 0.5 for the ones it helps.</div>
           </div>
-        );
-      })()}
+          <input value={d.name || ''} onChange={(e) => edit((x) => { x.name = e.target.value; })} placeholder="Day name, e.g. Upper Body A" aria-label="Day name" data-plan-day-name
+            className="w-full bg-transparent border-0 focus:outline-none display text-lg font-semibold text-stone-50 placeholder-stone-600" />
+          <div className="flex items-center justify-between mt-1">
+            <span className="text-[12px] text-stone-500 truncate">{[d.focus, d.type !== 'rest' || (d.blocks || []).length ? `~${d.duration || 60} min` : ''].filter(Boolean).join(' · ') || 'No focus set'}</span>
+            <button onClick={() => setDayOpts(!dayOpts)} aria-expanded={dayOpts} data-plan-day-options-toggle className="text-[12px] text-stone-300 underline underline-offset-2 shrink-0 ml-2">{dayOpts ? 'Hide day options' : 'Day options'}</button>
+          </div>
+          {dayOpts && (
+            <div className="mt-3 pt-3 border-t border-stone-800 space-y-2" data-plan-day-tools>
+              <div className="grid grid-cols-[1fr_90px] gap-2">
+                <label className="block"><span className={label}>Focus</span><input value={d.focus || ''} onChange={(e) => edit((x) => { x.focus = e.target.value; })} placeholder="e.g. Back width, biceps" className={field} /></label>
+                <label className="block"><span className={label}>Minutes</span><input type="number" inputMode="numeric" value={d.duration ?? ''} onChange={(e) => edit((x) => { x.duration = e.target.value; })} className={field} /></label>
+              </div>
+              <div className="flex items-center gap-2">
+                <select value="" onChange={(e) => { const to = Number(e.target.value); if (to) setData((cur) => planCopyDay(cur, day, to)); }} aria-label="Copy this day to another day" data-plan-copy-day className={`${field} flex-1 min-w-0 text-[12px]`}>
+                  <option value="">Copy this day to…</option>
+                  {[1, 2, 3, 4, 5, 6, 7].filter((i) => i !== day).map((i) => <option key={i} value={i}>D{i} ({data[i]?.name || data[i]?.type}) — replaces it</option>)}
+                </select>
+                <button onClick={() => { setData((cur) => ({ ...cur, [day]: planBlankDay('rest') })); setOpenEx(null); }} data-plan-clear-day className="shrink-0 text-[12px] text-rose-300 border border-stone-800 rounded-md px-3 py-2">Clear day</button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {(d.blocks || []).map((b, bi) => {
+          const soft = /warm|cool|posture|stretch|mobility|reset|cardio/i.test(b.name || '');
+          return (
+            <div key={bi} className="mb-3" data-plan-block={bi}>
+              <div className="flex items-center gap-1 mb-1.5">
+                <span className={`w-1.5 h-4 rounded-full shrink-0 ${soft ? 'bg-stone-600' : style.dot}`} />
+                <input value={b.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].name = e.target.value; })} placeholder="Block name, e.g. Warm-Up" aria-label="Block name"
+                  className="flex-1 min-w-0 bg-transparent border-0 focus:outline-none mono text-[12px] uppercase tracking-wider text-stone-200 placeholder-stone-600 px-1" />
+                <button onClick={() => { edit((x) => { x.blocks = planMove(x.blocks, bi, bi - 1); }); setOpenEx(null); }} disabled={bi === 0} aria-label="Move block up" className="text-stone-600 disabled:opacity-25 p-1"><ArrowUp size={13} /></button>
+                <button onClick={() => { edit((x) => { x.blocks = planMove(x.blocks, bi, bi + 1); }); setOpenEx(null); }} disabled={bi === d.blocks.length - 1} aria-label="Move block down" className="text-stone-600 disabled:opacity-25 p-1"><ArrowDown size={13} /></button>
+                <button onClick={() => { edit((x) => { x.blocks.splice(bi, 1); }); setOpenEx(null); }} aria-label="Remove block" className="text-stone-600 p-1"><Trash2 size={13} /></button>
+              </div>
+              <div className="rounded-xl border border-stone-800 bg-stone-950/50 overflow-hidden">
+                {(b.exercises || []).map((ex, ei) => {
+                  const key = `${bi}:${ei}`, isOpen = openEx === key;
+                  const set = (fn) => edit((x) => { fn(x.blocks[bi].exercises[ei]); });
+                  const ramp = planRampClean(ex.ramp, ex.sets, today());
+                  return (
+                    <div key={ei} className={`border-b border-stone-800 last:border-b-0 ${isOpen ? 'bg-stone-900' : ''}`} data-plan-exercise={ei}>
+                      <button onClick={() => setOpenEx(isOpen ? null : key)} aria-expanded={isOpen} data-plan-ex-toggle className="w-full flex items-center gap-3 p-2.5 text-left">
+                        <ExerciseThumb name={ex.name} size="w-11 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className={`block text-sm font-medium leading-tight truncate ${ex.name ? 'text-stone-100' : 'text-stone-600'}`}>{ex.name || 'Name this exercise'}</span>
+                          <span className="block mono text-[11px] text-stone-500 mt-0.5 truncate" data-plan-ex-line>{planExerciseLine(ex)}</span>
+                        </span>
+                        {ex.ramp && <TrendingUp size={14} className="text-emerald-400 shrink-0" />}
+                        <ChevronDown size={16} className={`text-stone-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                      {isOpen && (
+                        <div className="px-2.5 pb-3 space-y-3" data-plan-ex-options>
+                          <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => set((r) => { r.name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={field} />
+                          <div className="flex items-end gap-2">
+                            <label className="block"><span className={label}>Sets</span><PlanStepper value={ex.sets} onChange={(v) => set((r) => { r.sets = v; })} aria-label="Sets" data-plan-ex-sets /></label>
+                            <label className="block flex-1 min-w-0"><span className={label}>Reps or time</span><input value={ex.reps ?? ''} onChange={(e) => set((r) => { r.reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className={`${field} mono`} /></label>
+                            <label className="block w-16"><span className={label}>RPE</span><input value={ex.rpe ?? ''} onChange={(e) => set((r) => { r.rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className={`${field} mono text-center`} /></label>
+                          </div>
+
+                          <div className={`rounded-lg border p-2.5 ${ex.ramp ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-stone-800'}`} data-plan-ex-ramp>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 text-[13px] text-stone-100"><TrendingUp size={14} className={ex.ramp ? 'text-emerald-400' : 'text-stone-500'} /> Ramp up volume</span>
+                              <button onClick={() => set((r) => { if (r.ramp) delete r.ramp; else r.ramp = { to: Math.min(20, (Math.round(Number(r.sets)) || 1) + 2), weeks: 6, start: today() }; })} aria-pressed={!!ex.ramp} data-plan-ex-ramp-toggle
+                                className={`text-[12px] font-semibold px-3 py-1.5 rounded-md ${ex.ramp ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-300'}`}>{ex.ramp ? 'On' : 'Off'}</button>
+                            </div>
+                            {ex.ramp ? (
+                              <>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-2 mt-2.5 text-[13px] text-stone-300">
+                                  <span>Build to</span>
+                                  <PlanStepper value={ex.ramp.to} min={(Math.round(Number(ex.sets)) || 1) + 1} onChange={(v) => set((r) => { r.ramp.to = v; })} aria-label="Sets to build to" data-plan-ex-ramp-to />
+                                  <span>sets over</span>
+                                  <PlanStepper value={ex.ramp.weeks} max={52} onChange={(v) => set((r) => { r.ramp.weeks = v; })} aria-label="Weeks" data-plan-ex-ramp-weeks />
+                                  <span>weeks</span>
+                                </div>
+                                <label className="flex items-center gap-2 mt-2 text-[12px] text-stone-400">Starting
+                                  <input type="date" value={ex.ramp.start || today()} onChange={(e) => set((r) => { r.ramp.start = e.target.value || today(); })} data-plan-ex-ramp-start className="bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[12px] text-stone-200" />
+                                </label>
+                                {ramp
+                                  ? <div className="flex flex-wrap gap-1 mt-2.5" data-plan-ex-ramp-steps>{planRampSteps(ramp).map((st) => <span key={st.week} className="mono text-[11px] px-2 py-1 rounded bg-stone-950 border border-stone-800 text-stone-300">Wk {st.week} <span className="text-emerald-300">{st.sets}</span></span>)}</div>
+                                  : <div className="text-[12px] text-amber-300 mt-2">Build to more sets than you start with, over at least 1 week.</div>}
+                                <div className="text-[11px] text-stone-500 mt-2 leading-snug">Today shows the sets for the current week on its own. Sets above is where the ramp starts.</div>
+                              </>
+                            ) : <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Start at the sets above and add more on a schedule, for example 3 sets building to 5 over 6 weeks.</div>}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block"><span className={label}>Add when ready (lb)</span>
+                              <input type="number" inputMode="decimal" value={ex.progression ?? ''} onChange={(e) => set((r) => { const v = parseFloat(e.target.value); r.progression = v > 0 ? v : undefined; })} placeholder="5" data-plan-ex-progression className={`${field} mono`} /></label>
+                            <div><span className={label}>Log weights</span>
+                              <div className="flex gap-1">
+                                {[[undefined, 'Auto'], [true, 'Yes'], [false, 'No']].map(([v, text]) => (
+                                  <button key={text} onClick={() => set((r) => { if (v === undefined) delete r.track; else r.track = v; })} data-plan-ex-track={text}
+                                    className={`flex-1 text-[12px] py-2 rounded-md border ${ex.track === v ? 'bg-amber-400 text-stone-950 border-amber-400 font-semibold' : 'bg-stone-950 text-stone-400 border-stone-800'}`}>{text}</button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                          <label className="block"><span className={label}>Note shown on Today</span>
+                            <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label>
+                          <div className="flex items-center gap-2 pt-1">
+                            <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); }); setOpenEx(`${bi}:${ei - 1}`); }} disabled={ei === 0} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowUp size={13} /> Up</button>
+                            <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei + 1); }); setOpenEx(`${bi}:${ei + 1}`); }} disabled={ei === b.exercises.length - 1} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowDown size={13} /> Down</button>
+                            <button onClick={() => { edit((x) => { x.blocks[bi].exercises.splice(ei, 1); }); setOpenEx(null); }} data-plan-ex-remove className="flex-1 text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={13} /> Remove</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <div className="flex items-stretch">
+                  <button onClick={() => setPickFor(bi)} data-plan-add-exercise className="flex-1 py-3 text-[13px] font-semibold text-amber-300 flex items-center justify-center gap-1.5"><BookMarked size={14} /> Add from the library</button>
+                  <button onClick={() => { edit((x) => { x.blocks[bi].exercises.push(x.type === 'cardio' ? { name: '', sets: 1, reps: '20 min' } : { name: '', sets: 3, reps: '10-12' }); }); setOpenEx(`${bi}:${(b.exercises || []).length}`); }} data-plan-add-blank className="px-3 text-[12px] text-stone-400 border-l border-stone-800">Type one</button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {d.type === 'rest' && !(d.blocks || []).length && <div className="text-[13px] text-stone-500 text-center py-4">Rest day. Add a block if you want mobility or a walk on it.</div>}
+        <button onClick={() => edit((x) => { x.blocks = [...(x.blocks || []), { name: '', exercises: [] }]; })} data-plan-add-block className="w-full border border-dashed border-stone-700 rounded-xl py-2.5 text-[12px] text-stone-400 flex items-center justify-center gap-1"><Plus size={12} /> Add block</button>
+      </div>
+
+      <div className="p-3 border-t border-stone-800 bg-stone-950/40">
+        <button onClick={() => setShowVolume(!showVolume)} aria-expanded={showVolume} data-plan-volume-toggle className="w-full flex items-center justify-between text-[13px] text-stone-200 mb-3">
+          <span className="flex items-center gap-1.5"><Activity size={14} className="text-amber-400" /> Weekly volume check</span>
+          <ChevronDown size={15} className={`text-stone-500 transition-transform ${showVolume ? 'rotate-180' : ''}`} />
+        </button>
+        {showVolume && (() => {
+          const rows = planVolumeRows(plannedVolume(planClean(data, isSoft, today())).total, MUSCLE_TARGETS);
+          const under = rows.filter((r) => r.status === 'under').length, over = rows.filter((r) => r.status === 'over').length;
+          return (
+            <div className="bg-stone-950 border border-stone-800 rounded-lg p-2.5 mb-3" data-plan-volume>
+              <div className="text-[12px] text-stone-300 mb-1.5">{under === 0 && over === 0 ? 'Every muscle is inside its weekly range.' : `${under} under their weekly minimum${over ? `, ${over} over the maximum` : ''}.`}</div>
+              {rows.map((r) => (
+                <div key={r.muscle} className="flex items-center justify-between gap-2 py-0.5" data-plan-volume-row={r.muscle}>
+                  <span className="text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>
+                  <span className={`mono text-[11px] shrink-0 ${r.status === 'under' ? 'text-amber-300' : r.status === 'over' ? 'text-rose-300' : 'text-emerald-300'}`}>{r.sets} <span className="text-stone-600">/ {r.min}–{r.max}</span></span>
+                </div>
+              ))}
+              <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">Working sets a week from exercises that log weights, at their starting sets (before any ramp). A set counts 1 for the muscles a lift trains directly and 0.5 for the ones it helps.</div>
+            </div>
+          );
+        })()}
+        {tried && problems.length > 0 && <div className="text-[12px] text-amber-300 mb-2 leading-snug" data-plan-problems>{problems.map((x, i) => <div key={i}>{x}</div>)}</div>}
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => save(false)} data-plan-save className={`bg-stone-800 text-stone-100 font-semibold rounded-xl py-3 text-sm ${isActive ? 'col-span-2' : ''}`}>{isActive ? 'Save changes' : 'Save for later'}</button>
+          {!isActive && <button onClick={() => save(true)} data-plan-save-activate className="bg-amber-400 text-stone-950 font-semibold rounded-xl py-3 text-sm">Save and activate</button>}
+        </div>
+        <div className="text-[11px] text-stone-500 mt-2 leading-snug">{isActive ? 'This is your active plan, so saving changes Today straight away.' : '"Save for later" keeps it here without changing what Today shows.'}</div>
+      </div>
       {pickFor !== null && d.blocks?.[pickFor] && (
         <ExercisePicker title={`D${day} ${d.name || ''} · ${d.blocks[pickFor].name || 'block'}`.trim()} addedNames={d.blocks.flatMap((b) => (b.exercises || []).map((e) => e.name))}
           onAdd={(n) => edit((x) => { x.blocks[pickFor].exercises.push(stretchDose(n) ? { name: n, ...stretchDose(n) } : x.type === 'cardio' || ['cardio', 'mobility'].includes(exercisePattern(n)) ? { name: n, sets: 1, reps: exercisePattern(n) === 'cardio' ? '20 min' : '10' } : { name: n, sets: 3, reps: '10-12' }); })}
           onClose={() => setPickFor(null)} />
       )}
-      {tried && problems.length > 0 && <div className="text-[12px] text-amber-300 mb-2 leading-snug" data-plan-problems>{problems.map((x, i) => <div key={i}>{x}</div>)}</div>}
-      <div className="grid grid-cols-2 gap-2">
-        <button onClick={() => save(false)} data-plan-save className="bg-stone-800 text-stone-100 font-semibold rounded-lg py-2.5 text-sm">{isActive ? 'Save changes' : 'Save for later'}</button>
-        {!isActive && <button onClick={() => save(true)} data-plan-save-activate className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">Save and activate</button>}
-      </div>
-      <div className="text-[11px] text-stone-500 mt-2 leading-snug">{isActive ? 'This is your active plan, so saving changes Today straight away.' : '"Save for later" keeps it here without changing what Today shows.'} Exercises with a rep count get weight tracking; timed work and warm-ups are tick-only.</div>
     </div>
   );
 }
@@ -23140,6 +23306,89 @@ function mealUnitText(food, grams) {
   const n = Math.round((grams / u[0]) * 10) / 10;
   return `${n} ${n === 1 ? u[1] : u[2]}`;
 }
+// What an amount looks like without a scale. Household weights are typical
+// figures (a medium banana, a level cup), so every line is an estimate.
+// Kinds: 'each' = grams in one whole item, 'cup' = grams in a level cup,
+// 'spoon' = grams in a level tablespoon, 'palm' = cooked meat or fish.
+const MEAL_EYE = {
+  'Bagel, plain': ['each', 105, 'bagel'], 'Corn tortilla': ['each', 26, 'small corn tortilla'], 'English muffin': ['each', 57, 'English muffin'], 'Flour tortilla': ['each', 49, '8-inch flour tortilla'],
+  'Pita, white': ['each', 60, '6½-inch pita'], 'Popcorn, air-popped': ['cup', 8], 'Rice cakes': ['each', 9, 'rice cake'], 'Rice cake, lightly salted (Quaker)': ['each', 9, 'rice cake'], 'Rice cake, apple cinnamon (Quaker)': ['each', 13, 'rice cake'],
+  'White bread': ['each', 28, 'slice'], 'Whole wheat bread': ['each', 32, 'slice'], 'Sourdough bread, bakery loaf (generic)': ['each', 50, 'bakery slice'], 'Waffles, frozen (plain)': ['each', 35, 'frozen waffle'], 'Pancakes, frozen': ['each', 38, 'frozen pancake'],
+  'Almond milk, unsweetened': ['cup', 240, 'liquid'], 'Oat milk': ['cup', 240, 'liquid'], 'Soy milk, unsweetened': ['cup', 243, 'liquid'], 'Milk, 2%': ['cup', 244, 'liquid'], 'Milk, skim': ['cup', 245, 'liquid'], 'Milk, whole': ['cup', 244, 'liquid'],
+  'Cheddar': ['cup', 113, 'shredded'], 'Swiss': ['cup', 108, 'shredded'], 'Mozzarella, part-skim': ['cup', 113, 'shredded'], 'Mozzarella, whole milk': ['cup', 113, 'shredded'], 'Goat cheese, soft': ['spoon', 14], 'Feta': ['cup', 150],
+  'Parmesan': ['spoon', 5], 'Cottage cheese, 2%': ['cup', 226], 'Cream cheese': ['spoon', 14.5], 'Greek yogurt, 2%': ['cup', 245], 'Greek yogurt, nonfat': ['cup', 245], 'Greek yogurt, whole milk 5% (Fage-style)': ['cup', 245], 'Skyr, plain': ['cup', 245], 'Ricotta, part-skim': ['cup', 246], 'Sweetened condensed milk': ['spoon', 19],
+  'Edamame, cooked': ['cup', 155], 'Egg whites': ['each', 33, 'egg white'], 'Tempeh': ['each', 227, '8-oz block'], 'Tofu, firm': ['each', 396, '14-oz block'], 'Whey protein powder': ['each', 31, 'scoop'],
+  'Avocado oil': ['spoon', 13.5], 'Olive oil': ['spoon', 13.5], 'Coconut oil': ['spoon', 13.5], 'Butter': ['spoon', 14], 'Ghee': ['spoon', 13], 'Mayonnaise': ['spoon', 14], 'Coconut milk, canned (full fat)': ['cup', 240, 'liquid'], 'Olives, black (canned)': ['each', 4, 'olive'],
+  'Apple': ['each', 182, 'medium apple'], 'Apple juice': ['cup', 248, 'liquid'], 'Banana': ['each', 118, 'medium banana'], 'Blackberries': ['cup', 144], 'Blueberries': ['cup', 148], 'Cantaloupe': ['cup', 160], 'Cherries': ['cup', 154], 'Grapefruit': ['each', 246, 'grapefruit'], 'Grapes': ['cup', 151],
+  'Kiwi': ['each', 69, 'kiwi'], 'Mango': ['cup', 165], 'Medjool dates': ['each', 24, 'date'], 'Orange': ['each', 131, 'medium orange'], 'Orange juice': ['cup', 248, 'liquid'], 'Papaya': ['cup', 145], 'Peach': ['each', 150, 'medium peach'], 'Pear': ['each', 178, 'medium pear'], 'Pineapple': ['cup', 165],
+  'Plum': ['each', 66, 'plum'], 'Pomegranate seeds': ['cup', 174], 'Raisins': ['spoon', 9], 'Raspberries': ['cup', 123], 'Strawberries': ['cup', 152], 'Watermelon': ['cup', 152], 'Applesauce, unsweetened': ['cup', 244], 'Peaches, canned in juice': ['cup', 248], 'Dried apricots': ['each', 8, 'dried apricot half'],
+  'Barley, pearled cooked': ['cup', 157], 'Brown rice, cooked': ['cup', 195], 'Bulgur, cooked': ['cup', 182], 'Corn kernels, cooked': ['cup', 164], 'Couscous, cooked': ['cup', 157], 'Jasmine rice, cooked': ['cup', 158], 'Oats, cooked': ['cup', 234], 'Oats, dry': ['cup', 80],
+  'Pasta, cooked': ['cup', 140], 'Polenta, cooked': ['cup', 240], 'Potato, baked w/ skin': ['each', 173, 'medium potato'], 'Potato, boiled': ['each', 150, 'medium potato'], 'Quinoa, cooked': ['cup', 185], 'Rice noodles, cooked': ['cup', 176], 'Sweet potato, baked': ['each', 130, 'medium sweet potato'],
+  'White rice, cooked': ['cup', 158], 'Whole wheat pasta, cooked': ['cup', 140], "Rice Krispies (Kellogg's)": ['cup', 27], 'Barilla Protein+ pasta, DRY': ['each', 56, 'box serving (½ cup of short shapes, or a bundle of spaghetti as wide as a quarter)'], 'Banza chickpea pasta, DRY': ['each', 56, 'box serving (½ cup of short shapes)'],
+  'Flour, all-purpose': ['cup', 125], 'Cream of Rice, dry': ['cup', 176], 'Protein pancake mix, dry': ['cup', 106], 'Granola (typical)': ['cup', 110], 'Hash browns, frozen (cooked)': ['cup', 150],
+  'Black beans, cooked': ['cup', 172], 'Chickpeas, cooked': ['cup', 164], 'Kidney beans, cooked': ['cup', 177], 'Lentils, cooked': ['cup', 198], 'Peas, green cooked': ['cup', 160], 'Pinto beans, cooked': ['cup', 171], 'Split peas, cooked': ['cup', 196],
+  'Bacon, cooked': ['each', 8, 'slice'], 'Turkey bacon, cooked': ['each', 10, 'slice'], 'Beef jerky': ['each', 28, 'ounce (one large strip)'], 'Ham, sliced deli': ['each', 28, 'deli slice'], 'Turkey, sliced deli': ['each', 28, 'deli slice'], 'Shrimp, cooked': ['each', 6, 'large shrimp'],
+  'Tuna, canned in water': ['each', 113, 'drained 5-oz can'], 'Salmon packet, pink (Chicken of the Sea, 2.5 oz)': ['each', 71, 'packet'], 'Lox / smoked salmon': ['each', 28, 'ounce (about 2 thin slices)'], 'Sardines, canned in oil, drained': ['each', 85, 'drained can'],
+  'Canadian bacon': ['each', 23, 'round slice'], 'Breakfast sausage, chicken or turkey (cooked)': ['each', 25, 'link'],
+  'Almonds': ['each', 28, 'small handful (about 23 almonds)'], 'Cashews': ['each', 28, 'small handful (about 18 cashews)'], 'Hazelnuts': ['each', 28, 'small handful (about 21 hazelnuts)'], 'Macadamias': ['each', 28, 'small handful (about 11 macadamias)'], 'Peanuts': ['each', 28, 'small handful (about 28 peanuts)'],
+  'Pecans': ['each', 28, 'small handful (about 19 halves)'], 'Pistachios': ['each', 28, 'small handful (about 49 shelled)'], 'Walnuts': ['each', 28, 'small handful (about 14 halves)'],
+  'Chia seeds': ['spoon', 12], 'Flax seeds': ['spoon', 10], 'Hemp hearts': ['spoon', 10], 'Pumpkin seeds': ['spoon', 8], 'Sesame seeds': ['spoon', 9], 'Sunflower seeds': ['spoon', 9], 'Coconut, shredded unsweetened': ['spoon', 5],
+  'Almond butter': ['spoon', 16], 'Peanut butter': ['spoon', 16], 'Sunflower seed butter': ['spoon', 16], 'Tahini': ['spoon', 15],
+  'Agave syrup': ['spoon', 21], 'BBQ sauce': ['spoon', 17], 'Dark chocolate 70-85%': ['each', 28, 'ounce (about 3 squares of a large bar)'], 'Milk chocolate': ['each', 28, 'ounce (about 3 squares of a large bar)'], 'Honey': ['spoon', 21], 'Hummus': ['spoon', 15], 'Jam': ['spoon', 20],
+  'Ketchup': ['spoon', 17], 'Maple syrup': ['spoon', 20], 'Marinara sauce': ['cup', 250], 'Table sugar': ['spoon', 12.5], 'Simply Asia Sichuan sweet & sour sauce': ['spoon', 18], 'Cocoa powder, unsweetened': ['spoon', 5],
+  'Arugula, raw': ['cup', 20, 'leafy'], 'Asparagus, raw': ['each', 16, 'medium spear'], 'Avocado': ['each', 150, 'medium avocado'], 'Beets, raw': ['each', 82, 'medium beet'], 'Bell pepper, green': ['each', 120, 'medium pepper'], 'Bell pepper, red': ['each', 120, 'medium pepper'],
+  'Broccoli, raw': ['cup', 91], 'Brussels sprouts, raw': ['each', 19, 'sprout'], 'Cabbage, raw': ['cup', 70, 'leafy'], 'Carrots, raw': ['each', 61, 'medium carrot'], 'Cauliflower, raw': ['cup', 107], 'Celery': ['each', 40, 'medium stalk'], 'Cucumber': ['each', 300, 'cucumber'],
+  'Eggplant, raw': ['cup', 82], 'Green beans, raw': ['cup', 100], 'Iceberg lettuce': ['cup', 72, 'leafy'], 'Kale, raw': ['cup', 21, 'leafy'], 'Mushrooms, white': ['cup', 70], 'Onion, raw': ['each', 110, 'medium onion'], 'Romaine, raw': ['cup', 47, 'leafy'], 'Spinach, raw': ['cup', 30, 'leafy'],
+  'Tomato, raw': ['each', 123, 'medium tomato'], 'Zucchini, raw': ['each', 196, 'medium zucchini'], 'Pumpkin, canned': ['cup', 245],
+};
+// Cooked meat and fish with no entry above are sized against your palm.
+const MEAL_EYE_PALM = 100;
+// 0.33 → "⅓", 1.5 → "1½", 2 → "2". Rounds to the nearest quarter or third.
+function mealEyeFraction(n) {
+  const whole = Math.floor(n + 1e-9), rest = n - whole;
+  const steps = [[0, ''], [0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾'], [1, '']];
+  let best = steps[0];
+  for (const st of steps) if (Math.abs(st[0] - rest) < Math.abs(best[0] - rest)) best = st;
+  const w = best[0] === 1 ? whole + 1 : whole;
+  return `${w || ''}${best[1]}` || '0';
+}
+function mealEyePlural(noun) {
+  const i = noun.indexOf(' (');
+  const head = i >= 0 ? noun.slice(0, i) : noun, tail = i >= 0 ? noun.slice(i) : '';
+  return `${/(ch|sh|s|x)$/.test(head) ? `${head}es` : /[^aeiou]y$/.test(head) ? `${head.slice(0, -1)}ies` : `${head}s`}${tail}`;
+}
+// food, grams, the food index → { text, cue } or null when there is nothing useful to say.
+// text is the amount ("about ⅓ of a 6½-inch pita"); cue says how to judge it.
+function mealEyeball(food, grams, ix) {
+  const g = parseFloat(grams);
+  if (!(g > 0) || MEAL_UNITS[food]) return null; // foods counted in eggs or slices already say so
+  let spec = ix?.__plain || MEAL_EYE[food];
+  if (!spec) { const f = ix?.[food]; if (f && f.category === 'Meat & Fish' && /cooked|bites|thigh|breast/i.test(food)) spec = ['palm']; }
+  if (!spec) return null;
+  const [kind, per, extra] = spec;
+  if (extra === 'shredded') { const r = mealEyeball(food, g, { [food]: null, __plain: [kind, per] }); return r && { text: `${r.text} shredded`, cue: 'A block the size of your thumb is about 28 g, the same as ¼ cup shredded.' }; }
+  if (kind === 'palm') {
+    const n = g / MEAL_EYE_PALM;
+    return { text: n < 0.2 ? 'a couple of bites' : n <= 1.12 ? `about ${mealEyeFraction(n) === '1' ? 'one palm-sized piece' : `${mealEyeFraction(n)} of a palm-sized piece`}` : `about ${mealEyeFraction(n)} palm-sized pieces`,
+      cue: 'A piece the size and thickness of your palm, or a deck of cards, is about 100 g cooked.' };
+  }
+  if (kind === 'each') {
+    const n = g / per, f = mealEyeFraction(n);
+    const text = n < 0.2 ? `a sliver, well under ¼ of a ${extra}` : f === '1' ? `about one ${extra}` : n < 1 ? `about ${f} of a ${extra}` : `about ${f} ${mealEyePlural(extra)}`;
+    return { text, cue: `One is about ${per} g.` };
+  }
+  const tbsp = kind === 'cup' ? g / (per / 16) : g / per;
+  if (kind === 'spoon' || tbsp < 3.5) {
+    if (tbsp < 0.75) { const t = Math.max(0.5, Math.round(tbsp * 3 * 2) / 2); return { text: `about ${mealEyeFraction(t)} tsp`, cue: 'A teaspoon is about the size of your fingertip.' }; }
+    const t = tbsp < 4 ? Math.round(tbsp * 2) / 2 : Math.round(tbsp);
+    return { text: `about ${mealEyeFraction(t)} tbsp`, cue: extra === 'liquid' ? 'A tablespoon is a normal soup-spoon, filled.' : 'A tablespoon is about the size of your thumb from the top knuckle up.' };
+  }
+  const cups = g / per, f = mealEyeFraction(Math.max(0.25, cups));
+  const text = `about ${f} ${cups > 1.12 ? 'cups' : 'cup'}`;
+  const cue = extra === 'liquid' ? 'A normal mug holds about 1¼ cups.' : extra === 'leafy' ? 'A cup of loose leaves is one big handful.'
+    : cups <= 0.3 ? 'A quarter cup is about a golf ball.' : cups <= 0.6 ? 'Half a cup is one cupped handful, or half a baseball.' : 'One cup is about your closed fist, or a baseball.';
+  return { text, cue };
+}
 // Fit: which foods can stand in for each other inside a dish. Role alone is
 // too coarse (it puts nuggets, canned tuna and steak together) and too narrow
 // (steak and ground beef are different roles), so a few roles are merged and
@@ -24303,12 +24552,14 @@ function MealTreeView({ day, activeDate }) {
                           const key = `${slot}:${from}`;
                           const choices = swapFor === key ? mealIngredientOptions(recipe, opt.swaps, from, opt.want || node.want, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, 10, urgent) : null;
                           const unit = mealUnitText(it.food, it.grams);
+                          const eye = mealEyeball(it.food, it.grams, MEAL_IX);
                           return (
                             <div key={from} className="py-1.5 border-b border-stone-800/70 last:border-0">
                               <button onClick={() => setSwapFor(swapFor === key ? null : key)} className="w-full flex items-center justify-between text-left gap-2" data-meal-item={it.food}>
                                 <span className="text-[13px] text-stone-200 min-w-0">{mealShortName(it.food)}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
                                   {recipe.build ? <span className="block mono text-[10px] uppercase tracking-wider text-stone-500">{recipe.slotName[from]}</span>
                                     : from !== it.food && <span className="block text-[10px] text-stone-500">instead of {mealShortName(from).toLowerCase()}</span>}
+                                  {eye && <span className="block text-[11px] text-sky-200/80 leading-snug mt-0.5" data-meal-eye>No scale: {eye.text}. <span className="text-stone-500">{eye.cue}</span></span>}
                                 </span>
                                 <span className="flex items-center gap-2 shrink-0"><span className="mono text-sm text-stone-100 tabular">{unit ? `${unit} · ${Math.round(it.grams)} g` : `${mealRoundGrams(it.grams)} g`}</span><RefreshCw size={12} className={swapFor === key ? 'text-amber-400' : 'text-stone-500'} /></span>
                               </button>
@@ -25647,6 +25898,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
                 {hasGuide && <Info size={10} className="text-sky-400/60" />}
               </div>
               {exercise.note && <div className="text-[12px] text-stone-500 mt-0.5">{exercise.note}</div>}
+              {exercise.rampNote && <div className="text-[12px] text-emerald-300/90 mt-0.5" data-ramp-note>{exercise.rampNote}</div>}
             </div>
             <div className="mono text-xs text-stone-500 text-right flex items-center gap-2">
               <div>{exercise.sets}×{exercise.reps}</div>
@@ -25675,6 +25927,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
         >
           <div className="flex-1">
             <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.name}</div>
+            {exercise.rampNote && <div className="text-[11px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
             <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
               <span>{exercise.sets}×{exercise.reps}</span>
               {exercise.rpe && <><span>·</span><span>RPE {exercise.rpe}</span></>}

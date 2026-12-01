@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -623,6 +623,37 @@ test('near-equal meals go to the earlier one, and food within 20 minutes joins t
   assert.equal(api.mealClaimSitting({ lunch: { at: now - 60000 } }, now), null); // logged in the tree, not Fuel
   assert.equal(api.mealClaimSitting({ lunch: { from: 'fuel', at: now - 9 * 60000 }, dinner: { from: 'fuel', at: now - 60000 } }, now), 'dinner');
   assert.equal(api.mealClaimSitting({}, now), null);
+});
+
+test('no-scale guide: pieces, cups, spoons and palms', () => {
+  const e = (food, g) => api.mealEyeball(food, g, ix)?.text;
+  assert.equal(e('Pita, white', 20), 'about ⅓ of a 6½-inch pita');
+  assert.equal(api.mealEyeball('Pita, white', 20, ix).cue, 'One is about 60 g.');
+  assert.equal(e('Pita, white', 60), 'about one 6½-inch pita'); assert.equal(e('Pita, white', 90), 'about 1½ 6½-inch pitas');
+  assert.equal(e('Banana', 120), 'about one medium banana'); assert.equal(e('Banana', 240), 'about 2 medium bananas');
+  assert.equal(e('Almonds', 28), 'about one small handful (about 23 almonds)'); assert.equal(e('Almonds', 56), 'about 2 small handfuls (about 23 almonds)');
+  assert.equal(e('White rice, cooked', 158), 'about 1 cup'); assert.equal(e('White rice, cooked', 80), 'about ½ cup'); assert.equal(e('White rice, cooked', 240), 'about 1½ cups');
+  assert.equal(api.mealEyeball('White rice, cooked', 80, ix).cue, 'Half a cup is one cupped handful, or half a baseball.');
+  assert.equal(e('Oats, dry', 40), 'about ½ cup');
+  assert.equal(e('Olive oil', 13.5), 'about 1 tbsp'); assert.equal(e('Olive oil', 5), 'about 1 tsp'); assert.equal(e('Peanut butter', 32), 'about 2 tbsp');
+  assert.equal(e('White rice, cooked', 20), 'about 2 tbsp'); // too little to call a fraction of a cup
+  assert.equal(e('Milk, 2%', 244), 'about 1 cup'); assert.equal(api.mealEyeball('Milk, 2%', 244, ix).cue, 'A normal mug holds about 1¼ cups.');
+  assert.equal(e('Chicken breast, cooked', 150), 'about 1½ palm-sized pieces'); assert.equal(e('Chicken breast, cooked', 100), 'about one palm-sized piece');
+  assert.equal(e('Sirloin steak, lean cooked', 50), 'about ½ of a palm-sized piece');
+  assert.equal(e('Spinach, raw', 60), 'about 2 cups'); assert.equal(api.mealEyeball('Spinach, raw', 60, ix).cue, 'A cup of loose leaves is one big handful.');
+  assert.equal(e('Cheddar', 5), 'about 2 tsp shredded'); assert.equal(e('Cheddar', 28), 'about ¼ cup shredded'); assert.equal(e('Brussels sprouts, raw', 2), 'a sliver, well under ¼ of a sprout');
+  // foods already counted in eggs or slices say nothing more; unknown foods and no amount say nothing
+  assert.equal(api.mealEyeball('Egg, whole boiled', 100, ix), null);
+  assert.equal(api.mealEyeball('Farm Girl cereal (Rainbow Hoops)', 40, ix), null);
+  assert.equal(api.mealEyeball('Banana', 0, ix), null); assert.equal(api.mealEyeball('Nope', 50, ix), null);
+  assert.equal(api.mealEyeFraction(0.33), '⅓'); assert.equal(api.mealEyeFraction(1.5), '1½'); assert.equal(api.mealEyeFraction(1.95), '2'); assert.equal(api.mealEyeFraction(2), '2');
+});
+
+test('no-scale guide covers the food table, and every entry names a real food', () => {
+  for (const name of Object.keys(api.MEAL_EYE)) { assert.ok(ix[name], `${name} is not in foods.csv`); const sp = api.MEAL_EYE[name]; assert.ok(['each', 'cup', 'spoon'].includes(sp[0]) && sp[1] > 0, name); if (sp[0] === 'each') assert.ok(sp[2], name); }
+  const covered = foods.filter((f) => api.mealEyeball(f.name, 100, ix) || api.MEAL_UNITS[f.name]);
+  assert.ok(covered.length >= 185, `${covered.length} of ${foods.length} foods have a guide`);
+  for (const f of foods) { const r = api.mealEyeball(f.name, 37, ix); if (r) assert.ok(r.text.length > 5 && r.cue.length > 10 && !/undefined|NaN/.test(r.text + r.cue), f.name); }
 });
 
 console.log(`\n${passed} tests passed`);
