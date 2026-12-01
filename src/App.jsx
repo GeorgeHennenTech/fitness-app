@@ -4159,6 +4159,74 @@ function schemePlan(scheme, history, oneRm) {
   const warmups = (SCHEME_WARMUP[scheme.warmups] || []).map(([f, reps], i) => ({ reps, weight: top > 0 ? Math.min(schemeRound(top * 0.9, scheme.round), Math.max(SCHEME_BAR, schemeRound(SCHEME_BAR + (top - SCHEME_BAR) * f, scheme.round))) : null, bar: f === 0, n: i + 1 }));
   return { top, change: work.change, why: work.why, sets, warmups };
 }
+// Reads a scheme written in plain words into the fields above. No AI: it looks
+// for set counts, rep ranges, percentages, rest times and a weight-bump rule,
+// sentence by sentence. → { scheme (null when no sets were found), understood: [..], skipped: [..] }
+const SCHEME_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, both: 2, 'a couple of': 2, couple: 2, single: 1 };
+function schemeParse(text) {
+  const understood = [], skipped = [];
+  const raw = { warmups: 0, groups: [], add: 0, drop: 0, round: 5 };
+  let cur = null, restAll = null, sawAdd = false;
+  const RANGE = '(\\d{1,2}(?:\\s*(?:-|–|to)\\s*\\d{1,2})?)';
+  const sentences = String(text || '').split(/\n+/).map((l) => l.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '').trim()).filter(Boolean)
+    .flatMap((l) => l.split(/(?<=[.;!])\s+/)).map((x) => x.trim()).filter(Boolean);
+  for (const original of sentences) {
+    let t = ` ${original.toLowerCase().replace(/[“”"]/g, '')} `;
+    for (const [w, n] of Object.entries(SCHEME_WORDS)) t = t.replace(new RegExp(`\\b${w}\\b`, 'g'), String(n));
+    let hit = false;
+    // warm-ups
+    if (/warm/.test(t)) {
+      const m = /(\d+)\s+(?:\w+\s+){0,2}?(?:warm-?\s?up\s+)?sets?/.exec(t);
+      raw.warmups = m ? +m[1] : 2;
+      understood.push(`${raw.warmups} warm-up set${raw.warmups === 1 ? '' : 's'}`);
+      continue;
+    }
+    // a group of sets: "2 x 3-5", "2 heavy sets of 3-5 reps", "3 sets ... 8-10 reps"
+    // "If you hit 5 on both heavy sets, add 5 lb" is a rule about sets, not a new group of them.
+    const isRule = /\b(?:if|when|once|until|whenever)\b/.test(t) && /\b(?:add|increase|go up|bump|take off|reduce|drop|remove|deload|go down)\b|\+\s*\d/.test(t);
+    let sets = null, reps = null, name = '';
+    let m = isRule ? null : new RegExp(`(\\d{1,2})\\s*(?:x|×)\\s*${RANGE}`).exec(t);
+    if (m) { sets = +m[1]; reps = m[2]; }
+    if (!m && !isRule) { m = new RegExp(`(\\d{1,2})\\s+((?:[a-z-]+\\s+){0,3}?)sets?\\s+of\\s+${RANGE}`).exec(t); if (m) { sets = +m[1]; name = m[2].trim(); reps = m[3]; } }
+    if (!m && !isRule) { const a = /(\d{1,2})\s+((?:[a-z-]+\s+){0,3}?)sets?\b/.exec(t), b = new RegExp(`${RANGE}\\s*reps?\\b(?!\\s*(?:short|shy|in reserve|from failure|left))`).exec(t); if (a && b) { sets = +a[1]; name = a[2].trim(); reps = b[1]; m = a; } }
+    if (sets && reps) {
+      const first = raw.groups.length === 0;
+      name = name.replace(/\b(more|working|work|hard|of|the|at|same|weight)\b/g, '').trim();
+      const g = { name: name ? name[0].toUpperCase() + name.slice(1) : first ? 'Main' : `Group ${raw.groups.length + 1}`, sets, reps: reps.replace(/\s*(?:–|to)\s*/, '-').replace(/\s+/g, ''), basis: first ? 'work' : 'pcttop', pct: 100, rest: null, effort: '' };
+      const less = /(\d+(?:\.\d+)?)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?%\s*(?:less|lighter|lower|off|drop|reduction|down)/.exec(t) || /(?:drop|reduce|less|lighter|minus|down)\s+(?:by\s+|the weight\s+(?:by\s+)?)?(?:about\s+)?(\d+(?:\.\d+)?)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?%/.exec(t);
+      const ofMax = /(\d+(?:\.\d+)?)\s*%\s*(?:of\s+)?(?:your\s+|my\s+)?(?:1\s*-?\s*rm|max|1 rep max|one-rep max)/.exec(t);
+      const plain = /(?:@|at)\s*(\d+(?:\.\d+)?)\s*%/.exec(t) || /(\d+(?:\.\d+)?)\s*%/.exec(t);
+      if (less) { const lo = +less[1], hi = less[2] ? +less[2] : lo; g.basis = first ? 'work' : 'pcttop'; g.pct = Math.round((100 - (lo + hi) / 2) * 10) / 10; }
+      else if (ofMax) { g.basis = 'pct1rm'; g.pct = +ofMax[1]; }
+      else if (plain) { const of1rm = first || raw.groups[0].basis === 'pct1rm'; g.basis = of1rm && !/of the (?:top|heavy|first|working)/.test(t) ? 'pct1rm' : 'pcttop'; g.pct = +plain[1]; }
+      const short = /(\d(?:\s*-\s*\d)?)\s*reps?\s*(?:short|shy)/.exec(t) || /(\d(?:\s*-\s*\d)?)\s*(?:reps?\s*)?(?:in reserve|from failure|left in the tank)/.exec(t);
+      const rpe = /rpe\s*(\d+(?:\.\d)?(?:\s*-\s*\d+(?:\.\d)?)?)/.exec(t), rir = /(\d(?:\s*-\s*\d)?)\s*rir|rir\s*(\d(?:\s*-\s*\d)?)/.exec(t);
+      g.effort = short ? `Stop ${short[1].replace(/\s/g, '')} reps short of failure` : rpe ? `RPE ${rpe[1].replace(/\s/g, '')}` : rir ? `${(rir[1] || rir[2]).replace(/\s/g, '')} reps in reserve` : /to failure/.test(t) ? 'To failure' : '';
+      raw.groups.push(g); cur = g; hit = true;
+      understood.push(`${g.name}: ${g.sets} × ${g.reps}${g.basis === 'pct1rm' ? ` at ${g.pct}% of 1RM` : g.pct !== 100 ? ` at ${g.pct}% of the first group` : ''}${g.effort ? `, ${g.effort.toLowerCase()}` : ''}`);
+    }
+    // rest
+    const rest = /rest(?:ing)?\s*(?:for\s*|about\s*|:\s*)?(\d+(?:\.\d+)?)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?(minutes?|mins?|m\b|seconds?|secs?|s\b)/.exec(t);
+    if (rest) {
+      const v = rest[2] ? (+rest[1] + +rest[2]) / 2 : +rest[1];
+      const sec = Math.round(/^m/.test(rest[3]) ? v * 60 : v);
+      if (cur && !/between (?:all )?sets|every set|all sets/.test(t)) cur.rest = sec; else restAll = sec;
+      understood.push(`Rest ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}${cur && cur.rest === sec ? ` after ${cur.name.toLowerCase()} sets` : ' between sets'}`);
+      hit = true;
+    }
+    // the rule for changing weight
+    const add = /(?:add|increase (?:the weight )?by|go up(?: by)?|bump (?:it |the weight )?(?:up )?(?:by )?|\+)\s*(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?|#)?/.exec(t);
+    if (add && !hit && !/%/.test(add[0]) && +add[1] <= 50) { raw.add = +add[1]; sawAdd = true; understood.push(`Add ${raw.add} lb when the first sets hit the top of their reps`); hit = true; }
+    const drop = /(?:take off|drop|reduce (?:the weight )?by|remove|deload (?:by )?|go down(?: by)?)\s*(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)/.exec(t);
+    if (drop && !sets) { raw.drop = +drop[1]; understood.push(`Take off ${raw.drop} lb when every first set falls short`); hit = true; }
+    if (!hit && !/write down|log (?:it|the|your)|record|track (?:it|the|your)/.test(t)) skipped.push(original);
+  }
+  for (const g of raw.groups) if (g.rest == null) g.rest = restAll ?? 120;
+  if (!sawAdd && raw.groups.length && raw.groups[0].basis === 'work') raw.add = 5;
+  const scheme = schemeClean(raw);
+  if (scheme && !sawAdd && scheme.groups[0].basis === 'work') understood.push('No rule for adding weight was written, so it is set to +5 lb. Change it below if you want.');
+  return { scheme, understood, skipped };
+}
 function schemeRestText(sec) { return sec > 0 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : ''; }
 
 // The picker's list: search and group filter, favorites first, least favorites last.
@@ -4411,6 +4479,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [tried, setTried] = useState(false);
   const [pickFor, setPickFor] = useState(null);   // block index the library is adding to
   const [openEx, setOpenEx] = useState(null);     // `${block}:${exercise}` being edited
+  const [paste, setPaste] = useState(null);       // { key, text, result } while pasting a written scheme
   const [dayOpts, setDayOpts] = useState(false);
   const [showVolume, setShowVolume] = useState(false);
   const d = data[day] || planBlankDay('rest');
@@ -4547,6 +4616,27 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                 className={`text-[12px] font-semibold px-3 py-1.5 rounded-md ${ex.scheme ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-stone-300'}`}>{ex.scheme ? 'On' : 'Off'}</button>
                             </div>
                             {!ex.scheme && <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Write the session out: warm-ups, heavy sets, lighter sets at a percentage, rest times, and the rule for adding weight. Turning it on starts you with 2 heavy sets of 3-5 and 2 lighter sets of 6-8.</div>}
+                            {paste?.key !== key
+                              ? <button onClick={() => setPaste({ key, text: '', result: null })} data-scheme-paste-open className="mt-2 text-[12px] text-amber-300 underline underline-offset-2">Paste a scheme written in words</button>
+                              : (
+                                <div className="mt-2.5 rounded-md border border-stone-700 bg-stone-950 p-2" data-scheme-paste>
+                                  <textarea value={paste.text} onChange={(e) => setPaste({ ...paste, text: e.target.value })} rows={6} data-scheme-paste-text
+                                    placeholder={'Paste or type it, one step per line. For example:\n3 warm-up sets\n2 heavy sets of 3-5 reps, 1-2 reps short of failure. Rest 3 minutes.\n2 lighter sets of 6-8 with 10-15% less weight. Rest 3 minutes.\nIf you hit 5 on both heavy sets, add 5 lb.'}
+                                    className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-[13px] text-stone-100 placeholder-stone-600 focus:border-amber-400 focus:outline-none leading-snug" />
+                                  <div className="flex gap-2 mt-2">
+                                    <button onClick={() => { const res = schemeParse(paste.text); if (res.scheme) set((r) => { r.scheme = res.scheme; delete r.ramp; }); setPaste({ ...paste, result: res }); }} disabled={!paste.text.trim()} data-scheme-paste-read className="flex-1 bg-amber-400 text-stone-950 font-semibold rounded-md py-2 text-[13px] disabled:opacity-40">Read it and fill the fields</button>
+                                    <button onClick={() => setPaste(null)} data-scheme-paste-close className="px-3 text-[12px] text-stone-400 border border-stone-800 rounded-md">Close</button>
+                                  </div>
+                                  {paste.result && (
+                                    <div className="mt-2 text-[12px] leading-snug" data-scheme-paste-result>
+                                      {paste.result.scheme
+                                        ? <><div className="text-emerald-300 mb-1">Filled in below. Check it against what you wrote:</div><ul className="space-y-0.5">{paste.result.understood.map((u, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-emerald-400 shrink-0">✓</span><span>{u}</span></li>)}</ul></>
+                                        : <div className="text-amber-300">I could not find any sets in that. Write each group like "2 sets of 3-5 reps" or "3 x 8".</div>}
+                                      {paste.result.skipped.length > 0 && <><div className="text-stone-500 mt-2 mb-0.5">Not understood, so left out:</div><ul className="space-y-0.5">{paste.result.skipped.map((u, i) => <li key={i} className="text-stone-500 flex gap-1.5"><span className="shrink-0">·</span><span>{u}</span></li>)}</ul></>}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             {ex.scheme && (() => {
                               const sc = ex.scheme, clean = schemeClean(sc);
                               const setG = (gi, fn) => set((r) => { fn(r.scheme.groups[gi]); });

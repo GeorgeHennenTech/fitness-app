@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
-const S = new Function(`${src.slice(a, b)}\nreturn { schemeHeavyBackoff, schemeClean, schemeTotalSets, schemeSummary, schemeRuleText, schemeSets, schemeWorkWeight, schemePlan, schemeRestText, planClean, planExerciseLine, planRampApply };`)();
+const S = new Function(`${src.slice(a, b)}\nreturn { schemeHeavyBackoff, schemeClean, schemeTotalSets, schemeSummary, schemeRuleText, schemeSets, schemeWorkWeight, schemePlan, schemeRestText, planClean, planExerciseLine, planRampApply, schemeParse };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -94,6 +94,49 @@ test('a plan with a scheme: sets and reps come from it, it is logged, and it doe
   // a broken scheme is dropped and the exercise goes back to plain sets and reps
   const plain = S.planClean({ 1: { name: 'Push', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Dips', sets: 3, reps: '8-10', scheme: { groups: [] } }] }] } }, () => false, '2026-12-01')[1].blocks[0].exercises[0];
   assert.equal(plain.scheme, undefined); assert.equal(plain.sets, 3);
+});
+
+test('reading a pasted scheme: the worked example comes out as written', () => {
+  const text = `The short version:
+
+1. Warm up: 3 light sets, working up from the empty bar.
+2. Two heavy sets of 3-5 reps at the same weight, stopping 1-2 reps short of failure. Rest 3 minutes.
+3. Two lighter sets of 6-8 reps with about 10-15% less weight. Rest 3 minutes.
+4. Write down the weight and reps.
+5. Next week: if you hit 5 reps on both heavy sets, add 5 lb.`;
+  const r = S.schemeParse(text);
+  assert.deepEqual(r.scheme, HB);
+  assert.deepEqual(r.skipped, ['The short version:']);
+  assert.equal(r.understood[0], '3 warm-up sets');
+  assert.equal(r.understood[1], 'Heavy: 2 × 3-5, stop 1-2 reps short of failure');
+  assert.ok(r.understood.includes('Lighter: 2 × 6-8 at 87.5% of the first group'));
+  assert.ok(r.understood.includes('Add 5 lb when the first sets hit the top of their reps'));
+});
+
+test('reading a pasted scheme: gym shorthand, percent of 1RM, and rest for everything', () => {
+  const r = S.schemeParse('2 warm-up sets\n3x5 @ 80% of 1RM, RPE 8\n2 x 8-10 at 65%\nRest 2 min between sets');
+  assert.equal(r.scheme.warmups, 2);
+  assert.deepEqual(r.scheme.groups.map((g) => [g.name, g.sets, g.reps, g.basis, g.pct, g.rest, g.effort]), [['Main', 3, '5', 'pct1rm', 80, 120, 'RPE 8'], ['Group 2', 2, '8-10', 'pct1rm', 65, 120, '']]);
+  assert.deepEqual(r.skipped, []);
+  // a plain percent after a working-weight group means percent of that group
+  const b = S.schemeParse('4 sets of 6 reps. Rest 90 seconds.\n2 back-off sets of 10-12 at 80%.\nAdd 10 lbs when you get all your reps. Take off 15 lb if you miss.');
+  assert.deepEqual(b.scheme.groups.map((g) => [g.name, g.sets, g.reps, g.basis, g.pct, g.rest]), [['Main', 4, '6', 'work', 100, 90], ['Back-off', 2, '10-12', 'pcttop', 80, 120]]);
+  assert.equal(b.scheme.add, 10); assert.equal(b.scheme.drop, 15);
+  // "reduce by 10%" is a lighter group, not a weight to take off
+  const c = S.schemeParse('1 top set of 5\n3 sets of 8, drop the weight by 10%');
+  assert.equal(c.scheme.groups[1].pct, 90); assert.equal(c.scheme.drop, 0);
+});
+
+test('reading a pasted scheme: says so when it finds nothing, and fills a default rule', () => {
+  const none = S.schemeParse('Just go heavy and have fun.');
+  assert.equal(none.scheme, null); assert.deepEqual(none.skipped, ['Just go heavy and have fun.']);
+  assert.equal(S.schemeParse('').scheme, null); assert.equal(S.schemeParse(null).scheme, null);
+  const d = S.schemeParse('3 sets of 8-10 reps');
+  assert.equal(d.scheme.add, 5); assert.ok(d.understood.some((u) => /No rule for adding weight/.test(u)));
+  assert.equal(d.scheme.groups[0].rest, 120); assert.equal(d.scheme.warmups, 0);
+  // reps "short of failure" are never mistaken for the rep target
+  const e = S.schemeParse('3 sets, 6-8 reps, leaving 2 reps short of failure');
+  assert.equal(e.scheme.groups[0].reps, '6-8'); assert.equal(e.scheme.groups[0].effort, 'Stop 2 reps short of failure');
 });
 
 console.log(`\n${n} lift scheme tests passed`);
