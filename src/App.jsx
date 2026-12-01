@@ -3689,10 +3689,22 @@ function oneRmFromWorkouts(workouts) {
   }
   return out;
 }
-// The number the app should use: one you tested beats an estimate.
+// The number the app should use. A max you tested stands until your logged
+// sets point to a higher one; then the estimate takes over, so the number keeps
+// moving as you train without you retesting.
 function oneRmBest(tested, est) {
-  if (tested?.lb > 0) return { lb: tested.lb, tested: true };
-  return est > 0 ? { lb: Math.round(est), tested: false } : null;
+  const t = tested?.lb > 0 ? tested.lb : 0, e = est > 0 ? Math.round(est) : 0;
+  if (t > 0 && t >= e) return { lb: t, tested: true, beaten: false };
+  if (e > 0) return { lb: e, tested: false, beaten: t > 0 };
+  return null;
+}
+// Rows gathered under the kind of lift they are, in the order given.
+// groupOf(name) returns a group name, or nothing for lifts the library does not know.
+function oneRmGrouped(rows, groupOf, order) {
+  const by = {};
+  for (const r of rows || []) { const g = (groupOf && groupOf(r.name)) || 'Other lifts'; (by[g] = by[g] || []).push(r); }
+  const names = [...(order || []).filter((g) => by[g]), ...Object.keys(by).filter((g) => !(order || []).includes(g)).sort()];
+  return names.map((g) => ({ group: g, rows: by[g] }));
 }
 // The rows to show: tracked lifts in the plan first, then anything else with a number.
 function oneRmRows(planTracked, estimates, tested) {
@@ -3809,6 +3821,7 @@ function OneRepMaxPanel() {
   const [edits, setEdits] = useState({});
   const [adding, setAdding] = useState('');
   const [extra, setExtra] = useState([]); // lifts added here that have no number yet
+  const logTick = useStreak(); // changes whenever a set is logged or edited, so the estimates below stay current
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -3818,7 +3831,7 @@ function OneRepMaxPanel() {
       if (!cancelled) setEst(oneRmFromWorkouts(list));
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, logTick]);
   const planTracked = [...new Set(Object.values(SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => (b.exercises || []).filter((e) => e.track).map((e) => e.name))))];
   const rows = oneRmRows([...planTracked, ...extra], est, tested);
   const others = EXERCISE_LIBRARY.filter((e) => e.group !== 'Cardio' && !rows.some((r) => r.name === e.name)).map((e) => e.name);
@@ -3832,20 +3845,24 @@ function OneRepMaxPanel() {
       <p className="text-sm text-stone-400 mt-2">Your estimated max for each lift, worked out from the sets you have logged. If you have tested a true max, enter it and the app uses that instead.</p>
       {open && (
         <div className="mt-3">
+          {oneRmGrouped(rows, (n) => EXERCISE_LIBRARY.find((e) => e.name === n)?.group, EXERCISE_GROUPS).map((g) => (
+          <div key={g.group} className="mb-3" data-one-rm-group={g.group}>
+            <div className="text-[12px] font-semibold text-stone-300 mb-1.5">{g.group} <span className="mono text-[11px] text-stone-600 font-normal">{g.rows.length}</span></div>
           <div className="space-y-1.5">
-            {rows.map((r) => {
+            {g.rows.map((r) => {
               const dirty = edits[r.name] !== undefined;
+              const best = oneRmBest(r.tested, r.est?.est);
               return (
                 <div key={r.name} className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5" data-one-rm-row={r.name}>
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="text-sm text-stone-100 min-w-0 truncate">{r.name}</div>
                     <div className="mono text-sm tabular shrink-0" data-one-rm-best>
-                      {r.tested ? <span className="text-amber-400">{r.tested.lb} lb</span> : r.est ? <span className="text-stone-200">~{Math.round(r.est.est)} lb</span> : <span className="text-stone-600">no data</span>}
+                      {!best ? <span className="text-stone-600">no data</span> : best.tested ? <span className="text-amber-400">{best.lb} lb</span> : <span className="text-stone-200">~{best.lb} lb</span>}
                     </div>
                   </div>
                   <div className="mono text-[11px] text-stone-500 mt-0.5" data-one-rm-basis>
                     {r.est ? `Estimated ~${Math.round(r.est.est)} lb from ${r.est.weight} × ${r.est.reps} on ${fmtDate(r.est.date)}` : 'No sets of 12 reps or fewer logged yet'}
-                    {r.tested ? ` · tested ${fmtDate(r.tested.date)}` : ''}
+                    {r.tested ? (best?.beaten ? ` · now above the ${r.tested.lb} lb you tested ${fmtDate(r.tested.date)}` : ` · tested ${fmtDate(r.tested.date)}`) : ''}
                   </div>
                   <div className="flex items-center gap-2 mt-2">
                     <input type="number" inputMode="decimal" placeholder="Tested max, lb" aria-label={`Tested one-rep max for ${r.name}, pounds`} data-one-rm-input
@@ -3858,6 +3875,8 @@ function OneRepMaxPanel() {
               );
             })}
           </div>
+          </div>
+          ))}
           <div className="flex items-center gap-2 mt-3">
             <select value={adding} onChange={(e) => setAdding(e.target.value)} data-one-rm-add className="flex-1 min-w-0 bg-stone-900 border border-stone-800 rounded px-2 py-2 text-sm text-stone-200">
               <option value="">Add another lift…</option>
@@ -3865,7 +3884,7 @@ function OneRepMaxPanel() {
             </select>
             <button disabled={!adding} onClick={() => { setExtra((x) => [...x, adding]); setAdding(''); }} className="bg-stone-800 text-stone-200 disabled:opacity-40 rounded px-3 py-2 text-[12px]">Add</button>
           </div>
-          <div className="text-[11px] text-stone-500 leading-snug mt-2">Estimates use the Epley formula (weight × (1 + reps ÷ 30)) on your best set of 12 reps or fewer. They are rough, and less reliable the more reps the set had. A tested max shows in amber and is what Today uses for the "% of 1RM" line.</div>
+          <div className="text-[11px] text-stone-500 leading-snug mt-2">These update on their own every time you log a set. Estimates use the Epley formula (weight × (1 + reps ÷ 30)) on your best set of 12 reps or fewer; they are rough, and less reliable the more reps the set had. A tested max shows in amber and is used until your logged sets point to a higher number.</div>
         </div>
       )}
     </div>
@@ -3944,7 +3963,160 @@ function planFolders(entries, extra) {
 // Small immutable edits used by the builder.
 function planEdit(data, day, fn) { const next = JSON.parse(JSON.stringify(data)); fn(next[day]); return next; }
 function planMove(list, from, to) { if (to < 0 || to >= list.length) return list; const a = [...list]; const [x] = a.splice(from, 1); a.splice(to, 0, x); return a; }
+// Copy one day's whole session onto another day.
+function planCopyDay(data, from, to) {
+  const next = JSON.parse(JSON.stringify(data));
+  if (from === to || !next[from] || !(to >= 1 && to <= 7)) return next;
+  next[to] = JSON.parse(JSON.stringify(next[from]));
+  return next;
+}
+// Planned weekly sets per muscle against its target range, most under first.
+// total: { muscle: sets }, targets: { muscle: { min, max } }.
+function planVolumeRows(total, targets) {
+  return Object.keys(targets || {}).map((m) => {
+    const sets = Math.round((total?.[m] || 0) * 10) / 10, t = targets[m];
+    return { muscle: m, sets, min: t.min, max: t.max, status: sets < t.min ? 'under' : sets > t.max ? 'over' : 'ok' };
+  }).sort((a, b) => (a.status === b.status ? 0 : a.status === 'under' ? -1 : b.status === 'under' ? 1 : a.status === 'over' ? -1 : 1) || (a.min - a.sets < b.min - b.sets ? 1 : -1));
+}
+// The picker's list: search and group filter, favorites first, least favorites last.
+function pickerList(all, { q = '', group = '', only = null, prefs = null } = {}) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const fav = new Set(prefs?.fav || []), avoid = new Set(prefs?.avoid || []);
+  const rank = (e) => (fav.has(e.name) ? 0 : avoid.has(e.name) ? 2 : 1);
+  return (all || []).filter((e) => (!group || e.group === group) && (!only || only.includes(e.name))
+    && words.every((w) => `${e.name} ${e.group} ${e.equipment} ${(e.muscles || []).join(' ')}`.toLowerCase().includes(w)))
+    .map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i).map((x) => x.e);
+}
 // <<< PLAN BUILDER
+
+// A still picture for an exercise, light enough to scroll a long list of them.
+const EXERCISE_THUMB_HOST = 'https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/main/images/';
+function exerciseThumbUrl(name) {
+  const d = EXERCISE_DEMOS[name];
+  if (d?.n) return `${EXERCISE_THUMB_HOST}${d.n}-${d.id}.jpg`;
+  const built = FORM_GUIDES[name]?.gifUrl;
+  return typeof built === 'string' ? built : null;
+}
+function ExerciseThumb({ name, size = 'w-full' }) {
+  const [failed, setFailed] = useState(false);
+  const url = exerciseThumbUrl(name);
+  return (
+    <div className={`${size} aspect-square rounded-md overflow-hidden flex items-center justify-center ${url && !failed ? 'bg-white' : 'bg-stone-950 border border-stone-800'}`}>
+      {url && !failed
+        ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain" onError={() => setFailed(true)} />
+        : <Dumbbell size={18} className="text-stone-700" />}
+    </div>
+  );
+}
+
+// Full-screen library to scroll through and add from. Stays open so several
+// exercises can be added in one go.
+function ExercisePicker({ title, addedNames, onAdd, onClose }) {
+  const heightCm = useHeightCm();
+  const [q, setQ] = useState('');
+  const [group, setGroup] = useState('');
+  const [view, setView] = useState('all'); // all | picks | fav
+  const [prefs, setPrefs] = useState({ fav: [], avoid: [] });
+  const [preview, setPreview] = useState(null);
+  const [count, setCount] = useState(0);
+  useEffect(() => { storage.get('exercise:prefs').then((v) => setPrefs({ fav: Array.isArray(v?.fav) ? v.fav : [], avoid: Array.isArray(v?.avoid) ? v.avoid : [] })); }, []);
+  const toggleFav = async (name) => { const next = exercisePrefsToggle(prefs, name, 'fav'); setPrefs(next); await storage.set('exercise:prefs', next); };
+  const all = exerciseAll(Object.values(SCHEDULE || {}).flatMap((x) => (x?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))));
+  const picks = exerciseRecommended(heightCm);
+  const whyOf = Object.fromEntries(picks.map((e) => [e.name, e.why]));
+  const only = view === 'picks' ? picks.map((e) => e.name) : view === 'fav' ? prefs.fav : null;
+  const list = pickerList(all, { q, group, only, prefs });
+  const add = (name) => { onAdd(name); setCount((c) => c + 1); };
+  const typed = q.trim();
+  const exact = all.some((e) => e.name.toLowerCase() === typed.toLowerCase());
+  const inDay = new Set(addedNames || []);
+  const pv = preview ? all.find((e) => e.name === preview) : null;
+  return (
+    <div className="fixed inset-0 z-[60] bg-stone-950 flex flex-col" data-exercise-picker>
+      <div className="px-4 pb-2 border-b border-stone-800" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <div className="min-w-0">
+            <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">Exercise library</div>
+            <div className="text-sm text-stone-100 truncate">{title}</div>
+          </div>
+          <button onClick={onClose} data-picker-done className="bg-amber-400 text-stone-950 font-semibold rounded-lg px-4 py-2 text-sm shrink-0">Done{count ? ` · ${count} added` : ''}</button>
+        </div>
+        <div className="relative mb-2">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, muscle or equipment" data-picker-search
+            className="w-full bg-stone-900 border border-stone-800 rounded-lg pl-9 pr-3 py-2 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-400 focus:outline-none" />
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-1.5">
+          {[['all', 'All'], ['picks', 'For my height'], ['fav', `Favorites${prefs.fav.length ? ` ${prefs.fav.length}` : ''}`]].map(([id, label]) => (
+            <button key={id} onClick={() => setView(id)} data-picker-view={id} className={`shrink-0 mono text-[11px] px-2.5 py-1.5 rounded-md border ${view === id ? 'bg-amber-400/10 border-amber-400 text-amber-300' : 'bg-stone-900 border-stone-800 text-stone-400'}`}>{label}</button>
+          ))}
+          <span className="w-px bg-stone-800 shrink-0 mx-0.5" />
+          {['', ...EXERCISE_GROUPS].map((g) => (
+            <button key={g || 'all'} onClick={() => setGroup(g)} data-picker-group={g || 'all'} className={`shrink-0 text-[11px] px-2.5 py-1.5 rounded-full border ${group === g ? 'border-stone-500 text-stone-100 bg-stone-800' : 'border-stone-800 text-stone-500'}`}>{g || 'All groups'}</button>
+          ))}
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto px-3 pt-3" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }} data-picker-scroll>
+        {typed && !exact && (
+          <button onClick={() => add(typed)} data-picker-custom className="w-full mb-3 border border-dashed border-stone-700 rounded-lg py-2.5 text-[13px] text-stone-200">Add "{typed}" as your own exercise</button>
+        )}
+        {list.length === 0 && <div className="text-xs text-stone-500 py-8 text-center">{view === 'fav' ? 'No favorites yet. Tap the star on any exercise.' : view === 'picks' ? 'No height picks. Enter your height in the Exercise library below the plans.' : 'Nothing matches.'}</div>}
+        <div className="grid grid-cols-2 gap-2">
+          {list.map((e) => {
+            const isFav = prefs.fav.includes(e.name), isAvoid = prefs.avoid.includes(e.name), has = inDay.has(e.name);
+            return (
+              <div key={e.name} className={`bg-stone-900 border rounded-xl p-2 ${has ? 'border-amber-400/60' : 'border-stone-800'} ${isAvoid ? 'opacity-60' : ''}`} data-picker-card={e.name}>
+                <button onClick={() => setPreview(e.name)} data-picker-preview className="block w-full text-left">
+                  <div className="relative">
+                    <ExerciseThumb name={e.name} />
+                    {whyOf[e.name] && <span className="absolute top-1 left-1 mono text-[9px] text-sky-200 bg-stone-950/80 border border-sky-400/40 rounded px-1">fits you</span>}
+                    {isAvoid && <span className="absolute top-1 left-1 mono text-[9px] text-rose-200 bg-stone-950/80 border border-rose-400/40 rounded px-1">least favorite</span>}
+                  </div>
+                  <div className="text-[13px] text-stone-100 leading-tight mt-1.5 line-clamp-2 min-h-[2.2em]">{e.name}</div>
+                  <div className="mono text-[10px] text-stone-500 truncate mt-0.5">{e.muscles.join(', ') || e.group}</div>
+                </button>
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <button onClick={() => add(e.name)} data-picker-add className={`flex-1 rounded-md py-1.5 text-[12px] font-semibold flex items-center justify-center gap-1 ${has ? 'bg-stone-800 text-amber-300' : 'bg-amber-400 text-stone-950'}`}>{has ? <><Check size={12} /> Added</> : <><Plus size={12} /> Add</>}</button>
+                  <button onClick={() => toggleFav(e.name)} aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={isFav} className="p-1.5"><Star size={15} className={isFav ? 'text-amber-400 fill-amber-400' : 'text-stone-600'} /></button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="text-[10px] text-stone-600 text-center mt-4">{list.length} exercises · pictures © Gym visual · tap a picture for the moving demo and cues</div>
+      </div>
+      {pv && (
+        <div className="fixed inset-0 z-[70] bg-black/70 flex items-end" onClick={() => setPreview(null)} data-picker-sheet>
+          <div className="w-full bg-stone-900 border-t border-stone-700 rounded-t-2xl p-4 max-h-[85vh] overflow-y-auto" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }} onClick={(ev) => ev.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="min-w-0">
+                <div className="text-base font-semibold text-stone-100 leading-snug">{pv.name}</div>
+                <div className="mono text-[11px] text-stone-500">{[pv.muscles.join(', '), pv.equipment].filter(Boolean).join(' · ') || pv.group}</div>
+              </div>
+              <button onClick={() => setPreview(null)} aria-label="Close" className="text-stone-400 p-1"><X size={18} /></button>
+            </div>
+            <div className="grid grid-cols-[140px_1fr] gap-3 items-start">
+              <div className="bg-stone-950 rounded border border-stone-800 aspect-square"><ExerciseFigure exerciseName={pv.name} /></div>
+              <div className="text-[12px] leading-relaxed">
+                {whyOf[pv.name] && <div className="text-sky-200 mb-2">{whyOf[pv.name]}</div>}
+                {FORM_GUIDES[pv.name]?.cues?.length
+                  ? <ul className="space-y-1">{FORM_GUIDES[pv.name].cues.map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-amber-400 shrink-0">·</span><span>{c}</span></li>)}</ul>
+                  : <div className="text-stone-500">No written cues for this one.</div>}
+              </div>
+            </div>
+            {exerciseHeightCues(pv.name, heightCm).length > 0 && (
+              <div className="mt-3 text-[12px] leading-relaxed">
+                <div className="text-sky-300 mono text-[11px] uppercase tracking-wider mb-1">At your height ({heightText(heightCm)})</div>
+                <ul className="space-y-1">{exerciseHeightCues(pv.name, heightCm).map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-sky-400 shrink-0">·</span><span>{c}</span></li>)}</ul>
+              </div>
+            )}
+            <button onClick={() => { add(pv.name); setPreview(null); }} data-picker-sheet-add className="w-full mt-4 bg-amber-400 text-stone-950 font-semibold rounded-lg py-3 text-sm">Add to {title}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // The editor for one plan. Nothing is saved until you tap a save button.
 function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
@@ -3953,6 +4125,9 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [data, setData] = useState(() => JSON.parse(JSON.stringify(entry.data || planBlank())));
   const [day, setDay] = useState(1);
   const [tried, setTried] = useState(false);
+  const [pickFor, setPickFor] = useState(null);   // block index the library is adding to
+  const [more, setMore] = useState(null);         // `${block}:${exercise}` whose extra options are open
+  const [showVolume, setShowVolume] = useState(false);
   const d = data[day] || planBlankDay('rest');
   const edit = (fn) => setData((cur) => planEdit(cur, day, fn));
   const setType = (type) => edit((x) => {
@@ -4006,15 +4181,25 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
         <input type="number" inputMode="numeric" value={d.duration ?? ''} onChange={(e) => edit((x) => { x.duration = e.target.value; })} placeholder="min" aria-label="Minutes" className={inputClass} />
       </div>
       <input value={d.focus || ''} onChange={(e) => edit((x) => { x.focus = e.target.value; })} placeholder="Focus (optional), e.g. Back width, biceps" aria-label="Focus" className={`${inputClass} mb-3`} />
+      <div className="flex items-center gap-2 mb-3" data-plan-day-tools>
+        <select value="" onChange={(e) => { const to = Number(e.target.value); if (to) setData((cur) => planCopyDay(cur, day, to)); }} aria-label="Copy this day to another day" data-plan-copy-day className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-[12px] text-stone-300">
+          <option value="">Copy this day to…</option>
+          {[1, 2, 3, 4, 5, 6, 7].filter((i) => i !== day).map((i) => <option key={i} value={i}>D{i} ({data[i]?.name || data[i]?.type}) — replaces it</option>)}
+        </select>
+        <button onClick={() => setData((cur) => ({ ...cur, [day]: planBlankDay('rest') }))} data-plan-clear-day className="shrink-0 text-[12px] text-stone-400 border border-stone-800 rounded px-2.5 py-1.5">Clear day</button>
+      </div>
       {(d.blocks || []).map((b, bi) => (
         <div key={bi} className="bg-stone-950/60 border border-stone-800 rounded-lg p-2.5 mb-2" data-plan-block={bi}>
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex items-center gap-1 mb-2">
             <input value={b.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].name = e.target.value; })} placeholder="Block name, e.g. Warm-Up" aria-label="Block name" className={`${inputClass} font-semibold`} />
+            <button onClick={() => edit((x) => { x.blocks = planMove(x.blocks, bi, bi - 1); })} disabled={bi === 0} aria-label="Move block up" className="text-stone-500 disabled:opacity-25 p-1"><ArrowUp size={14} /></button>
+            <button onClick={() => edit((x) => { x.blocks = planMove(x.blocks, bi, bi + 1); })} disabled={bi === d.blocks.length - 1} aria-label="Move block down" className="text-stone-500 disabled:opacity-25 p-1"><ArrowDown size={14} /></button>
             <button onClick={() => edit((x) => { x.blocks.splice(bi, 1); })} aria-label="Remove block" className="text-stone-500 p-1.5"><Trash2 size={14} /></button>
           </div>
           {(b.exercises || []).map((ex, ei) => (
-            <div key={ei} className="mb-1.5" data-plan-exercise={ei}>
+            <div key={ei} className="mb-2 pb-2 border-b border-stone-800/60 last:border-b-0" data-plan-exercise={ei}>
               <div className="flex items-center gap-1.5">
+                <ExerciseThumb name={ex.name} size="w-9 shrink-0" />
                 <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={inputClass} />
                 <button onClick={() => edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); })} disabled={ei === 0} aria-label="Move up" className="text-stone-500 disabled:opacity-25 p-1"><ArrowUp size={14} /></button>
                 <button onClick={() => edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei + 1); })} disabled={ei === b.exercises.length - 1} aria-label="Move down" className="text-stone-500 disabled:opacity-25 p-1"><ArrowDown size={14} /></button>
@@ -4024,16 +4209,60 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                 <input type="number" inputMode="numeric" value={ex.sets ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].sets = e.target.value; })} aria-label="Sets" data-plan-ex-sets className="w-14 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono text-right" />
                 <span className="text-[11px] text-stone-500">sets ×</span>
                 <input value={ex.reps ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className="w-24 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono" />
-                <span className="text-[11px] text-stone-500">reps or time</span>
+                <button onClick={() => setMore(more === `${bi}:${ei}` ? null : `${bi}:${ei}`)} data-plan-ex-more className={`ml-auto text-[11px] underline underline-offset-2 ${more === `${bi}:${ei}` ? 'text-amber-300' : 'text-stone-400'}`}>{more === `${bi}:${ei}` ? 'Less' : 'More'}</button>
               </div>
+              {more === `${bi}:${ei}` && (
+                <div className="mt-2 bg-stone-950 border border-stone-800 rounded-md p-2 grid grid-cols-2 gap-2" data-plan-ex-options>
+                  <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-0.5">Effort (RPE)</span>
+                    <input value={ex.rpe ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1 text-[13px] mono" /></label>
+                  <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-0.5">Add when ready (lb)</span>
+                    <input type="number" inputMode="decimal" value={ex.progression ?? ''} onChange={(e) => edit((x) => { const v = parseFloat(e.target.value); x.blocks[bi].exercises[ei].progression = v > 0 ? v : undefined; })} placeholder="5" data-plan-ex-progression className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1 text-[13px] mono" /></label>
+                  <label className="block col-span-2"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-0.5">Note shown on Today</span>
+                    <input value={ex.note ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className="w-full bg-stone-900 border border-stone-800 rounded px-2 py-1 text-[13px]" /></label>
+                  <div className="col-span-2 flex items-center justify-between gap-2">
+                    <span className="text-[12px] text-stone-300">Log weights for this</span>
+                    <div className="flex gap-1">
+                      {[[undefined, 'Auto'], [true, 'Yes'], [false, 'No']].map(([v, label]) => (
+                        <button key={label} onClick={() => edit((x) => { if (v === undefined) delete x.blocks[bi].exercises[ei].track; else x.blocks[bi].exercises[ei].track = v; })} data-plan-ex-track={label}
+                          className={`text-[11px] px-2.5 py-1 rounded border ${ex.track === v ? 'bg-amber-400 text-stone-950 border-amber-400' : 'bg-stone-900 text-stone-400 border-stone-800'}`}>{label}</button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
-          <button onClick={() => edit((x) => { x.blocks[bi].exercises.push(x.type === 'cardio' ? { name: '', sets: 1, reps: '20 min' } : { name: '', sets: 3, reps: '10-12' }); })} data-plan-add-exercise className="w-full mt-1 border border-dashed border-stone-700 rounded-md py-1.5 text-[12px] text-stone-300 flex items-center justify-center gap-1"><Plus size={12} /> Add exercise</button>
+          <button onClick={() => setPickFor(bi)} data-plan-add-exercise className="w-full mt-1 bg-stone-800 rounded-md py-2 text-[12px] font-semibold text-stone-100 flex items-center justify-center gap-1.5"><BookMarked size={13} className="text-amber-400" /> Add from the library</button>
+          <button onClick={() => edit((x) => { x.blocks[bi].exercises.push(x.type === 'cardio' ? { name: '', sets: 1, reps: '20 min' } : { name: '', sets: 3, reps: '10-12' }); })} data-plan-add-blank className="w-full mt-1 text-[11px] text-stone-500 underline underline-offset-2 py-1">or type one in</button>
         </div>
       ))}
       {d.type === 'rest' && !(d.blocks || []).length && <div className="text-[12px] text-stone-500 mb-2">Rest day. Add a block if you want mobility or a walk on it.</div>}
-      <button onClick={() => edit((x) => { x.blocks = [...(x.blocks || []), { name: '', exercises: [{ name: '', sets: 3, reps: '10-12' }] }]; })} data-plan-add-block className="w-full border border-dashed border-stone-700 rounded-md py-2 text-[12px] text-stone-300 flex items-center justify-center gap-1 mb-3"><Plus size={12} /> Add block</button>
-      <div className="mono text-[11px] text-stone-500 mb-2" data-plan-summary>{planSummary(data)}</div>
+      <button onClick={() => edit((x) => { x.blocks = [...(x.blocks || []), { name: '', exercises: [] }]; })} data-plan-add-block className="w-full border border-dashed border-stone-700 rounded-md py-2 text-[12px] text-stone-300 flex items-center justify-center gap-1 mb-3"><Plus size={12} /> Add block</button>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="mono text-[11px] text-stone-500" data-plan-summary>{planSummary(data)}</div>
+        <button onClick={() => setShowVolume(!showVolume)} data-plan-volume-toggle className="text-[11px] text-stone-300 underline underline-offset-2 shrink-0">{showVolume ? 'Hide weekly volume' : 'Weekly volume'}</button>
+      </div>
+      {showVolume && (() => {
+        const rows = planVolumeRows(plannedVolume(planClean(data, (n) => ['cardio', 'mobility'].includes(exercisePattern(n)))).total, MUSCLE_TARGETS);
+        const under = rows.filter((r) => r.status === 'under').length, over = rows.filter((r) => r.status === 'over').length;
+        return (
+          <div className="bg-stone-950 border border-stone-800 rounded-lg p-2.5 mb-3" data-plan-volume>
+            <div className="text-[12px] text-stone-300 mb-1.5">{under === 0 && over === 0 ? 'Every muscle is inside its weekly range.' : `${under} under their weekly minimum${over ? `, ${over} over the maximum` : ''}.`}</div>
+            {rows.map((r) => (
+              <div key={r.muscle} className="flex items-center justify-between gap-2 py-0.5" data-plan-volume-row={r.muscle}>
+                <span className="text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>
+                <span className={`mono text-[11px] shrink-0 ${r.status === 'under' ? 'text-amber-300' : r.status === 'over' ? 'text-rose-300' : 'text-emerald-300'}`}>{r.sets} <span className="text-stone-600">/ {r.min}–{r.max}</span></span>
+              </div>
+            ))}
+            <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">Working sets a week from exercises that log weights. A set counts 1 for the muscles a lift trains directly and 0.5 for the ones it helps.</div>
+          </div>
+        );
+      })()}
+      {pickFor !== null && d.blocks?.[pickFor] && (
+        <ExercisePicker title={`D${day} ${d.name || ''} · ${d.blocks[pickFor].name || 'block'}`.trim()} addedNames={d.blocks.flatMap((b) => (b.exercises || []).map((e) => e.name))}
+          onAdd={(n) => edit((x) => { x.blocks[pickFor].exercises.push(x.type === 'cardio' || ['cardio', 'mobility'].includes(exercisePattern(n)) ? { name: n, sets: 1, reps: exercisePattern(n) === 'cardio' ? '20 min' : '10' } : { name: n, sets: 3, reps: '10-12' }); })}
+          onClose={() => setPickFor(null)} />
+      )}
       {tried && problems.length > 0 && <div className="text-[12px] text-amber-300 mb-2 leading-snug" data-plan-problems>{problems.map((x, i) => <div key={i}>{x}</div>)}</div>}
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => save(false)} data-plan-save className="bg-stone-800 text-stone-100 font-semibold rounded-lg py-2.5 text-sm">{isActive ? 'Save changes' : 'Save for later'}</button>
@@ -24251,8 +24480,9 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
     const lastWeight = parseFloat(lastTop.weight) || 0;
     if (lastWeight <= 0) return null;
 
-    const testedMax = ONE_RM[exercise.name]?.lb > 0 ? ONE_RM[exercise.name].lb : 0;
-    const est1RM = testedMax || bestEstimated1RM(history);
+    const bestMax = oneRmBest(ONE_RM[exercise.name], bestEstimated1RM(history));
+    const testedMax = bestMax?.tested ? bestMax.lb : 0;
+    const est1RM = bestMax ? bestMax.lb : 0;
 
     // Target comes from the phase-aware engine so the number here, the badge in
     // the header, and the note all agree.

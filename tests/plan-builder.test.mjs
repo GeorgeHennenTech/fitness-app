@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -71,6 +71,38 @@ test('folders: names in use plus empty ones, and the small edit helpers', () => 
   assert.equal(e[3].name, 'Legs'); assert.equal(d[3].name, 'Rest');
   assert.deepEqual(P.planMove(['a', 'b', 'c'], 2, 0), ['c', 'a', 'b']);
   assert.deepEqual(P.planMove(['a', 'b'], 0, -1), ['a', 'b']);
+});
+
+test('copying a day replaces the other day and leaves the two independent', () => {
+  const d = P.planBlank();
+  d[1] = { name: 'Push', type: 'lift', focus: '', duration: 60, blocks: [{ name: 'Main', exercises: [{ name: 'Dips', sets: 3, reps: '8-10' }] }] };
+  const c = P.planCopyDay(d, 1, 4);
+  assert.deepEqual(c[4], d[1]); assert.equal(d[4].type, 'rest');
+  c[4].blocks[0].exercises[0].sets = 5;
+  assert.equal(c[1].blocks[0].exercises[0].sets, 3);
+  assert.deepEqual(P.planCopyDay(d, 1, 1), d); assert.deepEqual(P.planCopyDay(d, 1, 9), d);
+});
+
+test('the weekly volume preview flags muscles under and over their range, under first', () => {
+  const rows = P.planVolumeRows({ chest: 6, lats: 14, quads: 24, calves: 0 }, { chest: { min: 10, max: 20 }, lats: { min: 10, max: 20 }, quads: { min: 8, max: 20 }, calves: { min: 6, max: 16 } });
+  assert.deepEqual(rows.map((r) => `${r.muscle}:${r.status}`), ['calves:under', 'chest:under', 'quads:over', 'lats:ok']);
+  assert.deepEqual(rows[0], { muscle: 'calves', sets: 0, min: 6, max: 16, status: 'under' });
+  assert.deepEqual(P.planVolumeRows({}, {}), []);
+});
+
+test('the picker searches and filters, with favorites first and least favorites last', () => {
+  const all = [
+    { name: 'Back Squat', group: 'Legs', equipment: 'Barbell', muscles: ['quads', 'glutes'] },
+    { name: 'Leg Press', group: 'Legs', equipment: 'Machine', muscles: ['quads', 'glutes'] },
+    { name: 'Leg Extension', group: 'Legs', equipment: 'Machine', muscles: ['quads'] },
+    { name: 'Dips', group: 'Chest', equipment: 'Bodyweight', muscles: ['chest', 'triceps'] },
+  ];
+  const prefs = { fav: ['Leg Extension'], avoid: ['Back Squat'] };
+  assert.deepEqual(P.pickerList(all, { prefs }).map((e) => e.name), ['Leg Extension', 'Leg Press', 'Dips', 'Back Squat']);
+  assert.deepEqual(P.pickerList(all, { q: 'quads machine', prefs }).map((e) => e.name), ['Leg Extension', 'Leg Press']);
+  assert.deepEqual(P.pickerList(all, { group: 'Chest' }).map((e) => e.name), ['Dips']);
+  assert.deepEqual(P.pickerList(all, { only: ['Dips', 'Back Squat'] }).map((e) => e.name), ['Back Squat', 'Dips']);
+  assert.deepEqual(P.pickerList(all, { q: 'zzz' }), []); assert.deepEqual(P.pickerList(undefined), []);
 });
 
 console.log(`\n${n} plan builder tests passed`);

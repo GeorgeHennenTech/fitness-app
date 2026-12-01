@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> ONE REP MAX'), b = src.indexOf('// <<< ONE REP MAX');
 assert.ok(a >= 0 && b > a, 'could not find the ONE REP MAX block');
-const R = new Function(`${src.slice(a, b)}\nreturn { oneRmEstimate, oneRmFromWorkouts, oneRmBest, oneRmRows };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { oneRmEstimate, oneRmFromWorkouts, oneRmBest, oneRmRows, oneRmGrouped };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -32,11 +32,21 @@ test('the best set per lift is found across workouts, in either stored shape', (
   assert.deepEqual(R.oneRmFromWorkouts(undefined), {});
 });
 
-test('a tested max beats an estimate', () => {
-  assert.deepEqual(R.oneRmBest({ lb: 405, date: '2026-11-01' }, 380.4), { lb: 405, tested: true });
-  assert.deepEqual(R.oneRmBest(null, 380.4), { lb: 380, tested: false });
-  assert.deepEqual(R.oneRmBest({ lb: 0 }, 380.4), { lb: 380, tested: false });
+test('a tested max stands until logged sets point higher, then the estimate takes over', () => {
+  assert.deepEqual(R.oneRmBest({ lb: 405, date: '2026-11-01' }, 380.4), { lb: 405, tested: true, beaten: false });
+  assert.deepEqual(R.oneRmBest({ lb: 405, date: '2026-11-01' }, 405.2), { lb: 405, tested: true, beaten: false }); // rounds to the same number
+  assert.deepEqual(R.oneRmBest({ lb: 405, date: '2026-11-01' }, 412.6), { lb: 413, tested: false, beaten: true });
+  assert.deepEqual(R.oneRmBest(null, 380.4), { lb: 380, tested: false, beaten: false });
+  assert.deepEqual(R.oneRmBest({ lb: 0 }, 380.4), { lb: 380, tested: false, beaten: false });
   assert.equal(R.oneRmBest(undefined, 0), null);
+});
+
+test('lifts are grouped by type, in library order, with unknown lifts last', () => {
+  const group = { Deadlift: 'Back', 'Back Squat': 'Legs', 'Leg Press': 'Legs', 'Flat Barbell Bench Press': 'Chest' };
+  const g = R.oneRmGrouped([{ name: 'Deadlift' }, { name: 'Leg Press' }, { name: 'zt custom lift' }, { name: 'Flat Barbell Bench Press' }, { name: 'Back Squat' }], (n) => group[n], ['Chest', 'Back', 'Shoulders', 'Legs']);
+  assert.deepEqual(g.map((x) => x.group), ['Chest', 'Back', 'Legs', 'Other lifts']);
+  assert.deepEqual(g[2].rows.map((r) => r.name), ['Leg Press', 'Back Squat']);
+  assert.deepEqual(R.oneRmGrouped([], () => 'Legs', ['Legs']), []);
 });
 
 test('rows: plan lifts first, then anything else with a number, nothing empty', () => {
