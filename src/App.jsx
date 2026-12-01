@@ -3915,14 +3915,17 @@ function planReps(reps) {
 function planExercise(raw, softBlock, softExercise, todayStr) {
   const name = String(raw?.name ?? '').trim();
   if (!name) return null;
-  const sets = Math.min(20, Math.max(1, Math.round(Number(raw.sets)) || 1));
-  const reps = String(raw?.reps ?? '').trim() || '10';
+  // A written set scheme decides the sets and reps itself, and is always logged.
+  const scheme = schemeClean(raw.scheme);
+  const sets = scheme ? schemeTotalSets(scheme) : Math.min(20, Math.max(1, Math.round(Number(raw.sets)) || 1));
+  const reps = scheme ? scheme.groups[0].reps : String(raw?.reps ?? '').trim() || '10';
   const r = planReps(reps);
-  const track = raw.track === true || (raw.track !== false && !softBlock && !softExercise && r.repMin > 0);
+  const track = !!scheme || raw.track === true || (raw.track !== false && !softBlock && !softExercise && r.repMin > 0);
   const out = { ...raw, name, sets, reps, track };
   delete out.repMin; delete out.repMax; delete out.rampNote;
-  const ramp = planRampClean(raw.ramp, sets, todayStr || new Date().toISOString().slice(0, 10));
+  const ramp = scheme ? null : planRampClean(raw.ramp, sets, todayStr || new Date().toISOString().slice(0, 10));
   if (ramp) out.ramp = ramp; else delete out.ramp;
+  if (scheme) { out.scheme = scheme; if (scheme.add > 0) out.progression = scheme.add; } else delete out.scheme;
   if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
   return out;
 }
@@ -4059,11 +4062,105 @@ function planRampBase(data) {
 }
 // One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
 function planExerciseLine(e) {
+  const sc = schemeClean(e?.scheme);
+  if (sc) return schemeSummary(sc);
   const parts = [`${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
   if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
   if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
   return parts.join(' · ');
 }
+// A written-out set scheme for one lift (tests/lift-scheme.test.mjs).
+// scheme: { warmups, groups: [{ name, sets, reps, basis, pct, rest, effort }], add, drop, round }
+// basis says where a group's weight comes from:
+//   'work'   your working weight: last time's, moved by the bump rule (first group only)
+//   'pcttop' a percentage of today's first-group weight (e.g. 87.5 for "10-15% less")
+//   'pct1rm' a percentage of your one-rep max for the lift
+// add: lb to add when every first-group set hits the top of its rep range.
+// drop: lb to take off when every first-group set falls short of the bottom (0 = never).
+const SCHEME_BASIS = [['work', 'Working weight'], ['pcttop', '% of the first sets'], ['pct1rm', '% of 1RM']];
+const SCHEME_WARMUP = { 1: [[0.5, 5]], 2: [[0, 10], [0.6, 5]], 3: [[0, 10], [0.5, 5], [0.75, 3]], 4: [[0, 10], [0.4, 5], [0.6, 3], [0.8, 2]], 5: [[0, 10], [0.4, 5], [0.55, 4], [0.7, 3], [0.85, 1]] };
+const SCHEME_BAR = 45;
+// The example this was built around: 3 warm-ups, 2 heavy sets of 3-5, 2 lighter sets of 6-8 at 10-15% less, +5 lb when both heavy sets hit 5.
+function schemeHeavyBackoff() {
+  return { warmups: 3, groups: [{ name: 'Heavy', sets: 2, reps: '3-5', basis: 'work', pct: 100, rest: 180, effort: 'Stop 1-2 reps short of failure' }, { name: 'Lighter', sets: 2, reps: '6-8', basis: 'pcttop', pct: 87.5, rest: 180, effort: '' }], add: 5, drop: 0, round: 5 };
+}
+function schemeReps(reps) {
+  const t = String(reps ?? '').trim();
+  const m = /^(\d{1,3})\s*(?:-|to|–)\s*(\d{1,3})$/.exec(t) || /^(\d{1,3})$/.exec(t);
+  if (!m) return null;
+  const a = +m[1], b = m[2] ? +m[2] : a;
+  return a > 0 && b >= a ? { repMin: a, repMax: b } : null;
+}
+// A scheme made safe to save, or null when it has no usable set group.
+function schemeClean(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const num = (v, lo, hi, dflt) => { const n = Number(v); return Number.isFinite(n) && v !== '' && v !== null && v !== undefined ? Math.min(hi, Math.max(lo, n)) : dflt; };
+  const groups = (Array.isArray(raw.groups) ? raw.groups : []).map((g, i) => {
+    const r = schemeReps(g?.reps);
+    if (!r) return null;
+    let basis = SCHEME_BASIS.some(([id]) => id === g.basis) ? g.basis : 'work';
+    if (i === 0 && basis === 'pcttop') basis = 'work';   // the first group is what the others are a percentage of
+    if (i > 0 && basis === 'work') basis = 'pcttop';     // later groups at "working weight" means 100% of the first
+    return { name: String(g.name ?? '').trim() || (i === 0 ? 'Main' : `Group ${i + 1}`), sets: Math.round(num(g.sets, 1, 10, 1)), reps: String(g.reps).trim().replace(/\s*(?:to|–)\s*/, '-'),
+      basis, pct: basis === 'work' ? 100 : Math.round(num(g.pct, 20, 120, i === 0 ? 80 : 100) * 10) / 10, rest: Math.round(num(g.rest, 0, 600, 120)), effort: String(g.effort ?? '').trim() };
+  }).filter(Boolean).slice(0, 5);
+  if (!groups.length) return null;
+  return { warmups: Math.round(num(raw.warmups, 0, 5, 0)), groups, add: num(raw.add, 0, 50, 5), drop: num(raw.drop, 0, 50, 0), round: [1, 2.5, 5, 10].includes(Number(raw.round)) ? Number(raw.round) : 5 };
+}
+function schemeRound(w, step) { return w > 0 ? Math.max(step, Math.round(w / step) * step) : 0; }
+function schemeTotalSets(scheme) { return (scheme?.groups || []).reduce((t, g) => t + g.sets, 0); }
+// "3 warm-ups · 2 × 3-5 · 2 × 6-8 at 87.5%"
+function schemeSummary(scheme) {
+  if (!scheme) return '';
+  const parts = scheme.groups.map((g, i) => `${g.sets} × ${g.reps}${g.basis === 'pct1rm' ? ` at ${g.pct}% of 1RM` : i > 0 && g.pct !== 100 ? ` at ${g.pct}%` : ''}`);
+  return [scheme.warmups ? `${scheme.warmups} warm-up${scheme.warmups === 1 ? '' : 's'}` : '', ...parts].filter(Boolean).join(' · ');
+}
+function schemeRuleText(scheme) {
+  if (!scheme) return '';
+  const g = scheme.groups[0], r = schemeReps(g.reps);
+  if (g.basis === 'pct1rm') return `Weights follow your 1RM for this lift (${g.pct}% for the first sets), so they move when your 1RM does.`;
+  const which = g.sets === 1 ? `your ${g.name.toLowerCase()} set` : g.sets === 2 ? `both ${g.name.toLowerCase()} sets` : `all ${g.sets} ${g.name.toLowerCase()} sets`;
+  const up = scheme.add > 0 ? `If you hit ${r.repMax} rep${r.repMax === 1 ? '' : 's'} on ${which}, add ${scheme.add} lb next time.` : 'The weight stays where you set it.';
+  const down = scheme.drop > 0 ? ` If ${g.sets === 1 ? 'it falls' : 'every one falls'} short of ${r.repMin}, take off ${scheme.drop} lb.` : '';
+  return up + down;
+}
+// One row per working set, in order: { group, name, label, reps, repMin, repMax, rest, effort }.
+function schemeSets(scheme) {
+  const out = [];
+  (scheme?.groups || []).forEach((g, gi) => { const r = schemeReps(g.reps); for (let i = 0; i < g.sets; i++) out.push({ group: gi, name: g.name, label: g.sets > 1 ? `${g.name} ${i + 1}` : g.name, reps: g.reps, ...r, rest: g.rest, effort: g.effort }); });
+  return out;
+}
+// Today's first-group weight. history is newest first: [{ date, sets: [{ weight, reps }] }].
+// → { weight (null when it cannot be worked out), change: 'first' | 'up' | 'down' | 'same' | '1rm' | 'need1rm', why }
+function schemeWorkWeight(scheme, history, oneRm) {
+  const g = scheme.groups[0], r = schemeReps(g.reps);
+  if (g.basis === 'pct1rm') {
+    if (!(oneRm > 0)) return { weight: null, change: 'need1rm', why: 'Add a 1RM for this lift in Settings, or log a few sets, and the weights will be worked out for you.' };
+    return { weight: schemeRound(oneRm * g.pct / 100, scheme.round), change: '1rm', why: `${g.pct}% of your ${Math.round(oneRm)} lb 1RM.` };
+  }
+  const last = (history?.[0]?.sets || []).slice(0, g.sets).filter((s) => parseFloat(s?.weight) > 0);
+  if (!last.length) return { weight: null, change: 'first', why: `First time: find a weight you can lift for ${g.reps} reps${g.effort ? ` (${g.effort.toLowerCase()})` : ''}, and log it.` };
+  const w = Math.max(...last.map((s) => parseFloat(s.weight)));
+  const reps = last.map((s) => parseInt(s.reps) || 0);
+  const full = last.length >= g.sets;
+  if (scheme.add > 0 && full && reps.every((n) => n >= r.repMax)) return { weight: w + scheme.add, change: 'up', why: `You hit ${r.repMax} on ${g.sets === 1 ? 'your set' : g.sets === 2 ? 'both sets' : `all ${g.sets} sets`} at ${w} lb last time, so add ${scheme.add} lb.` };
+  if (scheme.drop > 0 && full && reps.every((n) => n > 0 && n < r.repMin)) return { weight: Math.max(scheme.round, w - scheme.drop), change: 'down', why: `Every set fell short of ${r.repMin} at ${w} lb last time, so take off ${scheme.drop} lb.` };
+  return { weight: w, change: 'same', why: `Stay at ${w} lb until ${g.sets === 1 ? 'your set hits' : g.sets === 2 ? 'both sets hit' : 'every set hits'} ${r.repMax} (last time: ${reps.join(', ')}).` };
+}
+// The whole session for this lift: warm-ups and a target weight for every working set.
+function schemePlan(scheme, history, oneRm) {
+  const work = schemeWorkWeight(scheme, history, oneRm);
+  const top = work.weight;
+  const sets = schemeSets(scheme).map((s) => {
+    const g = scheme.groups[s.group];
+    const weight = s.group === 0 ? top : g.basis === 'pct1rm' ? (oneRm > 0 ? schemeRound(oneRm * g.pct / 100, scheme.round) : null) : top > 0 ? schemeRound(top * g.pct / 100, scheme.round) : null;
+    return { ...s, weight };
+  });
+  const warmups = (SCHEME_WARMUP[scheme.warmups] || []).map(([f, reps], i) => ({ reps, weight: top > 0 ? Math.min(schemeRound(top * 0.9, scheme.round), Math.max(SCHEME_BAR, schemeRound(SCHEME_BAR + (top - SCHEME_BAR) * f, scheme.round))) : null, bar: f === 0, n: i + 1 }));
+  return { top, change: work.change, why: work.why, sets, warmups };
+}
+function schemeRestText(sec) { return sec > 0 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : ''; }
+
 // The picker's list: search and group filter, favorites first, least favorites last.
 function pickerList(all, { q = '', group = '', only = null, prefs = null } = {}) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -4437,13 +4534,71 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                       {isOpen && (
                         <div className="px-2.5 pb-3 space-y-3" data-plan-ex-options>
                           <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => set((r) => { r.name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={field} />
-                          <div className="flex items-end gap-2">
+                          {!ex.scheme && <div className="flex items-end gap-2">
                             <label className="block"><span className={label}>Sets</span><PlanStepper value={ex.sets} onChange={(v) => set((r) => { r.sets = v; })} aria-label="Sets" data-plan-ex-sets /></label>
                             <label className="block flex-1 min-w-0"><span className={label}>Reps or time</span><input value={ex.reps ?? ''} onChange={(e) => set((r) => { r.reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className={`${field} mono`} /></label>
                             <label className="block w-16"><span className={label}>RPE</span><input value={ex.rpe ?? ''} onChange={(e) => set((r) => { r.rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className={`${field} mono text-center`} /></label>
+                          </div>}
+
+                          <div className={`rounded-lg border p-2.5 ${ex.scheme ? 'border-amber-400/50 bg-amber-400/5' : 'border-stone-800'}`} data-plan-ex-scheme>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 text-[13px] text-stone-100"><Target size={14} className={ex.scheme ? 'text-amber-400' : 'text-stone-500'} /> Written set scheme</span>
+                              <button onClick={() => set((r) => { if (r.scheme) delete r.scheme; else { r.scheme = schemeHeavyBackoff(); delete r.ramp; } })} aria-pressed={!!ex.scheme} data-plan-ex-scheme-toggle
+                                className={`text-[12px] font-semibold px-3 py-1.5 rounded-md ${ex.scheme ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-stone-300'}`}>{ex.scheme ? 'On' : 'Off'}</button>
+                            </div>
+                            {!ex.scheme && <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Write the session out: warm-ups, heavy sets, lighter sets at a percentage, rest times, and the rule for adding weight. Turning it on starts you with 2 heavy sets of 3-5 and 2 lighter sets of 6-8.</div>}
+                            {ex.scheme && (() => {
+                              const sc = ex.scheme, clean = schemeClean(sc);
+                              const setG = (gi, fn) => set((r) => { fn(r.scheme.groups[gi]); });
+                              return (
+                                <div className="mt-2.5 space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[13px] text-stone-300">Warm-up sets, building from the empty bar</span>
+                                    <PlanStepper value={sc.warmups} min={0} max={5} onChange={(v) => set((r) => { r.scheme.warmups = v; })} aria-label="Warm-up sets" data-scheme-warmups />
+                                  </div>
+                                  {(sc.groups || []).map((g, gi) => (
+                                    <div key={gi} className="rounded-md border border-stone-800 bg-stone-950/60 p-2" data-scheme-group={gi}>
+                                      <div className="flex items-center gap-1.5 mb-2">
+                                        <span className="mono text-[10px] text-stone-500 shrink-0">{gi + 1}</span>
+                                        <input value={g.name ?? ''} onChange={(e) => setG(gi, (x) => { x.name = e.target.value; })} placeholder={gi === 0 ? 'Heavy' : 'Lighter'} aria-label="Group name" data-scheme-name className="flex-1 min-w-0 bg-transparent border-0 border-b border-stone-800 focus:border-amber-400 focus:outline-none text-sm font-semibold text-stone-100 pb-0.5" />
+                                        {sc.groups.length > 1 && <button onClick={() => set((r) => { r.scheme.groups.splice(gi, 1); })} aria-label="Remove this group" className="text-stone-600 p-1"><X size={14} /></button>}
+                                      </div>
+                                      <div className="flex items-end gap-2">
+                                        <label className="block"><span className={label}>Sets</span><PlanStepper value={g.sets} max={10} onChange={(v) => setG(gi, (x) => { x.sets = v; })} aria-label="Sets" data-scheme-sets /></label>
+                                        <label className="block flex-1 min-w-0"><span className={label}>Reps</span><input value={g.reps ?? ''} onChange={(e) => setG(gi, (x) => { x.reps = e.target.value; })} placeholder="3-5" data-scheme-reps className={`${field} mono`} /></label>
+                                        <label className="block w-[88px]"><span className={label}>Rest</span>
+                                          <select value={g.rest ?? 120} onChange={(e) => setG(gi, (x) => { x.rest = Number(e.target.value); })} data-scheme-rest className={`${field} px-1.5`}>{[60, 90, 120, 150, 180, 240, 300].map((s) => <option key={s} value={s}>{schemeRestText(s)}</option>)}</select></label>
+                                      </div>
+                                      <div className="flex items-end gap-2 mt-2">
+                                        <label className="block flex-1 min-w-0"><span className={label}>Weight</span>
+                                          <select value={gi === 0 ? (g.basis === 'pct1rm' ? 'pct1rm' : 'work') : (g.basis === 'pct1rm' ? 'pct1rm' : 'pcttop')} onChange={(e) => setG(gi, (x) => { x.basis = e.target.value; if (x.basis === 'pct1rm' && !(x.pct > 0 && x.pct <= 100)) x.pct = 80; })} data-scheme-basis className={field}>
+                                            {gi === 0 ? <option value="work">Working weight (uses the rule below)</option> : <option value="pcttop">% of the first group's weight</option>}
+                                            <option value="pct1rm">% of my 1RM</option>
+                                          </select></label>
+                                        {(gi > 0 || g.basis === 'pct1rm') && <label className="block w-20"><span className={label}>Percent</span><input type="number" inputMode="decimal" value={g.pct ?? ''} onChange={(e) => setG(gi, (x) => { x.pct = e.target.value; })} data-scheme-pct className={`${field} mono text-center`} /></label>}
+                                      </div>
+                                      <input value={g.effort ?? ''} onChange={(e) => setG(gi, (x) => { x.effort = e.target.value; })} placeholder="Effort note, e.g. Stop 1-2 reps short of failure" aria-label="Effort note" data-scheme-effort className={`${field} mt-2 text-[13px]`} />
+                                    </div>
+                                  ))}
+                                  {(sc.groups || []).length < 5 && <button onClick={() => set((r) => { r.scheme.groups.push({ name: '', sets: 2, reps: '8-10', basis: 'pcttop', pct: 80, rest: 120, effort: '' }); })} data-scheme-add-group className="w-full border border-dashed border-stone-700 rounded-md py-2 text-[12px] text-stone-400 flex items-center justify-center gap-1"><Plus size={12} /> Add a set group</button>}
+                                  {sc.groups?.[0]?.basis !== 'pct1rm' && (
+                                    <div className="rounded-md border border-stone-800 bg-stone-950/60 p-2 space-y-2" data-scheme-rule>
+                                      <div className="mono text-[10px] uppercase tracking-wider text-stone-500">Rule for changing the weight</div>
+                                      <div className="flex items-center gap-2 text-[13px] text-stone-300"><span>Add</span><input type="number" inputMode="decimal" value={sc.add ?? ''} onChange={(e) => set((r) => { r.scheme.add = e.target.value; })} data-scheme-add className="w-16 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 mono text-center" /><span className="flex-1 leading-snug">lb when every first-group set hits the top of its reps</span></div>
+                                      <div className="flex items-center gap-2 text-[13px] text-stone-300"><span>Take off</span><input type="number" inputMode="decimal" value={sc.drop ?? ''} onChange={(e) => set((r) => { r.scheme.drop = e.target.value; })} data-scheme-drop className="w-16 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 mono text-center" /><span className="flex-1 leading-snug">lb when every one falls short of the bottom (0 = never)</span></div>
+                                    </div>
+                                  )}
+                                  <label className="flex items-center justify-between gap-2 text-[13px] text-stone-300">Round weights to the nearest
+                                    <select value={sc.round ?? 5} onChange={(e) => set((r) => { r.scheme.round = Number(e.target.value); })} data-scheme-round className="bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-[13px]">{[2.5, 5, 10].map((v) => <option key={v} value={v}>{v} lb</option>)}</select></label>
+                                  {clean
+                                    ? <div className="text-[12px] leading-snug text-stone-300 bg-stone-950 border border-stone-800 rounded-md p-2" data-scheme-preview><span className="mono text-amber-300">{schemeSummary(clean)}</span><span className="block text-stone-400 mt-1">{schemeRuleText(clean)}</span></div>
+                                    : <div className="text-[12px] text-amber-300" data-scheme-preview>Give each group a rep count like 5 or 3-5.</div>}
+                                </div>
+                              );
+                            })()}
                           </div>
 
-                          <div className={`rounded-lg border p-2.5 ${ex.ramp ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-stone-800'}`} data-plan-ex-ramp>
+                          {!ex.scheme && <div className={`rounded-lg border p-2.5 ${ex.ramp ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-stone-800'}`} data-plan-ex-ramp>
                             <div className="flex items-center justify-between gap-2">
                               <span className="flex items-center gap-1.5 text-[13px] text-stone-100"><TrendingUp size={14} className={ex.ramp ? 'text-emerald-400' : 'text-stone-500'} /> Ramp up volume</span>
                               <button onClick={() => set((r) => { if (r.ramp) delete r.ramp; else r.ramp = { to: Math.min(20, (Math.round(Number(r.sets)) || 1) + 2), weeks: 6, start: today() }; })} aria-pressed={!!ex.ramp} data-plan-ex-ramp-toggle
@@ -4467,7 +4622,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                 <div className="text-[11px] text-stone-500 mt-2 leading-snug">Today shows the sets for the current week on its own. Sets above is where the ramp starts.</div>
                               </>
                             ) : <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Start at the sets above and add more on a schedule, for example 3 sets building to 5 over 6 weeks.</div>}
-                          </div>
+                          </div>}
 
                           <div className="grid grid-cols-2 gap-2">
                             <label className="block"><span className={label}>Add when ready (lb)</span>
@@ -17377,7 +17532,7 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
     save(log, next);
   };
 
-  const updateSet = (exName, setIdx, field, value) => {
+  const updateSet = (exName, setIdx, field, value, restSec) => {
     const prevReps = log[exName]?.[setIdx]?.reps;
 
     const next = { ...log };
@@ -17389,7 +17544,7 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
     // Auto-start rest timer when reps goes from empty → non-empty on today's
     // workout. Backfilling a previous day's reps shouldn't trigger it.
     if (PREFS.restAuto && field === 'reps' && !prevReps && parseInt(value) > 0 && isToday) {
-      startRest(PREFS.restSec);
+      startRest(restSec > 0 ? restSec : PREFS.restSec); // a set scheme brings its own rest time
     }
   };
 
@@ -17400,7 +17555,9 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
     if (!next[exName]) next[exName] = [];
     for (let i = 0; i < numSets; i++) {
       if (!next[exName][i]) next[exName][i] = { weight: '', reps: '' };
-      next[exName][i] = { ...next[exName][i], weight: String(weight) };
+      const w = Array.isArray(weight) ? weight[i] : weight; // a set scheme has a weight per set
+      if (w == null || w === '') continue;
+      next[exName][i] = { ...next[exName][i], weight: String(w) };
     }
     save(next);
   };
@@ -17726,7 +17883,7 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
               exercise={ex}
               log={log[ex.name] || []}
               history={history[ex.name] || []}
-              onUpdate={(setIdx, field, value) => updateSet(ex.name, setIdx, field, value)}
+              onUpdate={(setIdx, field, value, rest) => updateSet(ex.name, setIdx, field, value, rest)}
               onFillWeight={(weight) => fillWeight(ex.name, weight, ex.sets)}
               completed={!!completed[ex.name]}
               onToggleComplete={() => toggleComplete(ex.name)}
@@ -25896,9 +26053,16 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
   // Auto-progression: if last 2 sessions hit top of rep range across all sets, suggest +increment
 
+  // A written set scheme works out its own weights and replaces the usual suggestion.
+  const plan = useMemo(() => {
+    if (!exercise.scheme || !exercise.track) return null;
+    const max = oneRmBest(ONE_RM[exercise.name], bestEstimated1RM(history));
+    return schemePlan(exercise.scheme, history, max?.lb || 0);
+  }, [history, exercise]);
+
   const suggestion = useMemo(
-    () => computeProgression(exercise, history, phase),
-    [history, exercise, phase]
+    () => (plan ? (plan.change === 'up' ? { type: 'increase', to: plan.top } : null) : computeProgression(exercise, history, phase)),
+    [history, exercise, phase, plan]
   );
 
   // Reusable completion checkbox — empty circle when undone, filled green when done
@@ -25965,8 +26129,8 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.name}</div>
             {exercise.rampNote && <div className="text-[11px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
             <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
-              <span>{exercise.sets}×{exercise.reps}</span>
-              {exercise.rpe && <><span>·</span><span>RPE {exercise.rpe}</span></>}
+              {exercise.scheme ? <span data-scheme-line>{schemeSummary(exercise.scheme)}</span> : <span>{exercise.sets}×{exercise.reps}</span>}
+              {exercise.rpe && !exercise.scheme && <><span>·</span><span>RPE {exercise.rpe}</span></>}
               {suggestion && suggestion.type === 'increase' && (
                 <><span>·</span><span className="text-amber-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} lb</span></>
               )}
@@ -25988,7 +26152,28 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           <FormGuide exerciseName={exercise.name} />
 
           {/* Last-time / today recommendation panel */}
-          {rec ? (
+          {plan ? (
+            <div className="bg-stone-950/60 border border-amber-400/30 rounded-md px-3 py-2.5 mb-3" data-scheme-today>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="mono text-[11px] uppercase tracking-wider text-amber-400">Today's weights</div>
+                  <div className="mono tabular text-sm font-semibold text-stone-100 flex items-center gap-1" data-scheme-top>
+                    {plan.top ? plan.sets.filter((s, i, a) => i === 0 || a[i - 1].group !== s.group).map((s) => `${s.weight ?? '—'} lb`).join('  →  ') : 'Find your weight'}
+                    {plan.change === 'up' && <ArrowUp size={12} className="text-amber-400" />}{plan.change === 'down' && <ArrowDown size={12} className="text-sky-300" />}
+                  </div>
+                </div>
+                {plan.top > 0 && <button onClick={() => onFillWeight(plan.sets.map((s) => s.weight))} data-scheme-fill className="text-[11px] mono text-amber-400 border border-amber-400/40 rounded px-2 py-1 shrink-0">Fill</button>}
+              </div>
+              <div className={`text-[12px] leading-snug mt-1.5 ${plan.change === 'up' ? 'text-amber-300' : plan.change === 'down' ? 'text-sky-300' : 'text-stone-400'}`} data-scheme-why>{plan.why}</div>
+              <div className="text-[11px] text-stone-500 leading-snug mt-1">{schemeRuleText(exercise.scheme)}</div>
+              {plan.warmups.length > 0 && (
+                <div className="mt-2 pt-2 border-t border-stone-800" data-scheme-warmup-list>
+                  <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1">Warm up first (not logged)</div>
+                  <div className="flex flex-wrap gap-1">{plan.warmups.map((w) => <span key={w.n} className="mono text-[11px] px-2 py-1 rounded bg-stone-900 border border-stone-800 text-stone-300">{w.weight ? (w.bar && w.weight <= 45 ? 'Bar' : `${w.weight} lb`) : w.bar ? 'Bar' : 'Light'} × {w.reps}</span>)}</div>
+                </div>
+              )}
+            </div>
+          ) : rec ? (
             <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2.5 mb-3">
               <div className="grid grid-cols-[58px_1fr_auto] gap-x-3 gap-y-1.5 items-center">
                 <div className="mono text-[11px] uppercase tracking-wider text-stone-500">Last</div>
@@ -26043,31 +26228,41 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           </div>
           {setsArr.map((_, i) => {
             const setLog = log[i] || { weight: '', reps: '' };
-            const targetReps = exercise.repMax;
+            const ps = plan?.sets[i] || null;
+            const targetReps = ps ? ps.repMax : exercise.repMax;
             const hitTop = targetReps && parseInt(setLog.reps) >= targetReps;
+            const newGroup = ps && (i === 0 || plan.sets[i - 1].group !== ps.group);
             return (
-              <div key={i} className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5">
+              <React.Fragment key={i}>
+              {newGroup && (
+                <div className="flex items-center justify-between gap-2 mt-2 mb-1" data-scheme-group-head={ps.group}>
+                  <div className="min-w-0"><span className="text-[12px] font-semibold text-amber-300">{ps.name}</span><span className="mono text-[11px] text-stone-400"> · {ps.reps} reps{ps.weight ? ` at ${ps.weight} lb` : ''}</span>{ps.effort && <span className="block text-[11px] text-stone-500 leading-snug">{ps.effort}</span>}</div>
+                  {ps.rest > 0 && <button onClick={() => startRest(ps.rest)} className="shrink-0 mono text-[11px] text-stone-300 border border-stone-700 rounded px-2 py-1 flex items-center gap-1"><Clock size={11} /> Rest {schemeRestText(ps.rest)}</button>}
+                </div>
+              )}
+              <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5">
                 <div className="w-6 mono text-xs text-stone-500">{i + 1}</div>
                 <input
                   type="number"
                   inputMode="decimal"
                   value={setLog.weight}
                   onChange={(e) => onUpdate(i, 'weight', e.target.value)}
-                  placeholder={rec?.targetWeight || '—'}
+                  placeholder={ps ? (ps.weight || '—') : (rec?.targetWeight || '—')}
                   className="bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono tabular w-full focus:border-amber-400 focus:outline-none"
                 />
                 <input
                   type="number"
                   inputMode="numeric"
                   value={setLog.reps}
-                  onChange={(e) => onUpdate(i, 'reps', e.target.value)}
-                  placeholder={exercise.reps.split('-')[0] || '—'}
+                  onChange={(e) => onUpdate(i, 'reps', e.target.value, ps?.rest)}
+                  placeholder={ps ? ps.reps : (exercise.reps.split('-')[0] || '—')}
                   className="bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono tabular w-full focus:border-amber-400 focus:outline-none"
                 />
                 <div className="w-6 flex justify-center">
                   {hitTop && <Check size={14} className="text-emerald-400" />}
                 </div>
               </div>
+              </React.Fragment>
             );
           })}
           {/* Manual rest-timer trigger — visible on every tracked exercise so you
