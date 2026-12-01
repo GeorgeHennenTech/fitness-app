@@ -4011,7 +4011,7 @@ function ExerciseThumb({ name, size = 'w-full' }) {
 
 // Full-screen library to scroll through and add from. Stays open so several
 // exercises can be added in one go.
-function ExercisePicker({ title, addedNames, onAdd, onClose }) {
+function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, groups = EXERCISE_GROUPS, picks: givenPicks = null, picksLabel = 'For my height', heading = 'Exercise library', noun = 'exercises' }) {
   const heightCm = useHeightCm();
   const [q, setQ] = useState('');
   const [group, setGroup] = useState('');
@@ -4021,11 +4021,13 @@ function ExercisePicker({ title, addedNames, onAdd, onClose }) {
   const [count, setCount] = useState(0);
   useEffect(() => { storage.get('exercise:prefs').then((v) => setPrefs({ fav: Array.isArray(v?.fav) ? v.fav : [], avoid: Array.isArray(v?.avoid) ? v.avoid : [] })); }, []);
   const toggleFav = async (name) => { const next = exercisePrefsToggle(prefs, name, 'fav'); setPrefs(next); await storage.set('exercise:prefs', next); };
-  const all = exerciseAll(Object.values(SCHEDULE || {}).flatMap((x) => (x?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))));
-  const picks = exerciseRecommended(heightCm);
+  const all = items || exerciseAll(Object.values(SCHEDULE || {}).flatMap((x) => (x?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))));
+  const picks = givenPicks || exerciseRecommended(heightCm);
   const whyOf = Object.fromEntries(picks.map((e) => [e.name, e.why]));
   const only = view === 'picks' ? picks.map((e) => e.name) : view === 'fav' ? prefs.fav : null;
-  const list = pickerList(all, { q, group, only, prefs });
+  const found = pickerList(all, { q, group, only, prefs });
+  // Suggestions you were given come best first.
+  const list = view === 'picks' && givenPicks ? [...found].sort((x, y) => givenPicks.findIndex((p) => p.name === x.name) - givenPicks.findIndex((p) => p.name === y.name)) : found;
   const add = (name) => { onAdd(name); setCount((c) => c + 1); };
   const typed = q.trim();
   const exact = all.some((e) => e.name.toLowerCase() === typed.toLowerCase());
@@ -4036,7 +4038,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose }) {
       <div className="px-4 pb-2 border-b border-stone-800" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <div className="min-w-0">
-            <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">Exercise library</div>
+            <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">{heading}</div>
             <div className="text-sm text-stone-100 truncate">{title}</div>
           </div>
           <button onClick={onClose} data-picker-done className="bg-amber-400 text-stone-950 font-semibold rounded-lg px-4 py-2 text-sm shrink-0">Done{count ? ` · ${count} added` : ''}</button>
@@ -4047,20 +4049,20 @@ function ExercisePicker({ title, addedNames, onAdd, onClose }) {
             className="w-full bg-stone-900 border border-stone-800 rounded-lg pl-9 pr-3 py-2 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-400 focus:outline-none" />
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1.5">
-          {[['all', 'All'], ['picks', 'For my height'], ['fav', `Favorites${prefs.fav.length ? ` ${prefs.fav.length}` : ''}`]].map(([id, label]) => (
+          {[['all', 'All'], ['picks', picksLabel], ['fav', `Favorites${prefs.fav.length ? ` ${prefs.fav.length}` : ''}`]].map(([id, label]) => (
             <button key={id} onClick={() => setView(id)} data-picker-view={id} className={`shrink-0 mono text-[11px] px-2.5 py-1.5 rounded-md border ${view === id ? 'bg-amber-400/10 border-amber-400 text-amber-300' : 'bg-stone-900 border-stone-800 text-stone-400'}`}>{label}</button>
           ))}
           <span className="w-px bg-stone-800 shrink-0 mx-0.5" />
-          {['', ...EXERCISE_GROUPS].map((g) => (
+          {['', ...groups].map((g) => (
             <button key={g || 'all'} onClick={() => setGroup(g)} data-picker-group={g || 'all'} className={`shrink-0 text-[11px] px-2.5 py-1.5 rounded-full border ${group === g ? 'border-stone-500 text-stone-100 bg-stone-800' : 'border-stone-800 text-stone-500'}`}>{g || 'All groups'}</button>
           ))}
         </div>
       </div>
       <div className="flex-1 overflow-y-auto px-3 pt-3" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }} data-picker-scroll>
         {typed && !exact && (
-          <button onClick={() => add(typed)} data-picker-custom className="w-full mb-3 border border-dashed border-stone-700 rounded-lg py-2.5 text-[13px] text-stone-200">Add "{typed}" as your own exercise</button>
+          <button onClick={() => add(typed)} data-picker-custom className="w-full mb-3 border border-dashed border-stone-700 rounded-lg py-2.5 text-[13px] text-stone-200">Add "{typed}" as your own</button>
         )}
-        {list.length === 0 && <div className="text-xs text-stone-500 py-8 text-center">{view === 'fav' ? 'No favorites yet. Tap the star on any exercise.' : view === 'picks' ? 'No height picks. Enter your height in the Exercise library below the plans.' : 'Nothing matches.'}</div>}
+        {list.length === 0 && <div className="text-xs text-stone-500 py-8 text-center">{view === 'fav' ? 'No favorites yet. Tap the star on any exercise.' : view === 'picks' ? (givenPicks ? 'No suggestions yet. Answer the questions first.' : 'No height picks. Enter your height in the Exercise library below the plans.') : 'Nothing matches.'}</div>}
         <div className="grid grid-cols-2 gap-2">
           {list.map((e) => {
             const isFav = prefs.fav.includes(e.name), isAvoid = prefs.avoid.includes(e.name), has = inDay.has(e.name);
@@ -4069,7 +4071,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose }) {
                 <button onClick={() => setPreview(e.name)} data-picker-preview className="block w-full text-left">
                   <div className="relative">
                     <ExerciseThumb name={e.name} />
-                    {whyOf[e.name] && <span className="absolute top-1 left-1 mono text-[9px] text-sky-200 bg-stone-950/80 border border-sky-400/40 rounded px-1">fits you</span>}
+                    {whyOf[e.name] && <span className="absolute top-1 left-1 mono text-[9px] text-sky-200 bg-stone-950/80 border border-sky-400/40 rounded px-1">{givenPicks ? 'suggested' : 'fits you'}</span>}
                     {isAvoid && <span className="absolute top-1 left-1 mono text-[9px] text-rose-200 bg-stone-950/80 border border-rose-400/40 rounded px-1">least favorite</span>}
                   </div>
                   <div className="text-[13px] text-stone-100 leading-tight mt-1.5 line-clamp-2 min-h-[2.2em]">{e.name}</div>
@@ -4083,7 +4085,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose }) {
             );
           })}
         </div>
-        <div className="text-[10px] text-stone-600 text-center mt-4">{list.length} exercises · pictures © Gym visual · tap a picture for the moving demo and cues</div>
+        <div className="text-[10px] text-stone-600 text-center mt-4">{list.length} {noun} · pictures © Gym visual · tap a picture for the moving demo and cues</div>
       </div>
       {pv && (
         <div className="fixed inset-0 z-[70] bg-black/70 flex items-end" onClick={() => setPreview(null)} data-picker-sheet>
@@ -4260,7 +4262,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
       })()}
       {pickFor !== null && d.blocks?.[pickFor] && (
         <ExercisePicker title={`D${day} ${d.name || ''} · ${d.blocks[pickFor].name || 'block'}`.trim()} addedNames={d.blocks.flatMap((b) => (b.exercises || []).map((e) => e.name))}
-          onAdd={(n) => edit((x) => { x.blocks[pickFor].exercises.push(x.type === 'cardio' || ['cardio', 'mobility'].includes(exercisePattern(n)) ? { name: n, sets: 1, reps: exercisePattern(n) === 'cardio' ? '20 min' : '10' } : { name: n, sets: 3, reps: '10-12' }); })}
+          onAdd={(n) => edit((x) => { x.blocks[pickFor].exercises.push(stretchDose(n) ? { name: n, ...stretchDose(n) } : x.type === 'cardio' || ['cardio', 'mobility'].includes(exercisePattern(n)) ? { name: n, sets: 1, reps: exercisePattern(n) === 'cardio' ? '20 min' : '10' } : { name: n, sets: 3, reps: '10-12' }); })}
           onClose={() => setPickFor(null)} />
       )}
       {tried && problems.length > 0 && <div className="text-[12px] text-amber-300 mb-2 leading-snug" data-plan-problems>{problems.map((x, i) => <div key={i}>{x}</div>)}</div>}
@@ -4365,6 +4367,251 @@ function PlanLibrary({ schedules, activeId, onActivate, onDelete, reload }) {
             : <div className="flex gap-1"><input autoFocus value={newFolder} onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFolder(); }} placeholder="Folder name" data-plan-folder-name className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 text-sm" /><button onClick={addFolder} data-plan-folder-add className="bg-stone-800 text-stone-100 rounded px-2.5 text-[12px]">Add</button></div>}
         </div>
       )}
+    </div>
+  );
+}
+
+// The stretching program that is switched on, shared by Settings and Today.
+// stretch:active holds { id }; the program itself is stretch:saved:{id}.
+let _stretchProg = null; let _stretchLoaded = false;
+const _stretchListeners = new Set();
+async function loadStretchProgram() {
+  const a = await storage.get('stretch:active');
+  const e = a?.id ? await storage.get(`stretch:saved:${a.id}`) : null;
+  _stretchProg = e?.routines ? e : null; _stretchLoaded = true;
+  _stretchListeners.forEach((fn) => fn(_stretchProg));
+  return _stretchProg;
+}
+function useStretchProgram() {
+  const [p, setP] = useState(_stretchProg);
+  useEffect(() => {
+    _stretchListeners.add(setP);
+    if (!_stretchLoaded) loadStretchProgram();
+    return () => { _stretchListeners.delete(setP); };
+  }, []);
+  return p;
+}
+// Built when first needed: the library is defined further down this file.
+const stretchPickerItems = () => STRETCH_LIBRARY.map((s) => ({ name: s.name, group: STRETCH_AREA_LABEL[s.areas[0]], equipment: s.equipment === 'None' ? '' : s.equipment, pattern: 'mobility', muscles: s.areas.map((a) => STRETCH_AREA_LABEL[a].toLowerCase()), kind: s.kind }));
+
+// Questions first, then a suggested program you can edit. Nothing is saved until you tap a save button.
+function StretchBuilder({ entry, isActive, onSave, onCancel }) {
+  const [name, setName] = useState(entry.name || '');
+  const [answers, setAnswers] = useState(() => stretchAnswersClean(entry.answers));
+  const [routines, setRoutines] = useState(() => stretchRoutinesClean(entry.routines));
+  const [step, setStep] = useState(entry.routines ? 'edit' : 'ask');
+  const [tab, setTab] = useState(() => (STRETCH_WHEN.find(([id]) => (entry.routines?.[id] || []).length) || ['post'])[0]);
+  const [pick, setPick] = useState(false);
+  const [tried, setTried] = useState(false);
+  const toggle = (key, id) => setAnswers((a) => ({ ...a, [key]: a[key].includes(id) ? a[key].filter((x) => x !== id) : [...a[key], id] }));
+  const chip = (on) => `text-[12px] px-2.5 py-1.5 rounded-full border ${on ? 'bg-amber-400/10 border-amber-400 text-amber-300' : 'bg-stone-950 border-stone-800 text-stone-400'}`;
+  const inputClass = 'w-full bg-stone-950 border border-stone-800 rounded px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-400 focus:outline-none';
+  const suggest = () => {
+    const a = stretchAnswersClean(answers);
+    setAnswers(a); setRoutines(stretchSuggest(a)); setTab(a.when[0]); setStep('edit');
+    if (!name.trim()) setName('My stretching program');
+  };
+  const editList = (fn) => setRoutines((cur) => { const next = JSON.parse(JSON.stringify(cur)); next[tab] = fn(next[tab]) || next[tab]; return next; });
+  const problems = stretchProblems(name, routines);
+  const save = (activate) => { setTried(true); if (problems.length) return; onSave({ ...entry, name: name.trim(), answers, routines: stretchRoutinesClean(routines) }, activate); };
+  const Q = ({ n, title, hint, children }) => (
+    <div className="mb-4">
+      <div className="text-[13px] text-stone-100 font-medium">{n}. {title}</div>
+      {hint && <div className="text-[11px] text-stone-500 mb-1.5">{hint}</div>}
+      <div className="flex flex-wrap gap-1.5 mt-1.5">{children}</div>
+    </div>
+  );
+  const list = routines[tab] || [];
+  const ranked = stretchRanked(answers);
+  return (
+    <div className="mt-3 bg-stone-900 border border-amber-400/40 rounded-xl p-3" data-stretch-builder>
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">{entry.id ? 'Edit stretching program' : 'New stretching program'}</div>
+        <button onClick={onCancel} data-stretch-cancel className="text-[12px] text-stone-400 underline underline-offset-2">Cancel</button>
+      </div>
+      {step === 'ask' ? (
+        <div data-stretch-questions>
+          <Q n={1} title="What are you after?" hint="Pick any that apply.">
+            {STRETCH_GOALS.map(([id, label]) => <button key={id} onClick={() => toggle('goals', id)} aria-pressed={answers.goals.includes(id)} data-stretch-goal={id} className={chip(answers.goals.includes(id))}>{label}</button>)}
+          </Q>
+          <Q n={2} title="What feels tight or needs help?" hint="These get the most attention.">
+            {STRETCH_AREAS.map(([id, label]) => <button key={id} onClick={() => toggle('areas', id)} aria-pressed={answers.areas.includes(id)} data-stretch-area={id} className={chip(answers.areas.includes(id))}>{label}</button>)}
+          </Q>
+          <Q n={3} title="Anything hold you back in the gym or at work?">
+            {STRETCH_LIFTS.map(([id, label]) => <button key={id} onClick={() => toggle('lifts', id)} aria-pressed={answers.lifts.includes(id)} data-stretch-lift={id} className={chip(answers.lifts.includes(id))}>{label}</button>)}
+            <button onClick={() => setAnswers((a) => ({ ...a, desk: !a.desk }))} aria-pressed={answers.desk} data-stretch-desk className={chip(answers.desk)}>I sit most of the day</button>
+          </Q>
+          <Q n={4} title="When will you stretch?" hint="Before lifting gets moving drills; after lifting and rest days get held stretches.">
+            {STRETCH_WHEN.map(([id, label]) => <button key={id} onClick={() => toggle('when', id)} aria-pressed={answers.when.includes(id)} data-stretch-when={id} className={chip(answers.when.includes(id))}>{label}</button>)}
+          </Q>
+          <Q n={5} title="How long each time?">
+            {STRETCH_MINUTES.map((m) => <button key={m} onClick={() => setAnswers((a) => ({ ...a, minutes: m }))} aria-pressed={answers.minutes === m} data-stretch-minutes={m} className={chip(answers.minutes === m)}>{m} min</button>)}
+          </Q>
+          <button onClick={suggest} data-stretch-suggest className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Sparkles size={15} /> Suggest my program</button>
+          {entry.routines && <div className="text-[11px] text-stone-500 mt-2">Suggesting again replaces the lists you have now.</div>}
+        </div>
+      ) : (
+        <div data-stretch-editor>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Program name" aria-label="Program name" data-stretch-name className={`${inputClass} mb-2`} />
+          <button onClick={() => setStep('ask')} data-stretch-reask className="text-[12px] text-stone-300 underline underline-offset-2 mb-3">Change my answers and suggest again</button>
+          <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1 mb-2" role="tablist" aria-label="Routine">
+            {STRETCH_WHEN.map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-stretch-tab={id} className={`flex-1 text-[11px] py-1.5 rounded-md leading-tight ${tab === id ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>
+                {label}<span className="block mono text-[10px] opacity-80">{(routines[id] || []).length ? `${routines[id].length} · ${stretchMinutes(routines[id])} min` : 'none'}</span>
+              </button>
+            ))}
+          </div>
+          {list.length === 0 && <div className="text-[12px] text-stone-500 py-3">Nothing here. Add stretches from the library, or leave it empty to skip this one.</div>}
+          {list.map((it, i) => (
+            <div key={`${it.name}-${i}`} className="mb-2 pb-2 border-b border-stone-800/60 last:border-b-0" data-stretch-item={it.name}>
+              <div className="flex items-center gap-1.5">
+                <ExerciseThumb name={it.name} size="w-10 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] text-stone-100 leading-tight truncate">{it.name}</div>
+                  {it.why && <div className="text-[11px] text-sky-200/90 leading-snug">{it.why}</div>}
+                </div>
+                <button onClick={() => editList((l) => planMove(l, i, i - 1))} disabled={i === 0} aria-label="Move up" className="text-stone-500 disabled:opacity-25 p-1"><ArrowUp size={14} /></button>
+                <button onClick={() => editList((l) => planMove(l, i, i + 1))} disabled={i === list.length - 1} aria-label="Move down" className="text-stone-500 disabled:opacity-25 p-1"><ArrowDown size={14} /></button>
+                <button onClick={() => editList((l) => { l.splice(i, 1); return l; })} aria-label="Remove stretch" data-stretch-remove className="text-stone-500 p-1"><X size={14} /></button>
+              </div>
+              <div className="flex items-center gap-1.5 mt-1 pl-[46px]">
+                <input type="number" inputMode="numeric" value={it.sets ?? ''} onChange={(e) => editList((l) => { l[i].sets = e.target.value; return l; })} aria-label="Sets" className="w-12 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono text-right" />
+                <span className="text-[11px] text-stone-500">×</span>
+                <input value={it.reps ?? ''} onChange={(e) => editList((l) => { l[i].reps = e.target.value; return l; })} aria-label="Hold or reps" className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono" />
+              </div>
+            </div>
+          ))}
+          <button onClick={() => setPick(true)} data-stretch-add className="w-full mt-1 mb-3 bg-stone-800 rounded-md py-2 text-[12px] font-semibold text-stone-100 flex items-center justify-center gap-1.5"><BookMarked size={13} className="text-amber-400" /> Add from the stretch library</button>
+          {pick && (
+            <ExercisePicker title={`${STRETCH_WHEN.find(([id]) => id === tab)[1]}`} heading="Stretch library" noun="stretches" items={stretchPickerItems()} groups={STRETCH_AREAS.map(([, label]) => label)}
+              picks={ranked} picksLabel="Suggested for me" addedNames={list.map((x) => x.name)}
+              onAdd={(n) => editList((l) => { if (l.some((x) => x.name === n)) return l; const d = stretchDose(n) || { sets: 2, reps: '30 sec' }; const why = ranked.find((r) => r.name === n)?.why; l.push({ name: n, ...d, ...(why ? { why } : {}) }); return l; })}
+              onClose={() => setPick(false)} />
+          )}
+          {tried && problems.length > 0 && <div className="text-[12px] text-amber-300 mb-2" data-stretch-problems>{problems.map((x, i) => <div key={i}>{x}</div>)}</div>}
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => save(false)} data-stretch-save className="bg-stone-800 text-stone-100 font-semibold rounded-lg py-2.5 text-sm">{isActive ? 'Save changes' : 'Save for later'}</button>
+            {!isActive && <button onClick={() => save(true)} data-stretch-save-on className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">Save and turn on</button>}
+          </div>
+          <div className="text-[11px] text-stone-500 mt-2 leading-snug">The program that is turned on shows on Today: the before and after lists on lift days, the other list on rest and cardio days.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Settings → Workout plan → Stretching. Saved programs, one of which can be on.
+function StretchPrograms() {
+  const active = useStretchProgram();
+  const [saved, setSaved] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const [msg, setMsg] = useState('');
+  const reload = async () => {
+    const keys = await storage.list('stretch:saved:');
+    const all = (await Promise.all(keys.map((k) => storage.get(k)))).filter((e) => e?.id && e.routines);
+    setSaved(all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)));
+  };
+  useEffect(() => { reload(); }, []);
+  const turnOn = async (id) => { if (id) await storage.set('stretch:active', { id }); else await storage.delete('stretch:active'); await loadStretchProgram(); };
+  const save = async (entry, activate) => {
+    const id = entry.id || `st_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const full = { ...entry, id, createdAt: entry.createdAt || Date.now(), updatedAt: Date.now() };
+    await storage.set(`stretch:saved:${id}`, full);
+    if (activate) await turnOn(id); else if (active?.id === id) await loadStretchProgram();
+    setEditing(null);
+    setMsg(activate ? `"${full.name}" saved and turned on. It now shows on Today.` : active?.id === id ? `"${full.name}" saved. Today now uses the changes.` : `"${full.name}" saved for later.`);
+    await reload();
+  };
+  const remove = async (id) => { await storage.delete(`stretch:saved:${id}`); if (active?.id === id) await turnOn(null); setConfirm(null); await reload(); };
+  return (
+    <div className="mt-8 border-t border-stone-900 pt-5" data-stretch-programs>
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Stretching program</div>
+      <p className="text-sm text-stone-400 mt-2">Answer a few questions and the app suggests stretches for before lifting, after lifting and rest days. Edit the lists, save as many programs as you like, and turn one on to see it on Today.</p>
+      <div className="space-y-2 mt-3">
+        {saved.map((sp) => {
+          const on = active?.id === sp.id;
+          return (
+            <div key={sp.id} className={`border rounded-lg p-3 ${on ? 'border-amber-400/60 bg-amber-400/5' : 'border-stone-800 bg-stone-900'}`} data-stretch-row={sp.id}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">{on && <Check size={14} className="text-amber-400 shrink-0" />}<div className="text-sm font-medium text-stone-100 truncate">{sp.name}</div></div>
+                  <div className="text-[11px] mono text-stone-500 mt-0.5">{on ? 'On · ' : ''}{stretchSummary(sp.routines)}</div>
+                </div>
+                {on
+                  ? <button onClick={() => turnOn(null)} data-stretch-off className="border border-stone-700 text-stone-300 mono text-[11px] px-2.5 py-1.5 rounded-md shrink-0">Turn off</button>
+                  : <button onClick={() => turnOn(sp.id)} data-stretch-on className="bg-amber-400 text-stone-950 mono text-[11px] font-semibold px-2.5 py-1.5 rounded-md shrink-0">Turn on</button>}
+              </div>
+              <div className="flex items-center gap-3 mt-2">
+                <button onClick={() => { setMsg(''); setEditing({ ...sp }); }} data-stretch-edit className="text-[12px] text-stone-300 underline underline-offset-2">Edit</button>
+                <button onClick={() => { setMsg(''); setEditing({ name: `${sp.name} copy`, answers: sp.answers, routines: sp.routines }); }} data-stretch-copy className="text-[12px] text-stone-300 underline underline-offset-2">Duplicate</button>
+                {confirm === sp.id
+                  ? <button onClick={() => remove(sp.id)} data-stretch-delete-confirm className="text-[12px] text-rose-300 font-semibold ml-auto">Delete for good</button>
+                  : <button onClick={() => { setConfirm(sp.id); setTimeout(() => setConfirm((c) => (c === sp.id ? null : c)), 4000); }} aria-label="Delete program" className="text-stone-500 ml-auto p-1"><Trash2 size={14} /></button>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {msg && <div className="text-[12px] text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded px-3 py-2 mt-3" data-stretch-msg>{msg}</div>}
+      {editing
+        ? <StretchBuilder key={editing.id || 'new'} entry={editing} isActive={!!editing.id && active?.id === editing.id} onSave={save} onCancel={() => setEditing(null)} />
+        : <button onClick={() => { setMsg(''); setEditing({}); }} data-stretch-new className="w-full mt-3 bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Plus size={15} /> Build a stretching program</button>}
+    </div>
+  );
+}
+
+// Today: the stretching lists for this kind of day, ticked off per date.
+function StretchCard({ dayType, date }) {
+  const prog = useStretchProgram();
+  const [done, setDone] = useState({});
+  const [open, setOpen] = useState(false);
+  const [show, setShow] = useState(null);
+  useEffect(() => { let on = true; setDone({}); storage.get(`stretch:log:${date}`).then((v) => { if (on) setDone(v?.done || {}); }); return () => { on = false; }; }, [date]);
+  if (!prog) return null;
+  const parts = stretchRoutinesForDay(dayType).map((id) => ({ id, label: STRETCH_WHEN.find(([w]) => w === id)[1], items: prog.routines?.[id] || [] })).filter((p) => p.items.length);
+  if (!parts.length) return null;
+  const total = parts.reduce((n, p) => n + p.items.length, 0);
+  const count = parts.reduce((n, p) => n + p.items.filter((it) => done[`${p.id}:${it.name}`]).length, 0);
+  const tick = async (key) => { const next = { ...done }; if (next[key]) delete next[key]; else next[key] = true; setDone(next); await storage.set(`stretch:log:${date}`, { done: next }); };
+  return (
+    <div className="mb-6 bg-stone-900 border border-stone-800 rounded-lg" data-stretch-card>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center justify-between gap-2 p-3 text-left">
+        <div className="min-w-0">
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Stretching · {prog.name}</div>
+          <div className="text-[12px] text-stone-300 mt-0.5">{parts.map((p) => `${p.label} ${stretchMinutes(p.items)} min`).join(' · ')}</div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0"><span className={`mono text-[12px] ${count === total ? 'text-emerald-300' : 'text-stone-400'}`}>{count}/{total}</span><ChevronDown size={16} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} /></div>
+      </button>
+      {open && parts.map((p) => (
+        <div key={p.id} className="px-3 pb-3" data-stretch-part={p.id}>
+          <div className="text-[11px] uppercase tracking-wider text-amber-300/90 mono mb-1.5">{p.label}</div>
+          {p.items.map((it) => {
+            const key = `${p.id}:${it.name}`, on = !!done[key], shown = show === key;
+            return (
+              <div key={key} className="border-t border-stone-800/70 py-2" data-stretch-today={it.name}>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => tick(key)} aria-pressed={on} aria-label={`${it.name} done`} data-stretch-tick className={`w-7 h-7 rounded-md border flex items-center justify-center shrink-0 ${on ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-700 text-transparent'}`}><Check size={15} /></button>
+                  <button onClick={() => setShow(shown ? null : key)} className="min-w-0 flex-1 text-left">
+                    <div className={`text-[13px] leading-tight ${on ? 'text-stone-500 line-through' : 'text-stone-100'}`}>{it.name}</div>
+                    <div className="mono text-[11px] text-stone-500">{it.sets} × {it.reps}</div>
+                  </button>
+                  <button onClick={() => setShow(shown ? null : key)} aria-label="How to do it" className="text-stone-500 p-1"><Info size={15} /></button>
+                </div>
+                {shown && (
+                  <div className="grid grid-cols-[120px_1fr] gap-3 items-start mt-2">
+                    <div className="bg-stone-950 rounded border border-stone-800 aspect-square"><ExerciseFigure exerciseName={it.name} /></div>
+                    <div className="text-[12px] leading-relaxed">
+                      {it.why && <div className="text-sky-200 mb-1.5">{it.why}</div>}
+                      <ul className="space-y-1">{(FORM_GUIDES[it.name]?.cues || []).map((c, i) => <li key={i} className="text-stone-300 flex gap-1.5"><span className="text-amber-400 shrink-0">·</span><span>{c}</span></li>)}</ul>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }
@@ -4586,7 +4833,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
       </header>
 
       <div className="max-w-3xl mx-auto px-4 py-5">
-        <SettingsSection id="plan" icon={Dumbbell} title="Workout plan" about="Schedules, which day you are on, and the exercise library" {...sec}>
+        <SettingsSection id="plan" icon={Dumbbell} title="Workout plan" about="Schedules, stretching, which day you are on, and the exercise library" {...sec}>
         <div>
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Weekly Schedules</div>
         <p className="text-sm text-stone-400 mt-2">
@@ -4659,6 +4906,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
                 <li>• Group warm-up, main lifts, accessories, and cool-down under subheaders</li>
               </ul>
             </div>
+            <StretchPrograms />
             <CycleSetup onCycleChange={onCycleChange} />
             <OneRepMaxPanel />
             <ExerciseLibraryPanel onPlanChange={reload} />
@@ -17176,6 +17424,8 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
         );
       })()}
 
+      <StretchCard dayType={session.type} date={activeDate} />
+
       {/* Blocks */}
       {session.blocks.map((block) => (
         <div key={block.name} className="mb-6">
@@ -20536,7 +20786,8 @@ function WiiFigure({ f, view, facing }) {
 // Pure data and rules, lifted by tests/exercise-library.test.mjs.
 // Rows: [name, group, equipment, pattern, muscles]. Muscles use the same words
 // as MUSCLE_MAP. pattern picks the height cues below.
-const EXERCISE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Glutes and hamstrings', 'Core', 'Cardio', 'Mobility and warm-up'];
+// Abs are the lifts that curl the trunk or raise the legs; Core is holding still against a load.
+const EXERCISE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Glutes and hamstrings', 'Abs', 'Core', 'Cardio', 'Stretching', 'Mobility and warm-up'];
 const EXERCISE_ROWS = [
   ['Flat Barbell Bench Press', 'Chest', 'Barbell', 'bench', ['chest', 'front delts', 'triceps']],
   ['Incline Barbell Bench Press', 'Chest', 'Barbell', 'bench', ['upper chest', 'front delts', 'triceps']],
@@ -20622,15 +20873,25 @@ const EXERCISE_ROWS = [
   ['RKC Plank', 'Core', 'Bodyweight', 'core', ['core']],
   ['Plank', 'Core', 'Bodyweight', 'core', ['core']],
   ['Side Plank', 'Core', 'Bodyweight', 'core', ['core']],
-  ['Hanging Leg Raises', 'Core', 'Bodyweight', 'hang', ['core']],
-  ['Hanging Knee Raises', 'Core', 'Bodyweight', 'hang', ['core']],
-  ['Weighted Decline Crunch', 'Core', 'Bench', 'core', ['core']],
-  ['Cable Crunch', 'Core', 'Cable', 'core', ['core']],
-  ['Ab Wheel Rollout', 'Core', 'Ab wheel', 'core', ['core', 'lats']],
+  ['Hanging Leg Raises', 'Abs', 'Bodyweight', 'hang', ['core']],
+  ['Hanging Knee Raises', 'Abs', 'Bodyweight', 'hang', ['core']],
+  ['Weighted Decline Crunch', 'Abs', 'Bench', 'core', ['core']],
+  ['Cable Crunch', 'Abs', 'Cable', 'core', ['core']],
+  ['Ab Wheel Rollout', 'Abs', 'Ab wheel', 'core', ['core', 'lats']],
   ['Dead Bugs', 'Core', 'Bodyweight', 'core', ['core']],
   ['Pallof Press', 'Core', 'Cable', 'core', ['core']],
-  ['Russian Twist', 'Core', 'Bodyweight', 'core', ['core']],
+  ['Russian Twist', 'Abs', 'Bodyweight', 'core', ['core']],
   ['Bird Dog', 'Core', 'Bodyweight', 'core', ['core', 'glutes']],
+  ['Crunch', 'Abs', 'Bodyweight', 'core', ['core']],
+  ['Reverse Crunch', 'Abs', 'Bodyweight', 'core', ['core']],
+  ['Sit-Up', 'Abs', 'Bodyweight', 'core', ['core']],
+  ['Decline Sit-Up', 'Abs', 'Bench', 'core', ['core']],
+  ['Ab Crunch Machine', 'Abs', 'Machine', 'machine', ['core']],
+  ["Captain's Chair Leg Raise", 'Abs', 'Machine', 'core', ['core']],
+  ['Lying Leg Raise', 'Abs', 'Bodyweight', 'core', ['core']],
+  ['V-Up', 'Abs', 'Bodyweight', 'core', ['core']],
+  ['Oblique Crunch', 'Abs', 'Bodyweight', 'core', ['core']],
+  ['Bicycle Crunch', 'Abs', 'Bodyweight', 'core', ['core']],
   ['Incline Treadmill Walk', 'Cardio', 'Treadmill', 'cardio', []],
   ['Running', 'Cardio', 'None', 'cardio', []],
   ['Rowing Machine', 'Cardio', 'Machine', 'cardio', []],
@@ -20640,7 +20901,157 @@ const EXERCISE_ROWS = [
   ['Jump Rope', 'Cardio', 'Rope', 'cardio', []],
   ['Sled Push', 'Cardio', 'Sled', 'cardio', ['quads', 'glutes']],
 ];
-const EXERCISE_LIBRARY = EXERCISE_ROWS.map(([name, group, equipment, pattern, muscles]) => ({ name, group, equipment, pattern, muscles }));
+// Stretches. Rows: [name, areas (main one first), kind, sets, dose, seconds a set
+// takes (both sides), equipment, what it helps]. kind: 'dynamic' is a moving
+// drill for before training, 'static' is a held stretch for after or on its own.
+const STRETCH_AREAS = [['neck', 'Neck'], ['shoulders', 'Shoulders'], ['chest', 'Chest'], ['upper back', 'Upper back'], ['lats', 'Lats'], ['lower back', 'Lower back'], ['hips', 'Hips'], ['glutes', 'Glutes'], ['hamstrings', 'Hamstrings'], ['quads', 'Quads'], ['groin', 'Inner thighs'], ['calves', 'Calves and ankles'], ['wrists', 'Wrists and forearms']];
+const STRETCH_AREA_LABEL = Object.fromEntries(STRETCH_AREAS);
+const STRETCH_GOALS = [['loosen', 'Loosen tight spots'], ['posture', 'Better posture'], ['lifts', 'Move better in my lifts'], ['recover', 'Wind down after training'], ['general', 'General flexibility']];
+const STRETCH_LIFTS = [['squat', 'Squat depth'], ['overhead', 'Reaching overhead'], ['hinge', 'Deadlift and hinge position']];
+const STRETCH_WHEN = [['pre', 'Before lifting'], ['post', 'After lifting'], ['off', 'Rest and cardio days']];
+const STRETCH_MINUTES = [5, 10, 15, 20];
+const STRETCH_TAG_WHY = { posture: 'Helps posture', desk: 'Counters long hours of sitting', squat: 'Helps squat depth', overhead: 'Helps you reach overhead', hinge: 'Helps your deadlift and hinge position', recover: 'A calm hold to wind down' };
+const STRETCH_ROWS = [
+  ['Neck Side Stretch', ['neck'], 'static', 2, '30 sec each side', 60, 'None', ['posture', 'desk']],
+  ['Chin Tucks', ['neck', 'upper back'], 'dynamic', 2, '10', 30, 'None', ['posture', 'desk']],
+  ['Cross-Body Shoulder Stretch', ['shoulders'], 'static', 2, '30 sec each side', 60, 'None', ['recover']],
+  ['Overhead Triceps Stretch', ['shoulders', 'lats'], 'static', 2, '30 sec each side', 60, 'None', ['overhead', 'recover']],
+  ['Wall Slides', ['shoulders', 'upper back'], 'dynamic', 2, '10', 40, 'Wall', ['posture', 'overhead', 'desk']],
+  ['Wall Angels', ['shoulders', 'upper back'], 'dynamic', 2, '10', 40, 'Wall', ['posture', 'overhead', 'desk']],
+  ['Arm Circles', ['shoulders'], 'dynamic', 1, '10 each way', 40, 'None', ['overhead']],
+  ['Band Pull-Aparts', ['shoulders', 'upper back'], 'dynamic', 2, '15', 35, 'Band', ['posture', 'desk']],
+  ['Dead Hang', ['shoulders', 'lats'], 'static', 2, '30 sec', 30, 'Pull-up bar', ['overhead']],
+  ['Doorway Pec Stretch', ['chest', 'shoulders'], 'static', 2, '30 sec each side', 60, 'Doorway', ['posture', 'desk', 'recover']],
+  ['Chest and Front-of-Shoulder Stretch', ['chest', 'shoulders'], 'static', 2, '30 sec', 30, 'None', ['posture', 'recover']],
+  ['Dynamic Chest Stretch', ['chest'], 'dynamic', 1, '12', 35, 'None', []],
+  ['Thoracic Extension (foam roller)', ['upper back'], 'dynamic', 2, '8', 45, 'Foam roller', ['posture', 'overhead', 'desk', 'squat']],
+  ['Thoracic Rotation', ['upper back'], 'dynamic', 2, '8 each side', 60, 'None', ['posture', 'overhead', 'desk']],
+  ['Upper Back Stretch', ['upper back'], 'static', 2, '30 sec', 30, 'None', ['desk', 'recover']],
+  ['Kneeling Lat Stretch', ['lats', 'shoulders'], 'static', 2, '30 sec', 30, 'None', ['overhead', 'recover']],
+  ['Standing Side Stretch', ['lats', 'lower back'], 'static', 2, '30 sec each side', 60, 'None', ['recover']],
+  ['Seated Spine Stretch', ['lower back', 'hamstrings'], 'static', 2, '30 sec', 30, 'None', ['hinge', 'recover']],
+  ['Lying Knee Twist', ['lower back', 'glutes'], 'static', 2, '30 sec each side', 60, 'None', ['desk', 'recover']],
+  ['Upward Dog', ['lower back', 'hips'], 'static', 2, '20 sec', 20, 'None', ['desk']],
+  ['Iron Cross Stretch', ['lower back', 'glutes'], 'dynamic', 1, '8 each side', 50, 'None', ['hinge']],
+  ['Hip Flexor Stretch', ['hips', 'quads'], 'static', 2, '30 sec each side', 60, 'None', ['desk', 'squat', 'posture', 'recover']],
+  ['Hip 90/90 Stretch', ['hips', 'glutes'], 'static', 2, '45 sec each side', 90, 'None', ['squat']],
+  ["World's Greatest Stretch", ['hips', 'hamstrings', 'upper back'], 'dynamic', 1, '5 each side', 70, 'None', ['squat', 'hinge', 'overhead']],
+  ['Lunge with Twist', ['hips', 'upper back'], 'dynamic', 1, '8 each side', 50, 'None', ['squat']],
+  ['Leg Swings', ['hips', 'hamstrings'], 'dynamic', 1, '10 each leg', 50, 'None', ['hinge', 'squat']],
+  ['Squat to Overhead Reach with Twist', ['hips', 'upper back', 'calves'], 'dynamic', 1, '6', 45, 'None', ['squat', 'overhead']],
+  ['Rocking Frog Stretch', ['groin', 'hips'], 'dynamic', 1, '10', 40, 'None', ['squat']],
+  ['Butterfly Stretch', ['groin'], 'static', 2, '30 sec', 30, 'None', ['squat']],
+  ['Seated Wide-Leg Forward Fold', ['groin', 'hamstrings'], 'static', 2, '30 sec', 30, 'None', ['hinge']],
+  ['Seated Glute Stretch', ['glutes', 'hips'], 'static', 2, '30 sec each side', 60, 'None', ['squat', 'recover']],
+  ['Seated Piriformis Stretch', ['glutes'], 'static', 2, '30 sec each side', 60, 'Chair or bench', ['desk', 'recover']],
+  ['Lying Hamstring Stretch', ['hamstrings'], 'static', 2, '30 sec each side', 60, 'None', ['hinge', 'recover']],
+  ['Toe-Touch Progression', ['hamstrings', 'lower back'], 'dynamic', 1, '10', 40, 'None', ['hinge']],
+  ['Inchworm', ['hamstrings', 'calves', 'shoulders'], 'dynamic', 1, '6', 45, 'None', ['hinge']],
+  ['All-Fours Quad Stretch', ['quads', 'hips'], 'static', 2, '30 sec each side', 60, 'None', ['squat', 'recover']],
+  ['Side-Lying Quad Stretch', ['quads'], 'static', 2, '30 sec each side', 60, 'None', ['recover']],
+  ['Wall Calf Stretch', ['calves'], 'static', 2, '30 sec each side', 60, 'Wall', ['squat', 'recover']],
+  ['Ankle Circles', ['calves'], 'dynamic', 1, '10 each way, each ankle', 40, 'None', ['squat']],
+  ['Wrist Pull Stretch', ['wrists'], 'static', 2, '20 sec each side', 40, 'None', ['desk']],
+  ['Wrist Circles', ['wrists'], 'dynamic', 1, '10 each way', 25, 'None', ['desk']],
+];
+const STRETCH_LIBRARY = STRETCH_ROWS.map(([name, areas, kind, sets, reps, secs, equipment, tags]) => ({ name, areas, kind, sets, reps, secs, equipment, tags }));
+const EXERCISE_LIBRARY = [...EXERCISE_ROWS.map(([name, group, equipment, pattern, muscles]) => ({ name, group, equipment, pattern, muscles })),
+  ...STRETCH_LIBRARY.map((s) => ({ name: s.name, group: 'Stretching', equipment: s.equipment, pattern: 'mobility', muscles: [], areas: s.areas }))];
+// What you told the builder, made safe: unknown choices dropped, sensible defaults.
+function stretchAnswersClean(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const keep = (list, allowed) => [...new Set(Array.isArray(list) ? list : [])].filter((x) => allowed.some(([id]) => id === x));
+  const when = keep(r.when, STRETCH_WHEN);
+  return { goals: keep(r.goals, STRETCH_GOALS), areas: keep(r.areas, STRETCH_AREAS), lifts: keep(r.lifts, STRETCH_LIFTS), desk: r.desk === true, minutes: STRETCH_MINUTES.includes(Number(r.minutes)) ? Number(r.minutes) : 10, when: when.length ? when : ['post', 'off'] };
+}
+// How well one stretch fits the answers, and why, in plain words.
+function stretchScore(s, answers) {
+  const a = stretchAnswersClean(answers);
+  let score = 0; const why = []; const hit = [];
+  s.areas.forEach((ar, i) => { if (a.areas.includes(ar)) { score += i === 0 ? 4 : 2; hit.push(STRETCH_AREA_LABEL[ar].toLowerCase()); } });
+  if (hit.length) why.push(`You picked ${hit.join(' and ')}`);
+  const lifts = a.lifts.length ? a.lifts : a.goals.includes('lifts') ? STRETCH_LIFTS.map(([id]) => id) : [];
+  const want = [...(a.goals.includes('posture') ? ['posture'] : []), ...(a.desk ? ['desk'] : []), ...lifts, ...(a.goals.includes('recover') ? ['recover'] : [])];
+  for (const t of want) if (s.tags.includes(t)) { score += 2; why.push(STRETCH_TAG_WHY[t]); }
+  return { score, why: [...new Set(why)].slice(0, 2).join('. ') };
+}
+// Every stretch that fits, best first.
+function stretchRanked(answers) {
+  return STRETCH_LIBRARY.map((s, i) => ({ s, i, ...stretchScore(s, answers) })).filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score || x.i - y.i).map((x) => ({ name: x.s.name, why: x.why, score: x.score }));
+}
+function stretchFind(name) { return STRETCH_LIBRARY.find((s) => s.name === name) || null; }
+// Seconds one item takes, with 15 seconds to get into position.
+function stretchItemSeconds(item) {
+  const lib = stretchFind(item?.name);
+  const sets = Math.max(1, Math.round(Number(item?.sets)) || 1);
+  const reps = String(item?.reps ?? '');
+  const m = /(\d+)\s*sec/i.exec(reps), min = /(\d+)\s*min/i.exec(reps);
+  const each = /each|per side|both/i.test(reps) ? 2 : 1;
+  const per = m ? +m[1] * each : min ? +min[1] * 60 : (lib?.secs || 30);
+  return sets * per + 15;
+}
+function stretchMinutes(items) { return Math.round((items || []).reduce((t, it) => t + stretchItemSeconds(it), 0) / 60); }
+// The order filler stretches are drawn in when your answers leave time over.
+const STRETCH_FILL_ORDER = ['hips', 'hamstrings', 'upper back', 'chest', 'shoulders', 'glutes', 'calves', 'lats', 'quads', 'lower back', 'groin', 'neck', 'wrists'];
+function stretchPick(answers, kinds, budgetSec) {
+  const a = stretchAnswersClean(answers);
+  const pool = STRETCH_LIBRARY.filter((s) => kinds.includes(s.kind));
+  const ranked = pool.map((s, i) => ({ s, i, ...stretchScore(s, a) })).filter((x) => x.score > 0).sort((x, y) => y.score - x.score || x.i - y.i);
+  const out = []; let used = 0; const perArea = {};
+  const take = (s, why) => {
+    const item = { name: s.name, sets: s.sets, reps: s.reps, why };
+    const t = stretchItemSeconds(item);
+    if (used + t > budgetSec || out.some((o) => o.name === s.name)) return false;
+    out.push(item); used += t; perArea[s.areas[0]] = (perArea[s.areas[0]] || 0) + 1; return true;
+  };
+  // Every area you named gets its best stretch first, so none is crowded out.
+  for (const area of a.areas) { const x = ranked.find((r) => r.s.areas[0] === area) || ranked.find((r) => r.s.areas.includes(area)); if (x) take(x.s, x.why); }
+  for (const x of ranked) { if ((perArea[x.s.areas[0]] || 0) >= (a.areas.includes(x.s.areas[0]) ? 2 : 1)) continue; take(x.s, x.why); }
+  for (const area of STRETCH_FILL_ORDER) { if (perArea[area]) continue; const s = pool.find((p) => p.areas[0] === area); if (s) take(s, 'Rounds out the routine'); }
+  const kindOf = (n) => stretchFind(n)?.kind;
+  return out.map((o, i) => ({ o, i })).sort((x, y) => (kindOf(x.o.name) === kindOf(y.o.name) ? x.i - y.i : kindOf(x.o.name) === 'dynamic' ? -1 : 1)).map((x) => x.o);
+}
+// The suggested program: moving drills before lifting (kept short), held
+// stretches after, and a mix on rest and cardio days.
+function stretchSuggest(answers) {
+  const a = stretchAnswersClean(answers);
+  const sec = a.minutes * 60;
+  return {
+    pre: a.when.includes('pre') ? stretchPick(a, ['dynamic'], Math.min(sec, 8 * 60)) : [],
+    post: a.when.includes('post') ? stretchPick(a, ['static'], sec) : [],
+    off: a.when.includes('off') ? stretchPick(a, ['dynamic', 'static'], sec) : [],
+  };
+}
+function stretchRoutinesClean(raw) {
+  const out = {};
+  for (const [id] of STRETCH_WHEN) {
+    out[id] = (Array.isArray(raw?.[id]) ? raw[id] : []).map((it) => {
+      const name = String(it?.name ?? '').trim();
+      if (!name) return null;
+      const item = { name, sets: Math.min(10, Math.max(1, Math.round(Number(it.sets)) || 1)), reps: String(it?.reps ?? '').trim() || '30 sec' };
+      if (it.why) item.why = String(it.why);
+      return item;
+    }).filter(Boolean);
+  }
+  return out;
+}
+// "Before 4 · After 6 · Rest days 7"
+function stretchSummary(routines) {
+  const r = stretchRoutinesClean(routines);
+  const parts = [['pre', 'Before'], ['post', 'After'], ['off', 'Rest days']].filter(([id]) => r[id].length).map(([id, label]) => `${label} ${r[id].length} (${stretchMinutes(r[id])} min)`);
+  return parts.join(' · ') || 'Empty';
+}
+function stretchProblems(name, routines) {
+  const out = []; const r = stretchRoutinesClean(routines);
+  if (!String(name || '').trim()) out.push('Give the program a name.');
+  if (!STRETCH_WHEN.some(([id]) => r[id].length)) out.push('Add at least one stretch.');
+  return out;
+}
+// Which routines a day shows on Today: both lifting ones on a lift day, the other on rest and cardio days.
+function stretchRoutinesForDay(type) { return type === 'lift' ? ['pre', 'post'] : ['off']; }
+// Sets and dose to use when a stretch is added to a workout plan.
+function stretchDose(name) { const s = stretchFind(name); return s ? { sets: s.sets, reps: s.reps } : null; }
 // Height bands: tall from 6'2" (187.96 cm), short up to 5'6" (167.64 cm).
 // The cut-offs sit just past those so the exact heights land in the band.
 const HEIGHT_BANDS = { tall: 187.9, short: 167.7 };
@@ -20675,8 +21086,8 @@ const HEIGHT_CUES = {
 };
 // The pattern for an exercise that is not in the library (plan and imported names).
 const EXERCISE_PATTERN_RULES = [
-  ['cardio', /walk|run|treadmill|bike|row(ing)? machine|elliptical|stair|jump rope|sled|cardio/i], ['mobility', /stretch|tuck|slide|angel|circle|swing|foam|rotation|toe.?touch|pull-?apart|trunk lift|dead hang/i],
-  ['hang', /hanging/i], ['core', /plank|crunch|dead bug|pallof|twist|bird dog|rollout|sit-?up/i],
+  ['cardio', /walk|\brun|treadmill|bike|row(ing)? machine|elliptical|stair|jump rope|sled|cardio/i], ['mobility', /stretch|tuck|slide|angel|circle|swing|foam|rotation|toe.?touch|pull-?apart|trunk lift|dead hang/i],
+  ['hang', /hanging/i], ['core', /plank|crunch|dead bug|pallof|twist|bird dog|rollout|sit-?up|v-?up|leg raise/i],
   ['squat', /squat/i], ['lunge', /lunge|split|step-?up/i], ['thrust', /thrust|bridge|kickback/i], ['hinge', /deadlift|rdl|good morning|pull-?through|swing|back extension|rack pull/i],
   ['legpress', /leg press/i], ['legmachine', /leg (curl|extension)|hamstring curl|calf|abduct|adduct|nordic/i],
   ['pullup', /pull-?up|chin-?up/i], ['pulldown', /pulldown/i], ['row', /row/i], ['dip', /\bdips?\b/i], ['pushup', /push-?up/i],
@@ -20753,7 +21164,8 @@ function exerciseAll(planNames) {
   const have = new Set(EXERCISE_LIBRARY.map((e) => e.name));
   const extra = [...new Set(planNames || [])].filter((n) => n && !have.has(n)).map((name) => {
     const pattern = exercisePattern(name);
-    return { name, group: pattern === 'cardio' ? 'Cardio' : pattern === 'core' || pattern === 'hang' ? 'Core' : 'Mobility and warm-up', equipment: '', pattern, muscles: [] };
+    const abs = pattern === 'hang' || /crunch|sit-?up|v-?up|leg raise|knee raise|rollout|twist/i.test(name);
+    return { name, group: pattern === 'cardio' ? 'Cardio' : abs ? 'Abs' : pattern === 'core' ? 'Core' : 'Mobility and warm-up', equipment: '', pattern, muscles: [] };
   });
   return [...EXERCISE_LIBRARY, ...extra];
 }
@@ -20775,7 +21187,8 @@ function scheduleAddExercise(schedule, day, name) {
   let block = [...session.blocks].reverse().find((b) => !soft.test(b.name || ''));
   if (!block) { block = { name: 'Added', exercises: [] }; session.blocks.push(block); }
   const cardio = exercisePattern(name) === 'cardio';
-  block.exercises.push(cardio ? { name, sets: 1, reps: '20 min', track: false } : { name, sets: 3, reps: '10-12', repMin: 10, repMax: 12, track: true, rpe: '8', progression: 5 });
+  const dose = stretchDose(name);
+  block.exercises.push(dose ? { name, ...dose, track: false } : cardio ? { name, sets: 1, reps: '20 min', track: false } : { name, sets: 3, reps: '10-12', repMin: 10, repMax: 12, track: true, rpe: '8', progression: 5 });
   return next;
 }
 function scheduleRemoveExercise(schedule, day, name) {
@@ -20858,6 +21271,44 @@ const LIBRARY_GUIDES = {
   "Stair Climber": { cues: ["Stand tall and rest your hands lightly on the rails", "Place your whole foot on each step", "Push through your heel to stand up", "Pick a pace you can hold without leaning on the rails"], avoid: "Hanging on the rails and leaning forward" },
   "Elliptical": { cues: ["Stand tall with your weight over your heels", "Push and pull the handles evenly", "Keep your feet flat on the pedals", "Raise resistance before speed"], avoid: "Leaning on the handles, bouncing on your toes" },
   "Jump Rope": { cues: ["Elbows close to your sides, turn the rope with your wrists", "Jump just high enough to clear the rope", "Land softly on the balls of your feet", "Keep a steady rhythm"], avoid: "Jumping too high, swinging from the shoulders" },
+  "Crunch": { cues: ["Lie on your back, knees bent, feet flat, hands beside your head", "Curl your ribs toward your hips until your shoulder blades leave the floor", "Pause for a second at the top and breathe out", "Lower slowly without letting your head rest between reps"], avoid: "Pulling on your neck, sitting all the way up" },
+  "Reverse Crunch": { cues: ["Lie on your back, knees bent to 90 degrees over your hips", "Curl your hips off the floor, bringing your knees toward your chest", "Use your abs, not a leg swing, to lift", "Lower slowly until your hips touch down"], avoid: "Swinging the legs for momentum" },
+  "Sit-Up": { cues: ["Lie on your back, knees bent, feet flat or anchored", "Curl up one segment at a time until your chest reaches your thighs", "Keep your chin slightly tucked and your elbows wide", "Lower under control over 2 to 3 seconds"], avoid: "Yanking your head forward, dropping back down" },
+  "Decline Sit-Up": { cues: ["Hook your feet under the pads of a decline bench", "Cross your arms or hold a plate at your chest", "Curl up until your torso is upright", "Lower slowly, stopping just before your back rests"], avoid: "Arching the lower back at the bottom, using a jerk to start" },
+  "Ab Crunch Machine": { cues: ["Set the seat so the pads sit across your upper chest or shoulders", "Hold the handles lightly and keep your hips still", "Curl your ribs down toward your hips and squeeze", "Return slowly without letting the stack touch down"], avoid: "Pulling with your arms or hip flexors instead of curling the trunk" },
+  "Captain's Chair Leg Raise": { cues: ["Forearms on the pads, back against the rest, shoulders pressed down", "Raise your knees or straight legs until your hips curl up slightly", "Pause, then lower slowly to a full hang", "Keep the movement smooth with no swing"], avoid: "Swinging the legs, arching the lower back off the pad" },
+  "Lying Leg Raise": { cues: ["Lie on your back or a flat bench, hands at your sides or holding the bench", "Press your lower back down before you move", "Raise your legs to vertical, then lower them slowly", "Stop just before your lower back starts to arch"], avoid: "Lower back lifting off the floor as the legs come down" },
+  "V-Up": { cues: ["Lie flat with your arms overhead and legs straight", "Lift your legs and torso together, reaching your hands toward your feet", "Balance briefly on your hips at the top", "Lower both halves together under control"], avoid: "Bending the knees a lot, dropping to the floor between reps" },
+  "Oblique Crunch": { cues: ["Lie on your back with your knees dropped to one side", "Hands beside your head, elbows wide", "Curl your ribs toward your top hip", "Lower slowly, finish the set, then switch sides"], avoid: "Pulling on your neck, rushing the reps" },
+  "Bicycle Crunch": { cues: ["Lie on your back, hands beside your head, knees over your hips", "Bring one elbow toward the opposite knee as the other leg straightens", "Turn from the ribs, not just the elbows", "Switch sides in a slow, steady pedal"], avoid: "Pedaling fast with no trunk rotation" },
+  "Neck Side Stretch": { cues: ["Stand or sit tall with your shoulders relaxed", "Let one ear drop toward the same shoulder", "Rest that hand lightly on your head for a little extra weight", "Keep the far shoulder down, breathe, then switch sides"], avoid: "Pulling hard on your head, shrugging the far shoulder" },
+  "Cross-Body Shoulder Stretch": { cues: ["Bring one arm straight across your chest", "Hold it above the elbow with the other arm and draw it in", "Keep the shoulder down, away from your ear", "Hold, breathe, then switch sides"], avoid: "Twisting your trunk to get the arm further" },
+  "Overhead Triceps Stretch": { cues: ["Reach one arm overhead and bend the elbow so the hand drops between your shoulder blades", "Hold that elbow with your other hand and ease it back", "Keep your ribs down and your head up", "Hold, breathe, then switch sides"], avoid: "Arching the lower back, pushing the head forward" },
+  "Chest and Front-of-Shoulder Stretch": { cues: ["Stand tall and clasp your hands, or hold a towel, behind your back", "Straighten your arms and draw your shoulder blades together", "Lift your hands away from your body until the chest opens", "Keep your ribs down and breathe slowly"], avoid: "Leaning forward or arching the back to lift the hands higher" },
+  "Dynamic Chest Stretch": { cues: ["Stand tall with your arms straight out in front, palms together", "Swing both arms open wide until you feel the chest stretch", "Bring them back together in one smooth motion", "Keep it easy and rhythmic, a little wider each rep"], avoid: "Flinging the arms back hard, arching the lower back" },
+  "Upper Back Stretch": { cues: ["Clasp your hands and reach them straight out in front at chest height", "Round your upper back and push your hands away", "Let your head drop slightly and your shoulder blades spread", "Breathe into the space between your shoulder blades"], avoid: "Rounding the lower back instead of the upper back" },
+  "Kneeling Lat Stretch": { cues: ["Kneel and reach both arms forward along the floor or onto a bench", "Sit your hips back toward your heels", "Let your chest sink between your arms", "Walk your hands to one side to bias one lat, then the other"], avoid: "Shrugging the shoulders up to the ears" },
+  "Standing Side Stretch": { cues: ["Stand tall with feet hip width", "Reach one arm overhead and lean directly to the opposite side", "Keep both feet planted and your hips square", "Breathe into the stretched side, then switch"], avoid: "Leaning forward or twisting instead of bending straight to the side" },
+  "Seated Spine Stretch": { cues: ["Sit tall with your legs straight out in front, a little apart", "Reach your arms forward and round your spine over your legs", "Let your head follow, keeping your knees soft if hamstrings are tight", "Breathe out as you reach, then sit tall again"], avoid: "Bouncing to reach further" },
+  "Lying Knee Twist": { cues: ["Lie on your back with your knees bent and arms out to the sides", "Let both knees fall to one side", "Keep both shoulders on the floor and turn your head the other way", "Breathe slowly, then bring the knees over to the other side"], avoid: "Forcing the knees to the floor, the far shoulder lifting" },
+  "Upward Dog": { cues: ["Lie face down with your hands under your shoulders", "Press your chest up, keeping your hips low and legs relaxed", "Shoulders down away from your ears, eyes forward", "Go only as high as your lower back stays comfortable"], avoid: "Pinching the lower back by locking the elbows too soon" },
+  "Iron Cross Stretch": { cues: ["Lie on your back with your arms straight out to the sides", "Swing one straight leg up and across toward the opposite hand", "Keep both shoulders on the floor", "Return and repeat on the other side, smooth and controlled"], avoid: "Shoulders lifting as the leg crosses" },
+  "World's Greatest Stretch": { cues: ["Step into a long lunge and place both hands inside the front foot", "Drop the same-side elbow toward the floor by your instep", "Turn and reach that arm up to the ceiling, eyes following the hand", "Straighten the front leg for a hamstring stretch, then switch sides"], avoid: "Rushing through the positions, back knee sagging" },
+  "Lunge with Twist": { cues: ["Step forward into a lunge, front shin close to vertical", "Reach your arms out in front and turn your chest toward the front leg", "Keep your hips square and your torso tall", "Turn back, step through and repeat on the other side"], avoid: "The front knee caving in as you turn" },
+  "Squat to Overhead Reach with Twist": { cues: ["Sit into a deep squat with your heels down and chest up", "Hold one foot or the floor and reach the other arm straight up", "Follow the hand with your eyes, then switch arms", "Stand up tall and reach both arms overhead"], avoid: "Heels lifting, back rounding at the bottom" },
+  "Rocking Frog Stretch": { cues: ["Start on all fours and slide your knees out wide, feet in line with your knees", "Keep your back flat and lower onto your forearms if you can", "Rock your hips back toward your heels", "Rock forward again and repeat slowly"], avoid: "Rounding the lower back to rock further" },
+  "Butterfly Stretch": { cues: ["Sit tall with the soles of your feet together", "Hold your feet and let your knees fall open", "Hinge forward from the hips with a long spine", "Relax into it and breathe"], avoid: "Pushing the knees down with your hands, rounding to reach forward" },
+  "Seated Wide-Leg Forward Fold": { cues: ["Sit tall with your legs spread wide and toes pointing up", "Walk your hands forward between your legs", "Hinge from the hips, keeping your back long", "Hold where you feel the stretch, not pain, behind the knees and inner thighs"], avoid: "Rounding the back to reach further, knees rolling in" },
+  "Seated Glute Stretch": { cues: ["Sit on the floor with your hands behind you and knees bent", "Cross one ankle over the opposite knee", "Bring your chest toward your shin by walking your hips closer to your feet", "Hold, breathe, then switch sides"], avoid: "Rounding your back away from the leg" },
+  "Seated Piriformis Stretch": { cues: ["Sit on a chair or bench and cross one ankle over the opposite knee", "Sit tall, then hinge forward from the hips", "Let the crossed knee drop toward the floor", "Hold, breathe, then switch sides"], avoid: "Rounding your back instead of hinging at the hips" },
+  "Lying Hamstring Stretch": { cues: ["Lie on your back with one leg flat on the floor", "Raise the other leg and hold behind the thigh or calf", "Straighten the knee as far as is comfortable", "Keep your hips and lower back on the floor, then switch legs"], avoid: "The other leg or your hips lifting off the floor" },
+  "Inchworm": { cues: ["Stand tall, then fold forward and put your hands on the floor", "Walk your hands out to a push-up position, legs as straight as you can", "Pause, then walk your feet up toward your hands", "Stand tall and repeat"], avoid: "Hips sagging in the push-up position" },
+  "All-Fours Quad Stretch": { cues: ["Start on all fours with your back flat", "Reach back with one hand and hold the same-side foot", "Draw the heel toward your glute and press the hip gently forward", "Hold, breathe, then switch sides"], avoid: "Arching the lower back to get the heel closer" },
+  "Side-Lying Quad Stretch": { cues: ["Lie on your side with the bottom arm under your head", "Bend the top knee and hold that ankle", "Draw the heel toward your glute and push the hip forward", "Keep your knees close together, then switch sides"], avoid: "Arching the back, letting the top knee drift upward" },
+  "Wall Calf Stretch": { cues: ["Stand facing a wall with your hands on it and one foot back", "Keep the back leg straight and press the heel into the floor", "Lean your hips toward the wall until the calf stretches", "Bend the back knee slightly to move the stretch lower, then switch legs"], avoid: "The back heel lifting, the back foot turning out" },
+  "Ankle Circles": { cues: ["Stand on one leg or sit, and lift the other foot off the floor", "Draw slow, full circles with your toes", "Move only at the ankle, keeping the shin still", "Reverse direction, then switch feet"], avoid: "Small, fast circles that skip the ends of the range" },
+  "Wrist Pull Stretch": { cues: ["Hold one arm out in front with the elbow straight", "With the other hand, gently bend the wrist back, fingers toward you", "Hold, then bend it the other way, palm toward you", "Switch arms"], avoid: "Pulling on the fingertips, forcing past a mild stretch" },
+  "Wrist Circles": { cues: ["Hold your arms out or clasp your hands together", "Roll your wrists in slow, full circles", "Keep your forearms still", "Reverse direction after each set"], avoid: "Rushing through tiny circles" },
   "Sled Push": { cues: ["Arms straight or bent, body leaning at about 45 degrees", "Back flat, hips low", "Drive with short, powerful steps", "Keep the sled moving"], avoid: "Standing upright and pushing with the arms" },
 };
 // Demos linked live (media © Gym visual). Nothing is stored in the app: each
@@ -20933,6 +21384,44 @@ const EXERCISE_DEMOS = {
   "Stair Climber": { id: "j9Q5crt", n: "2311" }, // walking on stepmill
   "Hip Flexor Stretch": { id: "tFGKm99", n: "1564" }, // intermediate hip flexor and quad stretch
   "Pallof Press": { id: "9pa4H5m", n: "0979" }, // band horizontal pallof press
+  "Crunch": { id: "TFqbd8t", n: "0274" }, // crunch floor
+  "Reverse Crunch": { id: "nCU1Ekp", n: "0872" }, // reverse crunch
+  "Sit-Up": { id: "Bn6TXyO", n: "0735" }, // sit-up v. 2
+  "Decline Sit-Up": { id: "QLL2gdc", n: "0282" }, // decline sit-up
+  "Ab Crunch Machine": { id: "ZnJHhMk", n: "0595" }, // lever seated crunch (chest pad)
+  "Captain's Chair Leg Raise": { id: "weoDEpH", n: "2963" }, // captains chair straight leg raise
+  "Lying Leg Raise": { id: "WhuFnR7", n: "0620" }, // lying leg raise flat bench
+  "V-Up": { id: "mbkgB44", n: "0507" }, // jackknife sit-up
+  "Oblique Crunch": { id: "QUDd8WS", n: "0635" }, // oblique crunches floor
+  "Bicycle Crunch": { id: "1ZFqTDN", n: "0003" }, // air bike
+  "Neck Side Stretch": { id: "x2chWLO", n: "1403" }, // neck side stretch
+  "Cross-Body Shoulder Stretch": { id: "xifhB5W", n: "0669" }, // rear deltoid stretch
+  "Overhead Triceps Stretch": { id: "Z5YStHW", n: "0643" }, // overhead triceps stretch
+  "Chest and Front-of-Shoulder Stretch": { id: "Uto7l43", n: "1271" }, // chest and front of shoulder stretch
+  "Dynamic Chest Stretch": { id: "3uj0Ozg", n: "1167" }, // dynamic chest stretch (male)
+  "Upper Back Stretch": { id: "GSDioYu", n: "1365" }, // upper back stretch
+  "Kneeling Lat Stretch": { id: "f38OEuO", n: "1346" }, // kneeling lat stretch
+  "Standing Side Stretch": { id: "1jXLYEw", n: "0794" }, // standing lateral stretch
+  "Seated Spine Stretch": { id: "JbC2iaV", n: "1363" }, // spine stretch
+  "Lying Knee Twist": { id: "6sYyrRX", n: "3639" }, // bent knee lying twist (male)
+  "Upward Dog": { id: "01qpYSe", n: "1366" }, // upward facing dog
+  "Iron Cross Stretch": { id: "pZwUsKB", n: "1419" }, // iron cross stretch
+  "World's Greatest Stretch": { id: "DFGXwZr", n: "1604" }, // world greatest stretch
+  "Lunge with Twist": { id: "K9VL0Jq", n: "1688" }, // lunge with twist
+  "Squat to Overhead Reach with Twist": { id: "5BZHW9s", n: "1686" }, // squat to overhead reach with twist
+  "Rocking Frog Stretch": { id: "2Dk4xQV", n: "2571" }, // rocking frog stretch
+  "Butterfly Stretch": { id: "bWlZvXh", n: "1494" }, // butterfly yoga pose
+  "Seated Wide-Leg Forward Fold": { id: "HIgYKAB", n: "1587" }, // seated wide angle pose sequence
+  "Seated Glute Stretch": { id: "DeDThfG", n: "1424" }, // seated glute stretch
+  "Seated Piriformis Stretch": { id: "QY39eBr", n: "2567" }, // seated piriformis stretch
+  "Lying Hamstring Stretch": { id: "sU5BrfP", n: "1576" }, // leg up hamstring stretch
+  "Inchworm": { id: "ZgsNQ6d", n: "1471" }, // inchworm
+  "All-Fours Quad Stretch": { id: "qBcKorM", n: "1512" }, // all fours squad stretch
+  "Side-Lying Quad Stretch": { id: "BWnJR72", n: "0613" }, // lying (side) quads stretch
+  "Wall Calf Stretch": { id: "m0tCHqc", n: "1377" }, // calf stretch with hands against wall
+  "Ankle Circles": { id: "uL9CsKm", n: "1368" }, // ankle circles
+  "Wrist Pull Stretch": { id: "UtmIqcI", n: "0721" }, // side wrist pull stretch
+  "Wrist Circles": { id: "2zNKRUB", n: "1428" }, // wrist circles
 };
 // The addresses to try for an exercise, in order. Empty when it has no demo.
 function exerciseDemoUrls(name) {

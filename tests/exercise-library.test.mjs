@@ -20,9 +20,9 @@ test('the library is well formed', () => {
     assert.ok(L.EXERCISE_GROUPS.includes(e.group), `${e.name}: group ${e.group}`);
     assert.ok(L.HEIGHT_CUES[e.pattern], `${e.name}: pattern ${e.pattern}`);
     for (const m of e.muscles) assert.ok(MUSCLES.includes(m), `${e.name}: muscle ${m}`);
-    assert.ok(e.group === 'Cardio' || e.muscles.length > 0, `${e.name}: no muscles`);
+    assert.ok(e.group === 'Cardio' || e.group === 'Stretching' || e.muscles.length > 0, `${e.name}: no muscles`);
   }
-  for (const g of L.EXERCISE_GROUPS.slice(0, 8)) assert.ok(L.EXERCISE_LIBRARY.some((e) => e.group === g), g);
+  for (const g of L.EXERCISE_GROUPS.slice(0, 10)) assert.ok(L.EXERCISE_LIBRARY.some((e) => e.group === g), g);
 });
 
 test('height bands and wording', () => {
@@ -74,9 +74,9 @@ test('favorites and least favorites: one list at a time, tap again to clear', ()
 });
 
 test('plan names join the list, and filters work', () => {
-  const all = L.exerciseAll(['Chin Tucks', 'Deadlift', 'Chin Tucks', 'Morning Walk']);
+  const all = L.exerciseAll(['Prone Trunk Lifts', 'Deadlift', 'Prone Trunk Lifts', 'Morning Walk']);
   assert.equal(all.length, L.EXERCISE_LIBRARY.length + 2);
-  assert.equal(all.find((e) => e.name === 'Chin Tucks').group, 'Mobility and warm-up');
+  assert.equal(all.find((e) => e.name === 'Prone Trunk Lifts').group, 'Mobility and warm-up');
   assert.equal(all.find((e) => e.name === 'Morning Walk').group, 'Cardio');
   const hm = L.exerciseFilter(all, { q: 'hamstrings machine' }).map((e) => e.name);
   assert.ok(hm.includes('Hamstring Curl') && hm.includes('Seated Leg Curl') && !hm.includes('Deadlift') && !hm.includes('Leg Extension'));

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/volume-ramp.test.mjs && node tests/meal-tree.test.mjs && node tests/bmr.test.mjs && node tests/pantry-freezer.test.mjs && node tests/calendar.test.mjs && node tests/prep-guide.test.mjs && node tests/exercise-library.test.mjs && node tests/price-list.test.mjs && node tests/prefs.test.mjs && node tests/one-rep-max.test.mjs && node tests/body-extras.test.mjs && node tests/plan-builder.test.mjs"
+    "test": "node tests/volume-ramp.test.mjs && node tests/meal-tree.test.mjs && node tests/bmr.test.mjs && node tests/pantry-freezer.test.mjs && node tests/calendar.test.mjs && node tests/prep-guide.test.mjs && node tests/exercise-library.test.mjs && node tests/price-list.test.mjs && node tests/prefs.test.mjs && node tests/one-rep-max.test.mjs && node tests/body-extras.test.mjs && node tests/plan-builder.test.mjs && node tests/stretch.test.mjs"
   },
   "dependencies": {
     "react": "18.3.1",
