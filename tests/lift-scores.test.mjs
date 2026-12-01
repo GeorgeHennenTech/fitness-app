@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> EXERCISE LIBRARY'), b = src.indexOf('// <<< EXERCISE LIBRARY');
-const L = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_LIBRARY, EXERCISE_DEMOS, HEIGHT_PICKS, LIFT_SCORE_PARTS, LIFT_SCORES, liftScore, liftScoreSort };`)();
+const L = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_LIBRARY, EXERCISE_DEMOS, HEIGHT_PICKS, LIFT_SCORE_PARTS, LIFT_SCORES, liftScore, liftScoreSort, LIFT_STUDIES, liftStudies };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -65,6 +65,31 @@ test('the new lifts are in, and most have a demo', () => {
   assert.ok(L.EXERCISE_LIBRARY.filter((e) => e.group === 'Power and Olympic').length >= 8);
   const strength = L.EXERCISE_LIBRARY.filter((e) => !['Cardio', 'Stretching'].includes(e.group));
   assert.ok(strength.length >= 165);
+});
+
+test('studies: each has a DOI link, a finding, and names real lifts', () => {
+  const names = new Set(L.EXERCISE_LIBRARY.map((e) => e.name));
+  assert.ok(L.LIFT_STUDIES.length >= 20);
+  assert.equal(new Set(L.LIFT_STUDIES.map((s) => s.doi)).size, L.LIFT_STUDIES.length);
+  for (const s of L.LIFT_STUDIES) {
+    assert.ok(/^10\.\d{4,9}\/\S+$/.test(s.doi), s.doi);
+    assert.ok(/\d{4}$/.test(s.who) && s.where.length > 5 && s.how.length > 5 && s.found.length > 40 && s.found.length < 240, s.who);
+    assert.ok(s.machines || s.lifts.length > 0, s.who);
+    for (const l of s.lifts) { assert.ok(names.has(l), `${s.who}: ${l}`); assert.ok(L.LIFT_SCORES[l], `${l} has no score to sit under`); }
+  }
+});
+
+test('studies: a lift gets its own, machines also get the general review, most lifts get none', () => {
+  assert.deepEqual(L.liftStudies('Seated Leg Curl').map((s) => s.who), ['Maeo et al., 2021', 'Haugen et al., 2023']);
+  assert.deepEqual(L.liftStudies('Nordic Curl').map((s) => s.who), ['van Dyk et al., 2019']);
+  assert.equal(L.liftStudies('Back Squat').length, 3);
+  assert.deepEqual(L.liftStudies('Smith Machine Squat').map((s) => s.who), ['Haugen et al., 2023']);
+  assert.deepEqual(L.liftStudies('Barbell Row'), []);
+  assert.deepEqual(L.liftStudies('Stationary Bike'), []); // a machine, but not a scored lift
+  assert.deepEqual(L.liftStudies('Nope'), []);
+  assert.ok(L.liftStudies('Cable Lateral Raises')[0].against);
+  const direct = L.EXERCISE_LIBRARY.filter((e) => L.LIFT_STUDIES.some((s) => s.lifts.includes(e.name))).length;
+  assert.ok(direct >= 25 && direct <= 40, `${direct} lifts with a direct study`);
 });
 
 console.log(`\n${n} lift score tests passed`);
