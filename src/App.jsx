@@ -3872,6 +3872,274 @@ function OneRepMaxPanel() {
   );
 }
 
+// >>> PLAN BUILDER
+// Pure rules for Settings → Workout plan → plan builder, lifted by
+// tests/plan-builder.test.mjs. A plan is the same shape the app already runs:
+// { 1..7: { name, type, focus, duration, blocks: [{ name, exercises: [...] }] } }.
+const PLAN_TYPES = [['lift', 'Lift'], ['cardio', 'Cardio'], ['rest', 'Rest']];
+function planBlankDay(type = 'rest') {
+  return { name: type === 'lift' ? 'Lift' : type === 'cardio' ? 'Cardio' : 'Rest', type, focus: '', duration: type === 'rest' ? 30 : 60, blocks: type === 'rest' ? [] : [{ name: type === 'cardio' ? 'Cardio' : 'Main Lifts', exercises: [] }] };
+}
+function planBlank() { const d = {}; for (let i = 1; i <= 7; i++) d[i] = planBlankDay('rest'); return d; }
+// "8-10" → { repMin: 8, repMax: 10 }, "12" → both 12, "30 sec" or "AMRAP" → nothing.
+function planReps(reps) {
+  const t = String(reps ?? '').trim();
+  const m = /^(\d{1,3})\s*(?:-|to|–)\s*(\d{1,3})\b/.exec(t) || /^(\d{1,3})(?:\s*(?:each|per side|reps?))?$/i.exec(t);
+  if (!m) return {};
+  const a = +m[1], b = m[2] ? +m[2] : a;
+  return a > 0 && b >= a ? { repMin: a, repMax: b } : {};
+}
+// One exercise as the app expects it. Lifts with a rep count are tracked (weights logged); timed work, cardio and warm-ups are tick-only.
+function planExercise(raw, softBlock, softExercise) {
+  const name = String(raw?.name ?? '').trim();
+  if (!name) return null;
+  const sets = Math.min(20, Math.max(1, Math.round(Number(raw.sets)) || 1));
+  const reps = String(raw?.reps ?? '').trim() || '10';
+  const r = planReps(reps);
+  const track = raw.track === true || (raw.track !== false && !softBlock && !softExercise && r.repMin > 0);
+  const out = { ...raw, name, sets, reps, track };
+  delete out.repMin; delete out.repMax;
+  if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
+  return out;
+}
+// A draft made safe to save: seven days, tidy names, no empty rows.
+// isSoft(name) says an exercise is cardio or mobility, so it is not tracked by weight.
+function planClean(data, isSoft) {
+  const out = {};
+  for (let i = 1; i <= 7; i++) {
+    const d = data?.[i] || planBlankDay('rest');
+    const type = ['lift', 'cardio', 'rest'].includes(d.type) ? d.type : 'rest';
+    const blocks = (Array.isArray(d.blocks) ? d.blocks : []).map((b) => {
+      const soft = /warm|cool|posture|stretch|mobility|reset|cardio/i.test(b?.name || '');
+      return { name: String(b?.name ?? '').trim() || 'Block', exercises: (Array.isArray(b?.exercises) ? b.exercises : []).map((e) => planExercise(e, soft, isSoft ? isSoft(String(e?.name ?? '')) : false)).filter(Boolean) };
+    }).filter((b) => b.exercises.length > 0);
+    out[i] = { ...d, name: String(d.name ?? '').trim() || (type === 'rest' ? 'Rest' : type === 'cardio' ? 'Cardio' : 'Lift'), type, focus: String(d.focus ?? '').trim(), duration: Math.min(300, Math.max(5, Math.round(Number(d.duration)) || 60)), blocks };
+  }
+  return out;
+}
+// "4 lift · 1 cardio · 2 rest · 38 exercises"
+function planSummary(data) {
+  const n = { lift: 0, cardio: 0, rest: 0 }; let ex = 0;
+  for (let i = 1; i <= 7; i++) { const d = data?.[i]; if (!d) continue; n[d.type] = (n[d.type] || 0) + 1; for (const b of d.blocks || []) ex += (b.exercises || []).length; }
+  return `${n.lift} lift · ${n.cardio} cardio · ${n.rest} rest · ${ex} exercise${ex === 1 ? '' : 's'}`;
+}
+// What is wrong with a draft, in plain words. Empty when it is ready to save.
+function planProblems(name, data) {
+  const out = [];
+  if (!String(name || '').trim()) out.push('Give the plan a name.');
+  let any = false;
+  for (let i = 1; i <= 7; i++) {
+    const d = data?.[i]; if (!d) continue;
+    const count = (d.blocks || []).reduce((t, b) => t + (b.exercises || []).filter((e) => String(e?.name ?? '').trim()).length, 0);
+    if (count) any = true;
+    if (d.type !== 'rest' && !count) out.push(`Day ${i} is a ${d.type} day with no exercises. Add some, or make it a rest day.`);
+  }
+  if (!any) out.push('Add at least one exercise.');
+  return out;
+}
+// Folder names in use, plus ones you made that are still empty, A to Z.
+function planFolders(entries, extra) {
+  return [...new Set([...(extra || []), ...(entries || []).map((e) => e?.folder)].map((f) => String(f || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+// Small immutable edits used by the builder.
+function planEdit(data, day, fn) { const next = JSON.parse(JSON.stringify(data)); fn(next[day]); return next; }
+function planMove(list, from, to) { if (to < 0 || to >= list.length) return list; const a = [...list]; const [x] = a.splice(from, 1); a.splice(to, 0, x); return a; }
+// <<< PLAN BUILDER
+
+// The editor for one plan. Nothing is saved until you tap a save button.
+function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
+  const [name, setName] = useState(entry.name || '');
+  const [folder, setFolder] = useState(entry.folder || '');
+  const [data, setData] = useState(() => JSON.parse(JSON.stringify(entry.data || planBlank())));
+  const [day, setDay] = useState(1);
+  const [tried, setTried] = useState(false);
+  const d = data[day] || planBlankDay('rest');
+  const edit = (fn) => setData((cur) => planEdit(cur, day, fn));
+  const setType = (type) => edit((x) => {
+    x.type = type;
+    if (!String(x.name || '').trim() || ['Rest', 'Lift', 'Cardio'].includes(x.name)) x.name = planBlankDay(type).name;
+    if (type !== 'rest' && !(x.blocks || []).length) x.blocks = planBlankDay(type).blocks;
+    if (type !== 'rest' && Number(x.duration) === 30) x.duration = 60; // 30 is only the rest-day default
+  });
+  const names = exerciseAll(Object.values(SCHEDULE || {}).flatMap((x) => (x?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name)))).map((e) => e.name);
+  const problems = planProblems(name, data);
+  const inputClass = 'w-full bg-stone-950 border border-stone-800 rounded px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-400 focus:outline-none';
+  const save = (activate) => {
+    setTried(true);
+    if (problems.length) return;
+    onSave({ ...entry, name: name.trim(), folder: folder.trim(), data: planClean(data, (n) => ['cardio', 'mobility'].includes(exercisePattern(n))) }, activate);
+  };
+  return (
+    <div className="mt-4 bg-stone-900 border border-amber-400/40 rounded-xl p-3" data-plan-builder>
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">{entry.id ? 'Edit plan' : 'New plan'}</div>
+        <button onClick={onCancel} data-plan-cancel className="text-[12px] text-stone-400 underline underline-offset-2">Cancel</button>
+      </div>
+      <datalist id="plan-exercise-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      <div className="grid grid-cols-[1fr_130px] gap-2 mb-3">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Plan name" aria-label="Plan name" data-plan-name className={inputClass} />
+        <select value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder" data-plan-folder className={inputClass}>
+          <option value="">No folder</option>
+          {folders.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+      </div>
+      <div className="grid grid-cols-7 gap-1 mb-3" role="tablist" aria-label="Day">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => {
+          const t = data[i]?.type;
+          return (
+            <button key={i} role="tab" aria-selected={day === i} onClick={() => setDay(i)} data-plan-day={i}
+              className={`rounded-md py-1.5 border ${day === i ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-950'}`}>
+              <span className={`block mono text-[11px] ${day === i ? 'text-amber-300' : 'text-stone-300'}`}>D{i}</span>
+              <span className={`block text-[8px] uppercase tracking-tight ${t === 'lift' ? 'text-amber-400' : t === 'cardio' ? 'text-sky-400' : 'text-stone-600'}`}>{t}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1 mb-2" role="tablist" aria-label="Day type">
+        {PLAN_TYPES.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={d.type === id} onClick={() => setType(id)} data-plan-type={id}
+            className={`flex-1 text-[12px] py-1.5 rounded-md ${d.type === id ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{label}</button>
+        ))}
+      </div>
+      <div className="grid grid-cols-[1fr_84px] gap-2 mb-2">
+        <input value={d.name || ''} onChange={(e) => edit((x) => { x.name = e.target.value; })} placeholder="Day name, e.g. Upper Body A" aria-label="Day name" data-plan-day-name className={inputClass} />
+        <input type="number" inputMode="numeric" value={d.duration ?? ''} onChange={(e) => edit((x) => { x.duration = e.target.value; })} placeholder="min" aria-label="Minutes" className={inputClass} />
+      </div>
+      <input value={d.focus || ''} onChange={(e) => edit((x) => { x.focus = e.target.value; })} placeholder="Focus (optional), e.g. Back width, biceps" aria-label="Focus" className={`${inputClass} mb-3`} />
+      {(d.blocks || []).map((b, bi) => (
+        <div key={bi} className="bg-stone-950/60 border border-stone-800 rounded-lg p-2.5 mb-2" data-plan-block={bi}>
+          <div className="flex items-center gap-2 mb-2">
+            <input value={b.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].name = e.target.value; })} placeholder="Block name, e.g. Warm-Up" aria-label="Block name" className={`${inputClass} font-semibold`} />
+            <button onClick={() => edit((x) => { x.blocks.splice(bi, 1); })} aria-label="Remove block" className="text-stone-500 p-1.5"><Trash2 size={14} /></button>
+          </div>
+          {(b.exercises || []).map((ex, ei) => (
+            <div key={ei} className="mb-1.5" data-plan-exercise={ei}>
+              <div className="flex items-center gap-1.5">
+                <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={inputClass} />
+                <button onClick={() => edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); })} disabled={ei === 0} aria-label="Move up" className="text-stone-500 disabled:opacity-25 p-1"><ArrowUp size={14} /></button>
+                <button onClick={() => edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei + 1); })} disabled={ei === b.exercises.length - 1} aria-label="Move down" className="text-stone-500 disabled:opacity-25 p-1"><ArrowDown size={14} /></button>
+                <button onClick={() => edit((x) => { x.blocks[bi].exercises.splice(ei, 1); })} aria-label="Remove exercise" className="text-stone-500 p-1"><X size={14} /></button>
+              </div>
+              <div className="flex items-center gap-1.5 mt-1 pl-0.5">
+                <input type="number" inputMode="numeric" value={ex.sets ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].sets = e.target.value; })} aria-label="Sets" data-plan-ex-sets className="w-14 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono text-right" />
+                <span className="text-[11px] text-stone-500">sets ×</span>
+                <input value={ex.reps ?? ''} onChange={(e) => edit((x) => { x.blocks[bi].exercises[ei].reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className="w-24 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-[13px] mono" />
+                <span className="text-[11px] text-stone-500">reps or time</span>
+              </div>
+            </div>
+          ))}
+          <button onClick={() => edit((x) => { x.blocks[bi].exercises.push(x.type === 'cardio' ? { name: '', sets: 1, reps: '20 min' } : { name: '', sets: 3, reps: '10-12' }); })} data-plan-add-exercise className="w-full mt-1 border border-dashed border-stone-700 rounded-md py-1.5 text-[12px] text-stone-300 flex items-center justify-center gap-1"><Plus size={12} /> Add exercise</button>
+        </div>
+      ))}
+      {d.type === 'rest' && !(d.blocks || []).length && <div className="text-[12px] text-stone-500 mb-2">Rest day. Add a block if you want mobility or a walk on it.</div>}
+      <button onClick={() => edit((x) => { x.blocks = [...(x.blocks || []), { name: '', exercises: [{ name: '', sets: 3, reps: '10-12' }] }]; })} data-plan-add-block className="w-full border border-dashed border-stone-700 rounded-md py-2 text-[12px] text-stone-300 flex items-center justify-center gap-1 mb-3"><Plus size={12} /> Add block</button>
+      <div className="mono text-[11px] text-stone-500 mb-2" data-plan-summary>{planSummary(data)}</div>
+      {tried && problems.length > 0 && <div className="text-[12px] text-amber-300 mb-2 leading-snug" data-plan-problems>{problems.map((x, i) => <div key={i}>{x}</div>)}</div>}
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={() => save(false)} data-plan-save className="bg-stone-800 text-stone-100 font-semibold rounded-lg py-2.5 text-sm">{isActive ? 'Save changes' : 'Save for later'}</button>
+        {!isActive && <button onClick={() => save(true)} data-plan-save-activate className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">Save and activate</button>}
+      </div>
+      <div className="text-[11px] text-stone-500 mt-2 leading-snug">{isActive ? 'This is your active plan, so saving changes Today straight away.' : '"Save for later" keeps it here without changing what Today shows.'} Exercises with a rep count get weight tracking; timed work and warm-ups are tick-only.</div>
+    </div>
+  );
+}
+
+// Saved plans, grouped into folders, with the builder.
+function PlanLibrary({ schedules, activeId, onActivate, onDelete, reload }) {
+  const [editing, setEditing] = useState(null); // an entry (with data) being built or edited
+  const [extraFolders, setExtraFolders] = useState([]);
+  const [newFolder, setNewFolder] = useState(null); // text while naming a folder
+  const [closed, setClosed] = useState({});
+  const [confirm, setConfirm] = useState(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { storage.get('schedule:folders').then((v) => setExtraFolders(Array.isArray(v) ? v : [])); }, []);
+  const folders = planFolders(schedules, extraFolders);
+  const saveFolders = async (list) => { setExtraFolders(list); await storage.set('schedule:folders', list); };
+  const addFolder = async () => { const f = (newFolder || '').trim(); if (f && !folders.includes(f)) await saveFolders([...extraFolders, f]); setNewFolder(null); };
+  const openEditor = async (id, copy) => {
+    setMsg('');
+    if (!id) { setEditing({ id: null, name: '', folder: '', data: planBlank() }); return; }
+    const src = id === DEFAULT_SCHEDULE_ID ? { name: DEFAULT_SCHEDULE_NAME.replace(/\s*\(default\)$/, ''), data: DEFAULT_SCHEDULE, folder: '' } : await storage.get(`schedule:saved:${id}`);
+    if (!src?.data) return;
+    setEditing(copy ? { id: null, name: `${src.name} copy`, folder: src.folder || '', data: src.data } : { ...src });
+  };
+  const savePlan = async (entry, activate) => {
+    const id = entry.id || `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const full = { ...entry, id, createdAt: entry.createdAt || Date.now(), updatedAt: Date.now(), built: true };
+    await storage.set(`schedule:saved:${id}`, full);
+    if (activate) await onActivate(id);
+    else if (activeId === id) { setActiveSchedule(full.data); bustStreak(); }
+    setEditing(null);
+    setMsg(activate ? `"${full.name}" saved and activated.` : activeId === id ? `"${full.name}" saved. Today now uses the changes.` : `"${full.name}" saved for later. Your active plan has not changed.`);
+    await reload();
+  };
+  const move = async (id, folder) => { const e = await storage.get(`schedule:saved:${id}`); if (e) { await storage.set(`schedule:saved:${id}`, { ...e, folder }); await reload(); } };
+  const removeFolder = async (f) => {
+    for (const sc of schedules.filter((x) => (x.folder || '') === f)) await move(sc.id, '');
+    await saveFolders(extraFolders.filter((x) => x !== f));
+    await reload();
+  };
+  const groups = [...folders.map((f) => ({ id: f, label: f, items: schedules.filter((x) => (x.folder || '') === f) })), { id: '', label: folders.length ? 'Not in a folder' : 'Saved plans', items: schedules.filter((x) => !(x.folder || '')) }];
+  const Row = ({ sc }) => {
+    const isActive = activeId === sc.id;
+    return (
+      <div className={`border rounded-lg p-3 ${isActive ? 'border-amber-400/60 bg-amber-400/5' : 'border-stone-800 bg-stone-900'}`} data-plan-row={sc.id}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">{isActive && <Check size={14} className="text-amber-400 shrink-0" />}<div className="text-sm font-medium text-stone-100 truncate">{sc.name}</div></div>
+            <div className="text-[11px] mono text-stone-500 mt-0.5">{sc.isDefault ? 'Built-in' : `${isActive ? 'Active · ' : ''}${sc.summary || ''}`}</div>
+          </div>
+          {!isActive && <button onClick={() => onActivate(sc.id)} data-plan-activate className="bg-amber-400 text-stone-950 mono text-[11px] font-semibold px-2.5 py-1.5 rounded-md shrink-0">Activate</button>}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
+          {!sc.isDefault && <button onClick={() => openEditor(sc.id, false)} data-plan-edit className="text-[12px] text-stone-300 underline underline-offset-2">Edit</button>}
+          <button onClick={() => openEditor(sc.id, true)} data-plan-copy className="text-[12px] text-stone-300 underline underline-offset-2">{sc.isDefault ? 'Copy to edit' : 'Duplicate'}</button>
+          {!sc.isDefault && folders.length > 0 && (
+            <select value={sc.folder || ''} onChange={(e) => move(sc.id, e.target.value)} aria-label="Move to folder" data-plan-move className="bg-stone-950 border border-stone-800 rounded px-1.5 py-1 text-[12px] text-stone-300">
+              <option value="">No folder</option>
+              {folders.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          )}
+          {!sc.isDefault && (confirm === sc.id
+            ? <button onClick={() => { onDelete(sc.id); setConfirm(null); }} data-plan-delete-confirm className="text-[12px] text-rose-300 font-semibold">Delete for good</button>
+            : <button onClick={() => { setConfirm(sc.id); setTimeout(() => setConfirm((c) => (c === sc.id ? null : c)), 4000); }} aria-label="Delete plan" className="text-stone-500 ml-auto p-1"><Trash2 size={14} /></button>)}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div className="mt-5" data-plan-library>
+      <Row sc={{ id: DEFAULT_SCHEDULE_ID, name: DEFAULT_SCHEDULE_NAME, isDefault: true }} />
+      {groups.map((g) => (g.items.length === 0 && !g.id ? null : (
+        <div key={g.id || '_none'} className="mt-3" data-plan-folder-group={g.id || '_none'}>
+          <div className="flex items-center justify-between mb-1.5">
+            <button onClick={() => setClosed({ ...closed, [g.id]: !closed[g.id] })} className="flex items-center gap-1.5 text-left">
+              <ChevronDown size={14} className={`text-stone-500 transition-transform ${closed[g.id] ? '-rotate-90' : ''}`} />
+              <span className="text-[13px] font-semibold text-stone-200">{g.label}</span>
+              <span className="mono text-[11px] text-stone-500">{g.items.length}</span>
+            </button>
+            {g.id && <button onClick={() => removeFolder(g.id)} data-plan-folder-remove className="text-[11px] text-stone-500 underline underline-offset-2">Remove folder</button>}
+          </div>
+          {!closed[g.id] && (g.items.length === 0
+            ? <div className="text-[12px] text-stone-500 pl-5">Empty. Move a plan here with its folder menu, or pick this folder when you build one.</div>
+            : <div className="space-y-2">{g.items.map((sc) => <Row key={sc.id} sc={sc} />)}</div>)}
+        </div>
+      )))}
+      {msg && <div className="text-[12px] text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded px-3 py-2 mt-3" data-plan-msg>{msg}</div>}
+      {editing ? (
+        <PlanBuilder key={editing.id || 'new'} entry={editing} folders={folders} isActive={!!editing.id && activeId === editing.id} onSave={savePlan} onCancel={() => setEditing(null)} />
+      ) : (
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <button onClick={() => openEditor(null)} data-plan-new className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Plus size={15} /> Build a plan</button>
+          {newFolder === null
+            ? <button onClick={() => setNewFolder('')} data-plan-new-folder className="bg-stone-900 border border-stone-800 text-stone-200 rounded-lg py-2.5 text-sm">New folder</button>
+            : <div className="flex gap-1"><input autoFocus value={newFolder} onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFolder(); }} placeholder="Folder name" data-plan-folder-name className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 text-sm" /><button onClick={addFolder} data-plan-folder-add className="bg-stone-800 text-stone-100 rounded px-2.5 text-[12px]">Add</button></div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Settings → Preferences. Every control saves as you change it.
 function PreferencesPanel() {
   const prefs = usePrefs();
@@ -3987,7 +4255,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
     for (const k of keys) {
       const entry = await storage.get(k);
       if (entry?.id && entry?.name) {
-        list.push({ id: entry.id, name: entry.name, createdAt: entry.createdAt || 0 });
+        list.push({ id: entry.id, name: entry.name, createdAt: entry.createdAt || 0, folder: entry.folder || '', summary: planSummary(entry.data) });
       }
     }
     list.sort((a, b) => b.createdAt - a.createdAt);
@@ -4093,75 +4361,14 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
         <div>
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Weekly Schedules</div>
         <p className="text-sm text-stone-400 mt-2">
-          Active schedule controls Today's workouts, Fuel macro targets, and Calendar markers.
-          Drop in a .docx and the app reparses it into a 7-day plan you can rotate to.
+          The active plan drives Today's workouts, Fuel macro targets and Calendar markers. Build plans here and save them for later, keep them in folders, or drop in a .docx to import one.
         </p>
 
         {!loaded ? (
           <div className="text-stone-500 mono text-sm pt-8 text-center">Loading…</div>
         ) : (
           <>
-            <div className="space-y-2 mt-5">
-              {allSchedules.map((s) => {
-                const isActive = activeId === s.id;
-                return (
-                  <div
-                    key={s.id}
-                    className={`border rounded-lg p-3 ${
-                      isActive ? 'border-amber-400/60 bg-amber-400/5' : 'border-stone-800 bg-stone-900'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          {isActive && <Check size={14} className="text-amber-400 flex-shrink-0" />}
-                          <div className="text-sm font-medium text-stone-100 truncate">{s.name}</div>
-                        </div>
-                        {s.createdAt > 0 && (
-                          <div className="text-[11px] mono text-stone-500 mt-0.5">
-                            Imported {fmtDate(formatDateLocal(new Date(s.createdAt)))}
-                          </div>
-                        )}
-                        {s.isDefault && (
-                          <div className="text-[11px] mono text-stone-500 mt-0.5">Built-in</div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {!isActive && (
-                          <button
-                            onClick={() => handleActivate(s.id)}
-                            className="bg-amber-400 text-stone-950 mono text-[11px] font-semibold px-2.5 py-1.5 rounded-md hover:bg-amber-300"
-                          >
-                            Activate
-                          </button>
-                        )}
-                        {!s.isDefault && (
-                          deleteConfirmId === s.id ? (
-                            <button
-                              onClick={() => { handleDelete(s.id); setDeleteConfirmId(null); }}
-                              className="bg-rose-500 text-stone-950 mono text-[11px] font-semibold px-2.5 py-1.5 rounded-md hover:bg-rose-400"
-                            >
-                              Confirm
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => {
-                                setDeleteConfirmId(s.id);
-                                setTimeout(() => setDeleteConfirmId((cur) => (cur === s.id ? null : cur)), 4000);
-                              }}
-                              className="text-stone-500 hover:text-rose-400 p-1.5"
-                              aria-label="Delete schedule"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <PlanLibrary schedules={schedules} activeId={activeId} onActivate={handleActivate} onDelete={handleDelete} reload={reload} />
 
             <div className="mt-6">
               <input
