@@ -4034,6 +4034,23 @@ function planRampApply(data, todayStr) {
   }
   return any ? out : data;
 }
+// Where the whole plan's ramp stands today, for the banner on Today.
+// The week shown is the longest-running ramp that is still going; when
+// ramps differ in start or length, `mixed` is true. null with no ramps.
+function planRampStatus(data, todayStr) {
+  const ramps = [];
+  for (const k of Object.keys(data || {})) for (const b of data[k]?.blocks || []) for (const e of b.exercises || []) if (e?.ramp && e.ramp.to > e.ramp.from) ramps.push(e.ramp);
+  if (!ramps.length) return null;
+  const rows = ramps.map((r) => ({ r, week: planRampWeek(r.start, todayStr), waiting: Date.parse(`${r.start}T00:00:00Z`) > Date.parse(`${todayStr}T00:00:00Z`) }));
+  const live = rows.filter((x) => x.week < x.r.weeks);
+  const mixed = new Set(ramps.map((r) => `${r.start}|${r.weeks}`)).size > 1;
+  if (!live.length) return { count: ramps.length, done: true, mixed, text: 'Volume ramp finished', detail: `${ramps.length} lift${ramps.length === 1 ? ' is' : 's are'} holding at ${ramps.length === 1 ? 'its' : 'their'} goal sets.` };
+  const lead = live.sort((a, b) => b.week - a.week || b.r.weeks - a.r.weeks)[0];
+  if (live.every((x) => x.waiting)) { const first = live.map((x) => x.r.start).sort()[0]; return { count: ramps.length, done: false, mixed, week: 0, weeks: lead.r.weeks, text: 'Volume ramp not started', detail: `Starts ${first}.` }; }
+  const n = live.length;
+  return { count: ramps.length, done: false, mixed, week: lead.week + 1, weeks: lead.r.weeks, text: `Week ${lead.week + 1} of ${lead.r.weeks}`,
+    detail: `${n} lift${n === 1 ? '' : 's'} adding sets${mixed ? '. Your ramps have different lengths or start dates; this is the one furthest along.' : '.'}` };
+}
 // The plan with every ramping exercise back at its starting sets, for editing.
 function planRampBase(data) {
   const next = JSON.parse(JSON.stringify(data || {}));
@@ -17534,6 +17551,25 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
 
       {activeDate === today() && <DeloadCheck variant="alert" />}
       {activeDate === today() && <VolumeRampCard variant="today" />}
+
+      {/* Volume ramp: which week of it today is */}
+      {(() => {
+        const rs = planRampStatus(SCHEDULE, today());
+        if (!rs) return null;
+        return (
+          <div className="mb-3 rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-3.5 py-2.5 flex items-center gap-3" data-ramp-banner>
+            <TrendingUp size={18} className="text-emerald-300 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] uppercase tracking-wider text-emerald-300 mono">Volume ramp</div>
+              <div className="display text-lg font-semibold text-stone-50 leading-tight" data-ramp-week>{rs.text}</div>
+              <div className="text-[11px] text-stone-400 leading-snug">{rs.detail}</div>
+            </div>
+            {!rs.done && rs.week > 0 && (
+              <div className="flex gap-0.5 shrink-0" aria-hidden="true">{Array.from({ length: Math.min(rs.weeks, 12) }, (_, i) => <span key={i} className={`w-1.5 h-6 rounded-full ${i < Math.round((rs.week / rs.weeks) * Math.min(rs.weeks, 12)) ? 'bg-emerald-400' : 'bg-stone-700'}`} />)}</div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Session header */}
       {(() => {

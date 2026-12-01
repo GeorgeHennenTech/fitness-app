@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -153,6 +153,25 @@ test('volume ramp: the running plan gets this week\'s sets, and saving keeps the
   assert.equal(base[1].blocks[0].exercises[0].sets, 3); assert.equal(base[1].blocks[0].exercises[0].rampNote, undefined);
   assert.deepEqual(P.planClean(base, soft, '2027-03-01')[1].blocks[0].exercises[0].ramp, { from: 3, to: 6, weeks: 8, start: '2026-12-01' });
   assert.equal(P.planClean(done, soft, '2027-03-01')[1].blocks[0].exercises[0].rampNote, undefined);
+});
+
+test('volume ramp: the week shown on Today', () => {
+  const plan = (list) => ({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: list.map((ramp, i) => ({ name: `L${i}`, sets: 3, reps: '10', ...(ramp ? { ramp } : {}) })) }] } });
+  const r = (start, weeks = 8) => ({ from: 3, to: 6, weeks, start });
+  assert.equal(P.planRampStatus(plan([null]), '2026-12-23'), null); assert.equal(P.planRampStatus(null, '2026-12-23'), null);
+  const one = P.planRampStatus(plan([r('2026-12-01'), r('2026-12-01'), null]), '2026-12-23');
+  assert.equal(one.text, 'Week 4 of 8'); assert.equal(one.week, 4); assert.equal(one.weeks, 8); assert.equal(one.mixed, false); assert.equal(one.detail, '2 lifts adding sets.');
+  assert.equal(P.planRampStatus(plan([r('2026-12-01')]), '2026-12-01').text, 'Week 1 of 8');
+  assert.equal(P.planRampStatus(plan([r('2026-12-01')]), '2027-01-25').text, 'Week 8 of 8');
+  const fin = P.planRampStatus(plan([r('2026-12-01')]), '2027-01-26');
+  assert.equal(fin.text, 'Volume ramp finished'); assert.equal(fin.done, true); assert.equal(fin.detail, '1 lift is holding at its goal sets.');
+  // different starts: the one furthest along leads, and the banner says so
+  const mix = P.planRampStatus(plan([r('2026-12-01'), r('2026-12-15', 6)]), '2026-12-23');
+  assert.equal(mix.text, 'Week 4 of 8'); assert.equal(mix.mixed, true); assert.ok(/furthest along/.test(mix.detail));
+  // a finished ramp does not hide one still going
+  assert.equal(P.planRampStatus(plan([r('2026-06-01'), r('2026-12-15', 6)]), '2026-12-23').text, 'Week 2 of 6');
+  const wait = P.planRampStatus(plan([r('2027-01-05')]), '2026-12-23');
+  assert.equal(wait.text, 'Volume ramp not started'); assert.equal(wait.detail, 'Starts 2027-01-05.');
 });
 
 test('the one-line summary of an exercise row', () => {
