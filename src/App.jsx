@@ -4480,6 +4480,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [pickFor, setPickFor] = useState(null);   // block index the library is adding to
   const [openEx, setOpenEx] = useState(null);     // `${block}:${exercise}` being edited
   const [paste, setPaste] = useState(null);       // { key, text, result } while pasting a written scheme
+  const [sub, setSub] = useState(null);           // { key, id } which extra panel of the open exercise shows: scheme | ramp | more
   const [dayOpts, setDayOpts] = useState(false);
   const [showVolume, setShowVolume] = useState(false);
   const d = data[day] || planBlankDay('rest');
@@ -4555,6 +4556,26 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
             <span className="text-[12px] text-stone-500 truncate">{[d.focus, d.type !== 'rest' || (d.blocks || []).length ? `~${d.duration || 60} min` : ''].filter(Boolean).join(' · ') || 'No focus set'}</span>
             <button onClick={() => setDayOpts(!dayOpts)} aria-expanded={dayOpts} data-plan-day-options-toggle className="text-[12px] text-stone-300 underline underline-offset-2 shrink-0 ml-2">{dayOpts ? 'Hide day options' : 'Day options'}</button>
           </div>
+          {d.type !== 'rest' && (() => {
+            const liftNames = (d.blocks || []).filter((b) => !Object.values(STRETCH_BLOCKS).includes(b.name)).flatMap((b) => (b.exercises || []).map((e) => e.name));
+            const has = (when) => (d.blocks || []).some((b) => b.name === STRETCH_BLOCKS[when]);
+            const toggle = (when) => { setOpenEx(null); edit((x) => {
+              const at = (x.blocks || []).findIndex((b) => b.name === STRETCH_BLOCKS[when]);
+              if (at >= 0) { x.blocks.splice(at, 1); return; }
+              const block = { name: STRETCH_BLOCKS[when], exercises: stretchForDay(liftNames, when).map((e) => ({ ...e, track: false })) };
+              if (when === 'pre') x.blocks = [block, ...(x.blocks || [])]; else x.blocks = [...(x.blocks || []), block];
+            }); };
+            return (
+              <div className="grid grid-cols-2 gap-2 mt-3" data-plan-stretch>
+                {[['pre', 'Stretch before'], ['post', 'Stretch after']].map(([when, text]) => (
+                  <button key={when} onClick={() => toggle(when)} aria-pressed={has(when)} data-plan-stretch-toggle={when}
+                    className={`text-[12px] font-semibold rounded-lg py-2 flex items-center justify-center gap-1.5 border ${has(when) ? 'bg-emerald-400/15 border-emerald-400/50 text-emerald-300' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>
+                    {has(when) ? <Check size={13} /> : <Plus size={13} />} {text}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
           {dayOpts && (
             <div className="mt-3 pt-3 border-t border-stone-800 space-y-2" data-plan-day-tools>
               <div className="grid grid-cols-[1fr_90px] gap-2">
@@ -4609,7 +4630,17 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             <label className="block w-16"><span className={label}>RPE</span><input value={ex.rpe ?? ''} onChange={(e) => set((r) => { r.rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className={`${field} mono text-center`} /></label>
                           </div>}
 
-                          <div className={`rounded-lg border p-2.5 ${ex.scheme ? 'border-amber-400/50 bg-amber-400/5' : 'border-stone-800'}`} data-plan-ex-scheme>
+                          {(() => {
+                            const cur = sub?.key === key ? sub.id : null;
+                            const chip = (id, text, on, tone) => (
+                              <button key={id} onClick={() => setSub(cur === id ? null : { key, id })} aria-expanded={cur === id} data-plan-ex-sub={id}
+                                className={`flex-1 text-[12px] rounded-lg py-2 border flex items-center justify-center gap-1.5 ${cur === id ? 'bg-stone-800 border-stone-600 text-stone-50 font-semibold' : 'bg-stone-950 border-stone-800 text-stone-400'}`}>
+                                {on && <span className={`w-1.5 h-1.5 rounded-full ${tone}`} />}{text}
+                              </button>
+                            );
+                            return <div className="flex gap-1.5" data-plan-ex-subs>{chip('scheme', 'Set scheme', !!ex.scheme, 'bg-amber-400')}{!ex.scheme && chip('ramp', 'Ramp up', !!ex.ramp, 'bg-emerald-400')}{chip('more', 'More', !!(ex.note || ex.track !== undefined), 'bg-stone-400')}</div>;
+                          })()}
+                          {sub?.key === key && sub.id === 'scheme' && <div className={`rounded-lg border p-2.5 ${ex.scheme ? 'border-amber-400/50 bg-amber-400/5' : 'border-stone-800'}`} data-plan-ex-scheme>
                             <div className="flex items-center justify-between gap-2">
                               <span className="flex items-center gap-1.5 text-[13px] text-stone-100"><Target size={14} className={ex.scheme ? 'text-amber-400' : 'text-stone-500'} /> Written set scheme</span>
                               <button onClick={() => set((r) => { if (r.scheme) delete r.scheme; else { r.scheme = schemeHeavyBackoff(); delete r.ramp; } })} aria-pressed={!!ex.scheme} data-plan-ex-scheme-toggle
@@ -4686,9 +4717,9 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                 </div>
                               );
                             })()}
-                          </div>
+                          </div>}
 
-                          {!ex.scheme && <div className={`rounded-lg border p-2.5 ${ex.ramp ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-stone-800'}`} data-plan-ex-ramp>
+                          {sub?.key === key && sub.id === 'ramp' && !ex.scheme && <div className={`rounded-lg border p-2.5 ${ex.ramp ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-stone-800'}`} data-plan-ex-ramp>
                             <div className="flex items-center justify-between gap-2">
                               <span className="flex items-center gap-1.5 text-[13px] text-stone-100"><TrendingUp size={14} className={ex.ramp ? 'text-emerald-400' : 'text-stone-500'} /> Ramp up volume</span>
                               <button onClick={() => set((r) => { if (r.ramp) delete r.ramp; else r.ramp = { to: Math.min(20, (Math.round(Number(r.sets)) || 1) + 2), weeks: 6, start: today() }; })} aria-pressed={!!ex.ramp} data-plan-ex-ramp-toggle
@@ -4714,7 +4745,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             ) : <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Start at the sets above and add more on a schedule, for example 3 sets building to 5 over 6 weeks.</div>}
                           </div>}
 
-                          <div className="grid grid-cols-2 gap-2">
+                          {sub?.key === key && sub.id === 'more' && <><div className="grid grid-cols-2 gap-2">
                             <label className="block"><span className={label}>Add when ready (lb)</span>
                               <input type="number" inputMode="decimal" value={ex.progression ?? ''} onChange={(e) => set((r) => { const v = parseFloat(e.target.value); r.progression = v > 0 ? v : undefined; })} placeholder="5" data-plan-ex-progression className={`${field} mono`} /></label>
                             <div><span className={label}>Log weights</span>
@@ -4727,7 +4758,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             </div>
                           </div>
                           <label className="block"><span className={label}>Note shown on Today</span>
-                            <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label>
+                            <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label></>}
                           <div className="flex items-center gap-2 pt-1">
                             <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); }); setOpenEx(`${bi}:${ei - 1}`); }} disabled={ei === 0} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowUp size={13} /> Up</button>
                             <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei + 1); }); setOpenEx(`${bi}:${ei + 1}`); }} disabled={ei === b.exercises.length - 1} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowDown size={13} /> Down</button>
@@ -4788,8 +4819,9 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
 }
 
 // Saved plans, grouped into folders, with the builder.
-function PlanLibrary({ schedules, activeId, onActivate, onDelete, reload }) {
+function PlanLibrary({ schedules, activeId, onActivate, onDelete, reload, onEditingChange }) {
   const [editing, setEditing] = useState(null); // an entry (with data) being built or edited
+  useEffect(() => { onEditingChange?.(!!editing); }, [!!editing]);
   const [extraFolders, setExtraFolders] = useState([]);
   const [newFolder, setNewFolder] = useState(null); // text while naming a folder
   const [closed, setClosed] = useState({});
@@ -4852,8 +4884,8 @@ function PlanLibrary({ schedules, activeId, onActivate, onDelete, reload }) {
   };
   return (
     <div className="mt-5" data-plan-library>
-      <Row sc={{ id: DEFAULT_SCHEDULE_ID, name: DEFAULT_SCHEDULE_NAME, isDefault: true }} />
-      {groups.map((g) => (g.items.length === 0 && !g.id ? null : (
+      {!editing && <Row sc={{ id: DEFAULT_SCHEDULE_ID, name: DEFAULT_SCHEDULE_NAME, isDefault: true }} />}
+      {!editing && groups.map((g) => (g.items.length === 0 && !g.id ? null : (
         <div key={g.id || '_none'} className="mt-3" data-plan-folder-group={g.id || '_none'}>
           <div className="flex items-center justify-between mb-1.5">
             <button onClick={() => setClosed({ ...closed, [g.id]: !closed[g.id] })} className="flex items-center gap-1.5 text-left">
@@ -5015,6 +5047,7 @@ function StretchBuilder({ entry, isActive, onSave, onCancel }) {
 // Settings → Workout plan → Stretching. Saved programs, one of which can be on.
 function StretchPrograms() {
   const active = useStretchProgram();
+  const [shown, setShown] = useState(false);
   const [saved, setSaved] = useState([]);
   const [editing, setEditing] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -5037,8 +5070,12 @@ function StretchPrograms() {
   };
   const remove = async (id) => { await storage.delete(`stretch:saved:${id}`); if (active?.id === id) await turnOn(null); setConfirm(null); await reload(); };
   return (
-    <div className="mt-8 border-t border-stone-900 pt-5" data-stretch-programs>
-      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Stretching program</div>
+    <div className="mt-4" data-stretch-programs>
+      <button onClick={() => setShown(!shown)} aria-expanded={shown || !!active || !!editing} data-stretch-programs-toggle className="w-full flex items-center justify-between text-left bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5">
+        <span className="min-w-0"><span className="block text-[13px] text-stone-200">Separate stretching program{active ? <span className="ml-1.5 mono text-[10px] text-amber-400">on</span> : ''}</span><span className="block text-[11px] text-stone-500">Optional. For stretching on its own schedule; to stretch with a workout, use "Stretch before" and "Stretch after" in the plan builder.</span></span>
+        <ChevronDown size={15} className={`text-stone-500 shrink-0 transition-transform ${shown || active || editing ? 'rotate-180' : ''}`} />
+      </button>
+      {(shown || active || editing) && (<div className="mt-2">
       <p className="text-sm text-stone-400 mt-2">Answer a few questions and the app suggests stretches for before lifting, after lifting and rest days. Edit the lists, save as many programs as you like, and turn one on to see it on Today.</p>
       <div className="space-y-2 mt-3">
         {saved.map((sp) => {
@@ -5068,7 +5105,8 @@ function StretchPrograms() {
       {msg && <div className="text-[12px] text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded px-3 py-2 mt-3" data-stretch-msg>{msg}</div>}
       {editing
         ? <StretchBuilder key={editing.id || 'new'} entry={editing} isActive={!!editing.id && active?.id === editing.id} onSave={save} onCancel={() => setEditing(null)} />
-        : <button onClick={() => { setMsg(''); setEditing({}); }} data-stretch-new className="w-full mt-3 bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Plus size={15} /> Build a stretching program</button>}
+        : <button onClick={() => { setMsg(''); setEditing({}); }} data-stretch-new className="w-full mt-3 bg-stone-800 text-stone-100 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Plus size={15} /> Build a stretching program</button>}
+      </div>)}
     </div>
   );
 }
@@ -5215,6 +5253,8 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
   const [activeId, setActiveId] = useState(DEFAULT_SCHEDULE_ID);
   const [loaded, setLoaded] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [planEditing, setPlanEditing] = useState(false); // the plan builder is open, so the rest of the section hides
+  const [showImport, setShowImport] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [error, setError] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
@@ -5345,20 +5385,27 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
       </header>
 
       <div className="max-w-3xl mx-auto px-4 py-5">
-        <SettingsSection id="plan" icon={Dumbbell} title="Workout plan" about="Schedules, stretching, which day you are on, and the exercise library" {...sec}>
+        <SettingsSection id="plan" icon={Dumbbell} title="Workout plan" about="Your plans, which day you are on, 1RMs and the exercise library" {...sec}>
         <div>
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Weekly Schedules</div>
-        <p className="text-sm text-stone-400 mt-2">
-          The active plan drives Today's workouts, Fuel macro targets and Calendar markers. Build plans here and save them for later, keep them in folders, or drop in a .docx to import one.
+        {!planEditing && <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Your plans</div>}
+        <p className="text-sm text-stone-400 mt-2" style={planEditing ? { display: 'none' } : undefined}>
+          The active plan drives Today, your Fuel targets and the Calendar. Build one, save others for later, and switch between them here.
         </p>
 
         {!loaded ? (
           <div className="text-stone-500 mono text-sm pt-8 text-center">Loading…</div>
         ) : (
           <>
-            <PlanLibrary schedules={schedules} activeId={activeId} onActivate={handleActivate} onDelete={handleDelete} reload={reload} />
+            <PlanLibrary schedules={schedules} activeId={activeId} onActivate={handleActivate} onDelete={handleDelete} reload={reload} onEditingChange={setPlanEditing} />
 
-            <div className="mt-6">
+            {/* While a plan is being built, everything else in this section steps out of the way. */}
+            {!planEditing && (<>
+            <button onClick={() => setShowImport(!showImport)} aria-expanded={showImport || uploading} data-plan-import-toggle className="mt-4 w-full flex items-center justify-between text-left bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5">
+              <span className="flex items-center gap-2 text-[13px] text-stone-200"><FileImage size={15} className="text-stone-400" /> Import a plan from a .docx file</span>
+              <ChevronDown size={15} className={`text-stone-500 transition-transform ${showImport || uploading ? 'rotate-180' : ''}`} />
+            </button>
+            {(showImport || uploading) && (<>
+            <div className="mt-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -5409,7 +5456,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
               </div>
             )}
 
-            <div className="mt-8 border-t border-stone-900 pt-5">
+            <div className="mt-3">
               <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Tips for clean parsing</div>
               <ul className="text-xs text-stone-400 space-y-1.5">
                 <li>• Use day-of-week headers (Monday, Tuesday, etc.) so days map correctly</li>
@@ -5418,10 +5465,12 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
                 <li>• Group warm-up, main lifts, accessories, and cool-down under subheaders</li>
               </ul>
             </div>
-            <StretchPrograms />
+            </>)}
             <CycleSetup onCycleChange={onCycleChange} />
             <OneRepMaxPanel />
             <ExerciseLibraryPanel onPlanChange={reload} />
+            <StretchPrograms />
+            </>)}
           </>
         )}
         </div>
@@ -21652,6 +21701,33 @@ function stretchProblems(name, routines) {
 }
 // Which routines a day shows on Today: both lifting ones on a lift day, the other on rest and cardio days.
 function stretchRoutinesForDay(type) { return type === 'lift' ? ['pre', 'post'] : ['off']; }
+// Stretches to go with one workout day, picked from the muscles its lifts train.
+// when: 'pre' gives moving drills for before, 'post' gives held stretches for after.
+const STRETCH_FOR_MUSCLE = {
+  chest: ['chest', 'shoulders'], 'upper chest': ['chest', 'shoulders'], 'front delts': ['shoulders'], 'side delts': ['shoulders'], 'rear delts': ['shoulders', 'upper back'],
+  lats: ['lats'], back: ['upper back', 'lats'], traps: ['neck', 'upper back'], biceps: ['wrists'], triceps: ['shoulders'], forearms: ['wrists'],
+  quads: ['quads', 'hips'], glutes: ['glutes', 'hips'], hamstrings: ['hamstrings'], calves: ['calves'], core: ['lower back'],
+};
+const STRETCH_BLOCKS = { pre: 'Warm-Up Stretches', post: 'Cool-Down Stretches' };
+function stretchForDay(names, when, max) {
+  const limit = max || (when === 'pre' ? 4 : 5);
+  const weight = {};
+  for (const name of names || []) {
+    const e = EXERCISE_LIBRARY.find((x) => x.name === name);
+    if (!e || e.group === 'Stretching' || e.group === 'Cardio') continue;
+    e.muscles.forEach((m, i) => { for (const area of STRETCH_FOR_MUSCLE[m] || []) weight[area] = (weight[area] || 0) + (i === 0 ? 2 : 1); });
+  }
+  // A day with nothing recognisable gets a general set: hips, upper back, shoulders, hamstrings.
+  if (!Object.keys(weight).length) Object.assign(weight, { hips: 2, 'upper back': 2, shoulders: 1, hamstrings: 1 });
+  const kind = when === 'pre' ? 'dynamic' : 'static';
+  const ranked = STRETCH_LIBRARY.filter((s) => s.kind === kind)
+    .map((s, i) => ({ s, i, score: s.areas.reduce((t, a, k) => t + (weight[a] || 0) * (k === 0 ? 2 : 1), 0) }))
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.i - b.i);
+  const out = [], seen = new Set();
+  for (const x of ranked) { if (out.length >= limit) break; if (seen.has(x.s.areas[0])) continue; seen.add(x.s.areas[0]); out.push(x.s); } // one per body area first
+  for (const x of ranked) { if (out.length >= limit) break; if (!out.includes(x.s)) out.push(x.s); }
+  return out.map((s) => ({ name: s.name, sets: s.sets, reps: s.reps }));
+}
 // Sets and dose to use when a stretch is added to a workout plan.
 function stretchDose(name) { const s = stretchFind(name); return s ? { sets: s.sets, reps: s.reps } : null; }
 // Height bands: tall from 6'2" (187.96 cm), short up to 5'6" (167.64 cm).

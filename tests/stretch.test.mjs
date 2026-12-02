@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> EXERCISE LIBRARY'), b = src.indexOf('// <<< EXERCISE LIBRARY');
 assert.ok(a >= 0 && b > a, 'could not find the EXERCISE LIBRARY block');
-const S = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_GROUPS, EXERCISE_LIBRARY, EXERCISE_DEMOS, LIBRARY_GUIDES, exerciseAll, exercisePattern, scheduleAddExercise, STRETCH_AREAS, STRETCH_GOALS, STRETCH_LIFTS, STRETCH_WHEN, STRETCH_TAG_WHY, STRETCH_LIBRARY, stretchAnswersClean, stretchScore, stretchRanked, stretchItemSeconds, stretchMinutes, stretchPick, stretchSuggest, stretchRoutinesClean, stretchSummary, stretchProblems, stretchRoutinesForDay, stretchDose };`)();
+const S = new Function(`${src.slice(a, b)}\nreturn { EXERCISE_GROUPS, EXERCISE_LIBRARY, EXERCISE_DEMOS, LIBRARY_GUIDES, exerciseAll, exercisePattern, scheduleAddExercise, STRETCH_AREAS, STRETCH_GOALS, STRETCH_LIFTS, STRETCH_WHEN, STRETCH_TAG_WHY, STRETCH_LIBRARY, stretchAnswersClean, stretchScore, stretchRanked, stretchItemSeconds, stretchMinutes, stretchPick, stretchSuggest, stretchRoutinesClean, stretchSummary, stretchProblems, stretchRoutinesForDay, stretchDose, stretchForDay, STRETCH_BLOCKS };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -137,6 +137,32 @@ test('every stretch has cues, and a picture or animation to show', () => {
   }
   const linked = S.STRETCH_LIBRARY.filter((s) => S.EXERCISE_DEMOS[s.name]).length;
   assert.ok(linked >= 29, `${linked} linked demos`);
+});
+
+test('stretches for a workout day follow the muscles it trains', () => {
+  const areasOf = (list) => list.map((x) => S.STRETCH_LIBRARY.find((s) => s.name === x.name).areas);
+  const legs = ['Back Squat', 'Romanian Deadlift', 'Leg Extension', 'Calf Raises'];
+  const pre = S.stretchForDay(legs, 'pre'), post = S.stretchForDay(legs, 'post');
+  assert.equal(pre.length, 4); assert.equal(post.length, 5);
+  assert.ok(pre.every((x) => kind(x.name) === 'dynamic')); assert.ok(post.every((x) => kind(x.name) === 'static'));
+  // every stretch touches something the day trains: hips, quads, glutes, hamstrings or calves
+  for (const a of [...areasOf(pre), ...areasOf(post)]) assert.ok(a.some((x) => ['hips', 'quads', 'glutes', 'hamstrings', 'calves'].includes(x)), a.join());
+  assert.ok(!areasOf(post).some((a) => a[0] === 'chest' || a[0] === 'wrists'));
+  // no two of the first picks lead with the same body area
+  assert.equal(new Set(areasOf(post).map((a) => a[0])).size, post.length);
+  // an upper-body day gets different stretches
+  const push = S.stretchForDay(['Flat Barbell Bench Press', 'Overhead Press', 'Tricep Pushdown'], 'post');
+  assert.ok(areasOf(push).some((a) => a[0] === 'chest')); assert.ok(!areasOf(push).some((a) => a[0] === 'hamstrings' || a[0] === 'calves'));
+  assert.notDeepEqual(push.map((x) => x.name), post.map((x) => x.name));
+  // each comes with its sets and hold, and stretches or cardio already on the day are not counted as lifts
+  for (const x of [...pre, ...post, ...push]) { assert.ok(x.sets >= 1 && x.reps); assert.deepEqual(S.stretchDose(x.name), { sets: x.sets, reps: x.reps }); }
+  assert.deepEqual(S.stretchForDay(['Back Squat', 'Butterfly Stretch', 'Running'], 'post'), S.stretchForDay(['Back Squat'], 'post'));
+  // an empty or unknown day still gets a sensible general set, and the count can be asked for
+  const general = S.stretchForDay([], 'pre');
+  assert.equal(general.length, 4); assert.ok(areasOf(general).some((a) => a.includes('hips')));
+  assert.deepEqual(S.stretchForDay(['Some Made-Up Lift'], 'pre'), general);
+  assert.equal(S.stretchForDay(legs, 'post', 2).length, 2);
+  assert.deepEqual(S.STRETCH_BLOCKS, { pre: 'Warm-Up Stretches', post: 'Cool-Down Stretches' });
 });
 
 console.log(`\n${n} stretch tests passed`);
