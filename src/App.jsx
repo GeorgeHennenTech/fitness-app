@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -271,6 +271,7 @@ const _scheduleListeners = new Set();
 function setActiveSchedule(s) {
   // Exercises on a volume ramp run at this week's sets.
   SCHEDULE = planRampApply(s || DEFAULT_SCHEDULE, today());
+  ACTIVE_TARGETS_RAW = s?.targets && typeof s.targets === 'object' ? s.targets : null;
   _scheduleListeners.forEach((fn) => fn());
 }
 function useSchedule() {
@@ -347,6 +348,52 @@ function prefsClean(raw) {
 function weekdayLetters(weekStart) { const d = ['S', 'M', 'T', 'W', 'T', 'F', 'S']; return weekStart === 1 ? [...d.slice(1), d[0]] : d; }
 function weekLeadingBlanks(firstDow, weekStart) { return (firstDow - (weekStart === 1 ? 1 : 0) + 7) % 7; }
 // <<< APP PREFS
+// >>> DAILY EXTRAS
+// Steps on Fuel and supplements on Today. Pure part, lifted by tests/daily-extras.test.mjs.
+//
+// Walking calories use the ACSM walking equation, net of rest: about 0.1 ml of
+// oxygen per kg per metre on the flat, plus 1.8 × the grade, at about 5 kcal
+// per litre of oxygen. Stride is about 41.5% of height. Both are standard
+// estimates, not measurements, so the result is a guide.
+const STEPS = { baseline: 7500, strideRatio: 0.415, defaultStride: 0.76, maxGrade: 15 };
+function stepsStrideM(cm) { return cm > 0 ? Math.round(cm * STEPS.strideRatio) / 100 : STEPS.defaultStride; }
+function stepsKcal(steps, lb, cm, gradePct = 0) {
+  const kg = (Number(lb) || 0) * 0.45359, metres = (Number(steps) || 0) * stepsStrideM(cm);
+  return (0.1 + 1.8 * (Math.min(STEPS.maxGrade, Math.max(0, Number(gradePct) || 0)) / 100)) * metres * kg / 1000 * 5;
+}
+// entry: { steps, incline, grade, inclineSteps }. baseline: the steps your targets already allow for.
+// → null with no steps, { ready: false } with no body weight, else the numbers.
+function stepsDayCalc(entry, lb, cm, baseline = STEPS.baseline) {
+  const steps = Math.max(0, Math.round(Number(entry?.steps) || 0));
+  if (!steps) return null;
+  if (!(Number(lb) > 0)) return { ready: false, steps };
+  const grade = entry.incline ? Math.min(STEPS.maxGrade, Math.max(0, Number(entry.grade) || 0)) : 0;
+  const inc = entry.incline && grade > 0 ? Math.min(steps, Math.max(0, Math.round(entry.inclineSteps === '' || entry.inclineSteps == null ? steps : Number(entry.inclineSteps) || 0))) : 0;
+  const kcal = stepsKcal(steps - inc, lb, cm, 0) + stepsKcal(inc, lb, cm, grade);
+  const base = stepsKcal(Math.max(0, Number(baseline) || 0), lb, cm, 0);
+  return { ready: true, steps, inclineSteps: inc, grade, kcal: Math.round(kcal), baseKcal: Math.round(base), extra: Math.round(kcal - base),
+    inclineExtra: Math.round(stepsKcal(inc, lb, cm, grade) - stepsKcal(inc, lb, cm, 0)), miles: Math.round((steps * stepsStrideM(cm)) / 1609.34 * 10) / 10 };
+}
+// The day's targets with the steps difference added to (or taken from) carbs.
+// use: 'eat' changes the target; anything else leaves it alone.
+function stepsApply(targets, calc, use) {
+  if (!targets || !calc?.ready || use !== 'eat' || !calc.extra) return targets;
+  const carbs = Math.max(0, Math.round((Number(targets.carbs) || 0) + calc.extra / 4));
+  const change = (carbs - (Number(targets.carbs) || 0)) * 4;
+  return { ...targets, carbs, cal: Math.round((Number(targets.cal) || 0) + change), fromSteps: Math.round(change) };
+}
+// Supplements: [{ id, name, dose }]. done: { id: true } for one day.
+function suppClean(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).map((x) => ({ id: String(x?.id || '').trim(), name: String(x?.name || '').trim().slice(0, 40), dose: String(x?.dose || '').trim().slice(0, 30) }))
+    .filter((x) => x.name && x.id && !seen.has(x.id) && seen.add(x.id)).slice(0, 20);
+}
+function suppProgress(list, done) {
+  const l = suppClean(list); const n = l.filter((x) => done?.[x.id]).length;
+  return { n, total: l.length, all: l.length > 0 && n === l.length };
+}
+const SUPP_DEFAULT = [{ id: 'creatine', name: 'Creatine', dose: '5 g' }];
+// <<< DAILY EXTRAS
 let PREFS = { ...PREF_DEFAULTS };
 const _prefsListeners = new Set();
 async function loadPrefs() { PREFS = prefsClean(await storage.get('app:prefs')); _prefsListeners.forEach((fn) => fn()); return PREFS; }
@@ -3946,6 +3993,8 @@ function planClean(data, isSoft, todayStr) {
     }).filter((b) => b.exercises.length > 0);
     out[i] = { ...d, name: String(d.name ?? '').trim() || (type === 'rest' ? 'Rest' : type === 'cardio' ? 'Cardio' : 'Lift'), type, focus: String(d.focus ?? '').trim(), duration: Math.min(300, Math.max(5, Math.round(Number(d.duration)) || 60)), blocks };
   }
+  const targets = planTargetsClean(data?.targets);
+  if (targets) out.targets = targets;
   return out;
 }
 // "4 lift · 1 cardio · 2 rest · 38 exercises"
@@ -3990,6 +4039,33 @@ function planVolumeRows(total, targets) {
     return { muscle: m, sets, min: t.min, max: t.max, status: sets < t.min ? 'under' : sets > t.max ? 'over' : 'ok' };
   }).sort((a, b) => (a.status === b.status ? 0 : a.status === 'under' ? -1 : b.status === 'under' ? 1 : a.status === 'over' ? -1 : 1) || (a.min - a.sets < b.min - b.sets ? 1 : -1));
 }
+// Your own weekly set targets for a plan: { muscle: { min, max } }, kept on the
+// plan as data.targets. Only muscles you changed are stored. null when none.
+function planTargetsClean(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const [m, t] of Object.entries(raw)) {
+    if (!/^[a-z][a-z ]{1,20}$/.test(m) || !t || typeof t !== 'object') continue;
+    const lo = Math.round(Number(t.min)), hi = Math.round(Number(t.max));
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || t.min === '' || t.max === '') continue;
+    const min = Math.min(60, Math.max(0, lo)); out[m] = { min, max: Math.min(60, Math.max(min, hi)) };
+  }
+  return Object.keys(out).length ? out : null;
+}
+// The recommended targets with yours laid over them.
+function planTargetsMerge(custom, rec) {
+  const mine = planTargetsClean(custom) || {}; const out = {};
+  for (const m of Object.keys(rec || {})) out[m] = mine[m] || rec[m];
+  return out;
+}
+// Studies behind the recommended weekly ranges (found on PubMed).
+const VOLUME_STUDIES = [
+  { who: 'Pelland et al., 2026', where: 'Sports Medicine', how: 'Meta-regression of 67 studies, 2,058 people', doi: '10.1007/s40279-025-02344-w', found: 'Muscle growth kept rising as weekly sets went up, with diminishing returns; strength levelled off much sooner. Counting indirect sets as half a set fitted the data best.' },
+  { who: 'Schoenfeld et al., 2017', where: 'Journal of Sports Sciences', how: 'Meta-analysis of 15 studies', doi: '10.1080/02640414.2016.1210197', found: 'Each extra weekly set added about 0.37% more growth; 10 or more sets a week beat fewer than 5.' },
+  { who: 'Currier et al., 2026', where: 'Medicine and Science in Sports and Exercise (ACSM position stand)', how: 'Overview of 137 reviews, over 30,000 people', doi: '10.1249/MSS.0000000000003897', found: 'Muscle growth was enhanced by higher volumes of 10 or more sets a week.' },
+  { who: 'McLeod et al., 2024', where: 'Journal of Sport and Health Science', how: 'Umbrella review of 44 reviews', doi: '10.1016/j.jshs.2023.06.005', found: 'The number of sets affected both strength and growth; load and frequency affected strength but not growth.' },
+  { who: 'Enes et al., 2024', where: 'Medicine and Science in Sports and Exercise', how: '31 trained men, 12 weeks', doi: '10.1249/MSS.0000000000003317', found: 'Adding 4 or 6 leg sets every two weeks raised strength more than a fixed volume. Growth showed a possible small benefit that levelled off, with low certainty.' },
+];
 // Per-exercise volume ramp: start at `sets`, reach `to` sets after `weeks`
 // weeks, adding the extra sets evenly along the way. Kept on the exercise as
 // ramp: { from, to, weeks, start: 'YYYY-MM-DD' }.
@@ -4505,6 +4581,8 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [sub, setSub] = useState(null);           // { key, id } which extra panel of the open exercise shows: scheme | ramp | more
   const [dayOpts, setDayOpts] = useState(false);
   const [showVolume, setShowVolume] = useState(false);
+  const [stashTargets, setStashTargets] = useState(null); // your targets, kept while you peek at Recommended
+  const [volStudies, setVolStudies] = useState(false);
   const d = data[day] || planBlankDay('rest');
   const style = PLAN_TYPE_STYLE[d.type] || PLAN_TYPE_STYLE.rest;
   const edit = (fn) => setData((cur) => planEdit(cur, day, fn));
@@ -4826,18 +4904,64 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
           <ChevronDown size={15} className={`text-stone-500 transition-transform ${showVolume ? 'rotate-180' : ''}`} />
         </button>
         {showVolume && (() => {
-          const rows = planVolumeRows(plannedVolume(planClean(data, isSoft, today())).total, MUSCLE_TARGETS);
+          const custom = !!data.targets;
+          const tg = planTargetsMerge(data.targets, MUSCLE_TARGETS);
+          const rows = planVolumeRows(plannedVolume(planClean(data, isSoft, today())).total, tg);
           const under = rows.filter((r) => r.status === 'under').length, over = rows.filter((r) => r.status === 'over').length;
+          const setT = (m, k, v) => setData((cur) => {
+            const next = JSON.parse(JSON.stringify(cur)); const t = next.targets || {};
+            const row = { ...(t[m] || MUSCLE_TARGETS[m]) }; row[k] = v === '' ? '' : Math.max(0, Math.min(60, Math.round(Number(v)) || 0));
+            t[m] = row; next.targets = t; return next;
+          });
+          const resetT = (m) => setData((cur) => { const next = JSON.parse(JSON.stringify(cur)); if (next.targets) delete next.targets[m]; return next; });
+          const setMode = (mine) => setData((cur) => { const next = JSON.parse(JSON.stringify(cur)); if (mine) next.targets = next.targets || stashTargets || {}; else { setStashTargets(next.targets || null); delete next.targets; } return next; });
+          const changed = (m) => custom && data.targets[m] && (Number(data.targets[m].min) !== MUSCLE_TARGETS[m].min || Number(data.targets[m].max) !== MUSCLE_TARGETS[m].max);
           return (
             <div className="bg-stone-950 border border-stone-800 rounded-lg p-2.5 mb-3" data-plan-volume>
-              <div className="text-[12px] text-stone-300 mb-1.5">{under === 0 && over === 0 ? 'Every muscle is inside its weekly range.' : `${under} under their weekly minimum${over ? `, ${over} over the maximum` : ''}.`}</div>
-              {rows.map((r) => (
-                <div key={r.muscle} className="flex items-center justify-between gap-2 py-0.5" data-plan-volume-row={r.muscle}>
-                  <span className="text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>
-                  <span className={`mono text-[11px] shrink-0 ${r.status === 'under' ? 'text-amber-300' : r.status === 'over' ? 'text-rose-300' : 'text-emerald-300'}`}>{r.sets} <span className="text-stone-600">/ {r.min}–{r.max}</span></span>
+              <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1 mb-2" role="tablist" aria-label="Weekly targets">
+                {[[false, 'Recommended'], [true, 'My targets']].map(([mine, text]) => (
+                  <button key={text} role="tab" aria-selected={custom === mine} onClick={() => setMode(mine)} data-plan-targets-mode={mine ? 'mine' : 'rec'}
+                    className={`flex-1 text-[12px] py-1.5 rounded-md ${custom === mine ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{text}</button>
+                ))}
+              </div>
+              <div className="text-[12px] text-stone-300 mb-1.5" data-plan-volume-summary>{under === 0 && over === 0 ? `Every muscle is inside ${custom ? 'your' : 'its'} weekly range.` : `${under ? `${under} under ${custom ? 'your' : 'the'} weekly minimum` : ''}${under && over ? ', ' : ''}${over ? `${over} past the usual range` : ''}.`}</div>
+              {custom && <div className="grid grid-cols-[1fr_auto_44px_44px_20px] gap-x-1.5 items-center text-[10px] uppercase tracking-wider text-stone-600 mono mb-0.5"><span>Muscle</span><span>Planned</span><span className="text-center">Min</span><span className="text-center">Max</span><span /></div>}
+              {rows.map((r) => {
+                const rec = MUSCLE_TARGETS[r.muscle], tone = r.status === 'under' ? 'text-amber-300' : r.status === 'over' ? 'text-sky-300' : 'text-emerald-300';
+                return custom ? (
+                  <div key={r.muscle} className="grid grid-cols-[1fr_auto_44px_44px_20px] gap-x-1.5 items-center py-0.5" data-plan-volume-row={r.muscle}>
+                    <span className="min-w-0"><span className="block text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span><span className="block mono text-[10px] text-stone-600">recommended {rec.min}–{rec.max}</span></span>
+                    <span className={`mono text-[12px] text-right ${tone}`}>{r.sets}</span>
+                    <input type="number" inputMode="numeric" value={data.targets[r.muscle]?.min ?? rec.min} onChange={(e) => setT(r.muscle, 'min', e.target.value)} aria-label={`${r.muscle} weekly minimum`} data-plan-target-min className="w-full bg-stone-900 border border-stone-800 rounded px-1 py-1 text-[13px] mono text-center" />
+                    <input type="number" inputMode="numeric" value={data.targets[r.muscle]?.max ?? rec.max} onChange={(e) => setT(r.muscle, 'max', e.target.value)} aria-label={`${r.muscle} weekly maximum`} data-plan-target-max className="w-full bg-stone-900 border border-stone-800 rounded px-1 py-1 text-[13px] mono text-center" />
+                    {changed(r.muscle) ? <button onClick={() => resetT(r.muscle)} aria-label={`Reset ${r.muscle} to recommended`} data-plan-target-reset className="text-stone-500"><RefreshCw size={12} /></button> : <span />}
+                  </div>
+                ) : (
+                  <div key={r.muscle} className="flex items-center justify-between gap-2 py-0.5" data-plan-volume-row={r.muscle}>
+                    <span className="text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>
+                    <span className={`mono text-[11px] shrink-0 ${tone}`}>{r.sets} <span className="text-stone-600">/ {r.min}–{r.max}</span></span>
+                  </div>
+                );
+              })}
+              {custom && Object.keys(data.targets).some(changed) && <button onClick={() => setData((cur) => ({ ...cur, targets: {} }))} data-plan-targets-reset-all className="mt-1.5 text-[11px] text-stone-400 underline underline-offset-2">Reset all to recommended</button>}
+              {over > 0 && <div className="text-[11px] text-sky-200/90 mt-2 leading-snug" data-plan-volume-over>Past the usual range is not a hard limit: in the largest analysis so far, growth kept rising with more weekly sets, but each extra set added less, and there is more fatigue to recover from.</div>}
+              <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">Working sets a week from exercises that log weights, at their starting sets (before any ramp). A set counts 1 for the muscles a lift trains directly and 0.5 for the ones it helps, the same way the studies below counted them.{custom ? ' Your targets are saved with this plan and used across the app while it is active.' : ''}</div>
+              <button onClick={() => setVolStudies(!volStudies)} aria-expanded={volStudies} data-plan-volume-studies-toggle className="mt-2 w-full flex items-center justify-between text-left text-[12px] text-stone-200">
+                <span>Where the recommended ranges come from <span className="mono text-stone-500">{VOLUME_STUDIES.length}</span></span>
+                <ChevronDown size={14} className={`text-stone-500 transition-transform ${volStudies ? 'rotate-180' : ''}`} />
+              </button>
+              {volStudies && (
+                <div className="mt-1.5 space-y-2.5" data-plan-volume-studies>
+                  {VOLUME_STUDIES.map((st) => (
+                    <div key={st.doi} className="text-[12px] leading-snug">
+                      <div className="text-stone-200">{st.found}</div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">{st.who} · {st.where} · {st.how}</div>
+                      <a href={`https://doi.org/${st.doi}`} target="_blank" rel="noopener noreferrer" className="text-[11px] text-sky-300 underline underline-offset-2 break-all">doi.org/{st.doi}</a>
+                    </div>
+                  ))}
+                  <div className="text-[10px] text-stone-600 leading-snug">Found on PubMed; each line summarises the abstract. The studies support a floor of about 10 hard sets a week per muscle and more growth above it with diminishing returns. The exact per-muscle numbers in the recommended column are coaching convention, not study results.</div>
                 </div>
-              ))}
-              <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">Working sets a week from exercises that log weights, at their starting sets (before any ramp). A set counts 1 for the muscles a lift trains directly and 0.5 for the ones it helps.</div>
+              )}
             </div>
           );
         })()}
@@ -5201,6 +5325,126 @@ function StretchCard({ dayType, date }) {
           })}
         </div>
       ))}
+    </div>
+  );
+}
+
+// Fuel: steps walked today, and what they do to today's targets.
+function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets }) {
+  const [open, setOpen] = useState(false);
+  const [editBase, setEditBase] = useState(false);
+  const e = entry || {};
+  const field = 'bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm mono text-stone-100 focus:border-amber-400 focus:outline-none';
+  const set = (patch) => onChange({ ...e, ...patch });
+  const extra = calc?.ready ? calc.extra : 0;
+  const use = e.use || 'eat';
+  // What eating it back would really change, after carbs are rounded to whole grams.
+  const eatBack = calc?.ready && baseTargets ? stepsApply(baseTargets, calc, 'eat') : null;
+  const moved = eatBack?.fromSteps || 0, movedCarbs = eatBack ? eatBack.carbs - baseTargets.carbs : 0;
+  return (
+    <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-5" data-steps-card>
+      <div className="flex items-center gap-3">
+        <Footprints size={18} className="text-sky-300 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Steps</div>
+          <input type="number" inputMode="numeric" value={e.steps ?? ''} onChange={(ev) => set({ steps: ev.target.value })} placeholder="How many steps today?" aria-label="Steps" data-steps-input
+            className="w-full bg-transparent border-0 focus:outline-none display text-xl font-semibold text-stone-50 placeholder-stone-600 p-0" />
+        </div>
+        {calc?.ready && <div className="text-right shrink-0"><div className="mono text-[11px] text-stone-500">{calc.miles} mi</div><div className="mono text-[12px] text-stone-300">{calc.kcal} kcal</div></div>}
+      </div>
+      <button onClick={() => set({ incline: !e.incline })} role="checkbox" aria-checked={!!e.incline} data-steps-incline className="mt-3 flex items-center gap-2 text-[13px] text-stone-200">
+        <span className={`w-5 h-5 rounded border flex items-center justify-center ${e.incline ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+        Some were on an incline
+      </button>
+      {e.incline && (
+        <div className="grid grid-cols-2 gap-2 mt-2" data-steps-incline-fields>
+          <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Incline %</span>
+            <input type="number" inputMode="decimal" value={e.grade ?? ''} onChange={(ev) => set({ grade: ev.target.value })} placeholder="12" data-steps-grade className={`${field} w-full`} /></label>
+          <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Steps on incline</span>
+            <input type="number" inputMode="numeric" value={e.inclineSteps ?? ''} onChange={(ev) => set({ inclineSteps: ev.target.value })} placeholder={e.steps ? `all ${e.steps}` : 'all'} data-steps-incline-steps className={`${field} w-full`} /></label>
+        </div>
+      )}
+      {calc && !calc.ready && <div className="text-[12px] text-amber-300 mt-3">Log a weight on the Body tab and the steps will be turned into calories.</div>}
+      {calc?.ready && (
+        <div className="mt-3 pt-3 border-t border-stone-800" data-steps-result>
+          <div className="text-[13px] text-stone-200 leading-snug" data-steps-extra>
+            {extra > 0 ? <>About <span className="mono font-semibold text-emerald-300">{extra} kcal</span> more than your targets allow for.</>
+              : extra < 0 ? <>About <span className="mono font-semibold text-amber-300">{-extra} kcal</span> less than your targets allow for.</>
+                : 'About what your targets already allow for.'}
+            {calc.inclineExtra > 0 && <span className="block text-[11px] text-stone-500 mt-0.5">The incline added about {calc.inclineExtra} kcal.</span>}
+          </div>
+          {extra !== 0 && (
+            <div className="grid grid-cols-2 gap-2 mt-2.5" role="radiogroup" aria-label="What to do with it">
+              {[['eat', extra > 0 ? `Eat it: +${moved} kcal` : `Lower today by ${-moved} kcal`, extra > 0 ? `+${movedCarbs} g carbs on today's target` : `−${-movedCarbs} g carbs on today's target`],
+                ['bank', extra > 0 ? `Bank it: ${moved} kcal more deficit` : 'Leave my target', extra > 0 ? "Keep the target; today's deficit grows" : 'Keep the target as it is']].map(([id, title, sub]) => (
+                <button key={id} role="radio" aria-checked={use === id} onClick={() => set({ use: id })} data-steps-use={id}
+                  className={`text-left rounded-lg border px-2.5 py-2 ${use === id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-950'}`}>
+                  <span className={`block text-[13px] font-semibold ${use === id ? 'text-amber-300' : 'text-stone-200'}`}>{title}</span>
+                  <span className="block text-[11px] text-stone-500 leading-snug">{sub}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {extra !== 0 && use === 'eat' && baseTargets && <div className="text-[11px] text-stone-400 mt-2" data-steps-applied>Today's target is now {eatBack.cal} kcal (was {Math.round(baseTargets.cal)}).</div>}
+        </div>
+      )}
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-3 text-[11px] text-stone-500 underline underline-offset-2" data-steps-how>{open ? 'Hide how this works' : 'How this is worked out'}</button>
+      {open && (
+        <div className="text-[11px] text-stone-500 mt-1.5 leading-relaxed" data-steps-how-text>
+          Your stride is estimated from your height and the calories from your latest weight, using the standard ACSM walking equation (net of what you burn sitting still). Incline steps cost more: about 1.8 times the grade on top of flat walking. It's an estimate, typically within about 10–20%.
+          <div className="mt-1.5 flex items-center gap-2 flex-wrap">Your targets already allow for
+            {editBase
+              ? <input type="number" inputMode="numeric" autoFocus value={baseline} onChange={(ev) => onBaseline(ev.target.value)} onBlur={() => setEditBase(false)} data-steps-baseline className={`${field} w-24 py-1`} />
+              : <button onClick={() => setEditBase(true)} className="mono text-stone-300 underline underline-offset-2" data-steps-baseline-edit>{Number(baseline).toLocaleString()}</button>}
+            steps a day. Change it if your targets were set for a more or less active day.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Today: supplements to tick off, kept per date.
+function SupplementsCard({ date }) {
+  const [list, setList] = useState(null);
+  const [done, setDone] = useState({});
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({ name: '', dose: '' });
+  useEffect(() => { storage.get('supplements:list').then((v) => setList(Array.isArray(v) ? suppClean(v) : SUPP_DEFAULT)); }, []);
+  useEffect(() => { let on = true; setDone({}); storage.get(`supplements:log:${date}`).then((v) => { if (on) setDone(v?.done || {}); }); return () => { on = false; }; }, [date]);
+  if (!list) return null;
+  const saveList = async (next) => { const c = suppClean(next); setList(c); await storage.set('supplements:list', c); };
+  const tick = async (id) => { const next = { ...done }; if (next[id]) delete next[id]; else next[id] = true; setDone(next); await storage.set(`supplements:log:${date}`, { done: next }); };
+  const add = () => { const name = draft.name.trim(); if (!name) return; saveList([...list, { id: `s_${Date.now()}`, name, dose: draft.dose.trim() }]); setDraft({ name: '', dose: '' }); };
+  const pr = suppProgress(list, done);
+  return (
+    <div className={`mb-3 rounded-xl border px-3.5 py-3 ${pr.all ? 'border-emerald-400/40 bg-emerald-400/5' : 'border-stone-800 bg-stone-900'}`} data-supplements>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-[11px] uppercase tracking-wider mono text-stone-400"><PillBottle size={14} className={pr.all ? 'text-emerald-300' : 'text-amber-400'} /> Supplements <span className={pr.all ? 'text-emerald-300' : 'text-stone-500'} data-supplements-count>{pr.n}/{pr.total}</span></span>
+        <button onClick={() => setEditing(!editing)} data-supplements-edit className="text-[11px] text-stone-400 underline underline-offset-2">{editing ? 'Done' : 'Edit list'}</button>
+      </div>
+      {!editing && (list.length
+        ? <div className="flex flex-wrap gap-1.5 mt-2">{list.map((x) => (
+            <button key={x.id} onClick={() => tick(x.id)} aria-pressed={!!done[x.id]} data-supplement={x.name}
+              className={`text-[13px] px-3 py-1.5 rounded-full border flex items-center gap-1.5 ${done[x.id] ? 'bg-emerald-400 border-emerald-400 text-stone-950 font-semibold' : 'bg-stone-950 border-stone-700 text-stone-200'}`}>
+              {done[x.id] && <Check size={13} strokeWidth={3} />}{x.name}{x.dose && <span className={`mono text-[11px] ${done[x.id] ? 'text-stone-800' : 'text-stone-500'}`}>{x.dose}</span>}
+            </button>
+          ))}</div>
+        : <div className="text-[12px] text-stone-500 mt-2">No supplements yet. Tap "Edit list" to add what you take.</div>)}
+      {editing && (
+        <div className="mt-2 space-y-1.5" data-supplements-editor>
+          {list.map((x) => (
+            <div key={x.id} className="flex items-center gap-2 text-[13px] text-stone-200">
+              <span className="flex-1 min-w-0 truncate">{x.name}{x.dose && <span className="mono text-[11px] text-stone-500"> · {x.dose}</span>}</span>
+              <button onClick={() => saveList(list.filter((y) => y.id !== x.id))} aria-label={`Remove ${x.name}`} className="text-stone-500 p-1"><X size={14} /></button>
+            </div>
+          ))}
+          <div className="flex gap-1.5">
+            <input value={draft.name} onChange={(ev) => setDraft({ ...draft, name: ev.target.value })} onKeyDown={(ev) => { if (ev.key === 'Enter') add(); }} placeholder="e.g. Vitamin D" data-supplements-name className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm" />
+            <input value={draft.dose} onChange={(ev) => setDraft({ ...draft, dose: ev.target.value })} onKeyDown={(ev) => { if (ev.key === 'Enter') add(); }} placeholder="dose" data-supplements-dose className="w-20 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm" />
+            <button onClick={add} disabled={!draft.name.trim()} data-supplements-add className="bg-amber-400 text-stone-950 rounded px-3 text-[12px] font-semibold disabled:opacity-40">Add</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -7277,7 +7521,7 @@ function VolumePanel() {
         {MUSCLE_ORDER.map((m) => {
           const sets = data.counts[m] || 0;
           const planned = plannedSets[m] || 0;
-          const target = MUSCLE_TARGETS[m];
+          const target = muscleTargets()[m];
           const status = sets < target.min ? 'low' : sets > target.max ? 'high' : 'ok';
           const fillPct = Math.min(100, (sets / target.max) * 100);
           // Where the "in-range" band sits on the 0..max bar
@@ -17472,7 +17716,7 @@ function ProgramCoach() {
         schedule: SCHEDULE,
         performance,
         volume: vol.counts,
-        targets: MUSCLE_TARGETS,
+        targets: muscleTargets(),
         inbody,
         goals: goals ? JSON.stringify(goals) : null,
         loggedDays,
@@ -17886,6 +18130,8 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
 
       {activeDate === today() && <DeloadCheck variant="alert" />}
       {activeDate === today() && <VolumeRampCard variant="today" />}
+
+      <SupplementsCard date={activeDate} />
 
       {/* Volume ramp: which week of it today is */}
       {(() => {
@@ -23187,6 +23433,14 @@ const MUSCLE_TARGETS = {
   'calves':      { min: 6,  max: 16 },
   'core':        { min: 0,  max: 12 },
 };
+// Your own targets from the active plan, laid over the ones above (set by setActiveSchedule).
+let ACTIVE_TARGETS_RAW = null;
+function muscleTargets() {
+  if (!ACTIVE_TARGETS_RAW) return MUSCLE_TARGETS;
+  const out = {};
+  for (const m of Object.keys(MUSCLE_TARGETS)) { const c = ACTIVE_TARGETS_RAW[m]; out[m] = c && c.min >= 0 && c.max >= c.min ? { min: c.min, max: c.max } : MUSCLE_TARGETS[m]; }
+  return out;
+}
 
 const MUSCLE_ORDER = [
   'chest', 'upper chest', 'back', 'lats', 'traps',
@@ -25466,7 +25720,7 @@ function plannedVolume(schedule) {
   return { total, byDay };
 }
 function rampCeiling(muscle, phase) {
-  const t = MUSCLE_TARGETS[muscle]; const mid = (t.min + t.max) / 2;
+  const t = muscleTargets()[muscle]; const mid = (t.min + t.max) / 2;
   return Math.round(mid + (t.max - mid) * rampPhase(phase).ceil);
 }
 // +1 or +2, never above ~20% of current planned sets (but at least 1, or
@@ -25477,7 +25731,7 @@ function rampStep(cur, phase) {
 }
 function rampCandidates(planned, phase) {
   return MUSCLE_ORDER.map((muscle) => {
-    const t = MUSCLE_TARGETS[muscle];
+    const t = muscleTargets()[muscle];
     const cur = planned[muscle] || 0;
     const ceiling = rampCeiling(muscle, phase);
     const step = rampStep(cur, phase);
@@ -26866,7 +27120,7 @@ function BodyMapView() {
   }
 
   const muscleStatus = (m) => {
-    const t = MUSCLE_TARGETS[m];
+    const t = muscleTargets()[m];
     if (!t) return 'none';
     const s = data.counts[m] || 0;
     if (s < t.min) return 'low';
@@ -26919,7 +27173,7 @@ function BodyMapView() {
     .slice(0, 5);
 
   const volBar = (m, primary) => {
-    const t = MUSCLE_TARGETS[m];
+    const t = muscleTargets()[m];
     if (!t) return null;
     const sets = data.counts[m] || 0;
     const status = sets < t.min ? 'low' : sets > t.max ? 'high' : 'ok';
@@ -26941,7 +27195,7 @@ function BodyMapView() {
     );
   };
 
-  const tSel = MUSCLE_TARGETS[selected];
+  const tSel = muscleTargets()[selected];
   const sSel = data.counts[selected] || 0;
   let volHint = '';
   if (tSel) {
@@ -27046,9 +27300,9 @@ function BodyMapView() {
         </svg>
         <div data-under-target>
           <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1.5">Most under target</div>
-          {underTargetMuscles(data.counts, MUSCLE_TARGETS).length === 0 ? (
+          {underTargetMuscles(data.counts, muscleTargets()).length === 0 ? (
             <div className="text-[12px] text-emerald-300 leading-snug">Every muscle is at or above its weekly minimum.</div>
-          ) : underTargetMuscles(data.counts, MUSCLE_TARGETS).map((u) => (
+          ) : underTargetMuscles(data.counts, muscleTargets()).map((u) => (
             <button key={u.muscle} onClick={() => setSelected(u.muscle)} data-under-muscle={u.muscle}
               className={`w-full flex items-center justify-between gap-2 text-left rounded-md px-2 py-1.5 mb-1 border ${selected === u.muscle ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900/70'}`}>
               <span className="text-[12px] text-stone-200 truncate capitalize">{MUSCLE_LABELS[u.muscle] || u.muscle}</span>
@@ -30059,10 +30313,20 @@ function NutritionView({ day, activeDate, setActiveDate }) {
   const goals = useGoals();
   const session = SCHEDULE[day];
   const refeed = useRefeed(day, goals.macros[session.type]);
-  const targets = refeed.targets;
+  const baseTargets = refeed.targets;
   const isToday = (activeDate || today()) === today();
   const dateForKey = activeDate || today();
   const bodyCompNow = useBodyComp();
+  // Steps walked: the difference from what the targets allow for moves today's carbs.
+  const heightCmNow = useHeightCm();
+  const [stepsEntry, setStepsEntry] = useState(null);
+  const [stepsBase, setStepsBase] = useState(STEPS.baseline);
+  useEffect(() => { let on = true; setStepsEntry(null); storage.get(`steps:${dateForKey}`).then((v) => { if (on) setStepsEntry(v && typeof v === 'object' ? v : null); }); return () => { on = false; }; }, [dateForKey]);
+  useEffect(() => { storage.get('steps:settings').then((v) => { if (Number(v?.baseline) >= 0 && v?.baseline !== '') setStepsBase(Number(v.baseline)); }); }, []);
+  const saveSteps = (next) => { setStepsEntry(next); storage.set(`steps:${dateForKey}`, next); };
+  const saveStepsBase = (v) => { setStepsBase(v); const n = Math.round(Number(v)); if (Number.isFinite(n) && n >= 0) storage.set('steps:settings', { baseline: n }); };
+  const stepsCalc = stepsDayCalc(stepsEntry, bodyCompNow?.weight, heightCmNow, Number(stepsBase) || 0);
+  const targets = stepsApply(baseTargets, stepsCalc, stepsEntry?.use || 'eat');
   const goalsNow = useGoals();
   const bmrFloor = bodyCompNow?.bmr ? Math.round(bodyCompNow.bmr) : null; // unknown until there's a weight + body-fat reading
   const [entries, setEntries] = useState([]);
@@ -30658,6 +30922,7 @@ function NutritionView({ day, activeDate, setActiveDate }) {
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
           {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
           {refeed.active && <span className="text-amber-400" data-refeed-label> · Refeed day</span>}
+          {targets.fromSteps ? <span className={targets.fromSteps > 0 ? 'text-emerald-300' : 'text-amber-300'} data-steps-label> · {targets.fromSteps > 0 ? '+' : '−'}{Math.abs(targets.fromSteps)} kcal from steps</span> : null}
         </div>
         {refeed.active && (
           <div className="text-[11px] text-stone-500 -mt-1 mb-3 leading-relaxed" data-refeed-note>
@@ -30687,6 +30952,8 @@ function NutritionView({ day, activeDate, setActiveDate }) {
           )}
         </div>
       </div>
+
+      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} />
 
       {isToday && (
         <MacroGapCard

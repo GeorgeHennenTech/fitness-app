@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -205,6 +205,26 @@ test('supersets: linked exercises form groups, lettered in order', () => {
   // removing the middle of a block can leave a link pointing at an empty row; cleaning mends it
   const gap = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [ex('Bench', true), { name: '', sets: 3, reps: '10' }] }] } }, () => false, '2026-12-01');
   assert.equal(gap[1].blocks[0].exercises[0].ssNext, undefined);
+});
+
+test('your own weekly targets: cleaned, laid over the recommended, saved with the plan', () => {
+  const rec = { chest: { min: 10, max: 20 }, 'side delts': { min: 8, max: 22 }, core: { min: 0, max: 12 } };
+  assert.deepEqual(P.planTargetsClean({ chest: { min: '12', max: 30 }, 'side delts': { min: 14, max: 8 }, core: { min: -3, max: 99 }, quads: { min: '', max: 20 }, 'Bad!': { min: 1, max: 2 }, lats: 5 }),
+    { chest: { min: 12, max: 30 }, 'side delts': { min: 14, max: 14 }, core: { min: 0, max: 60 } }); // max never below min, 0–60 only, blanks dropped
+  assert.equal(P.planTargetsClean({}), null); assert.equal(P.planTargetsClean(null), null);
+  assert.deepEqual(P.planTargetsMerge({ chest: { min: 12, max: 30 } }, rec), { chest: { min: 12, max: 30 }, 'side delts': { min: 8, max: 22 }, core: { min: 0, max: 12 } });
+  assert.deepEqual(P.planTargetsMerge(null, rec), rec);
+  // a custom max above the recommended one turns "over" into "ok"
+  assert.equal(P.planVolumeRows({ chest: 26 }, rec).find((r) => r.muscle === 'chest').status, 'over');
+  assert.equal(P.planVolumeRows({ chest: 26 }, P.planTargetsMerge({ chest: { min: 12, max: 30 } }, rec)).find((r) => r.muscle === 'chest').status, 'ok');
+  // saved on the plan next to the days, survives a save, and ignored when empty
+  const plan = P.planClean({ ...P.planBlank(), targets: { chest: { min: 12, max: 30 } } }, () => false, '2026-12-01');
+  assert.deepEqual(plan.targets, { chest: { min: 12, max: 30 } }); assert.equal(Object.keys(plan).length, 8);
+  assert.deepEqual(P.planClean(plan, () => false, '2026-12-01').targets, plan.targets);
+  assert.equal(P.planClean({ ...P.planBlank(), targets: {} }, () => false, '2026-12-01').targets, undefined);
+  assert.equal(P.planSummary(plan), '0 lift · 0 cardio · 7 rest · 0 exercises');
+  assert.deepEqual(P.planRampBase(plan).targets, plan.targets); assert.deepEqual(P.planRampApply(plan, '2026-12-23').targets, plan.targets);
+  for (const st of P.VOLUME_STUDIES) assert.ok(/^10\.\d{4,9}\//.test(st.doi) && st.found.length > 40, st.who);
 });
 
 test('the one-line summary of an exercise row', () => {
