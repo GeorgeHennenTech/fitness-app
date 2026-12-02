@@ -398,6 +398,59 @@ function suppProgress(list, done) {
 }
 const SUPP_DEFAULT = [{ id: 'creatine', name: 'Creatine', dose: '5 g' }];
 // <<< DAILY EXTRAS
+// >>> OVERLOAD
+// Is each lift still moving? Pure part, lifted by tests/overload.test.mjs.
+// A session counts as progress when it beats the best before it on estimated
+// 1RM (Epley, reps capped at 12), on top weight, or on reps at the same top
+// weight. Total work (sets × reps × weight) is shown but never counts on its
+// own, because adding sets raises it without you getting stronger.
+const OVERLOAD = { stalled: 3, minDays: 14, dropping: 0.05, eps: 0.005 };
+function overloadSession(h) {
+  const sets = (Array.isArray(h?.sets) ? h.sets : []).map((s) => ({ w: parseFloat(s?.weight) || 0, r: parseInt(s?.reps) || 0 })).filter((s) => s.w > 0 && s.r > 0);
+  if (!sets.length) return null;
+  const e1rm = Math.max(...sets.map((s) => (s.r === 1 ? s.w : s.w * (1 + Math.min(12, s.r) / 30))));
+  const top = Math.max(...sets.map((s) => s.w));
+  return { date: h.date, e1rm: Math.round(e1rm * 10) / 10, top, repsAtTop: Math.max(...sets.filter((s) => s.w === top).map((s) => s.r)), work: Math.round(sets.reduce((t, s) => t + s.w * s.r, 0)), sets: sets.length };
+}
+// Oldest first. history is newest first, as Today keeps it.
+function overloadSeries(history) { return (history || []).map(overloadSession).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); }
+function overloadDays(a, b) { return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000); }
+// opts: { phase, step (lb to add), repMax (top of the rep range) }
+// → { status: 'new' | 'ok' | 'stalled' | 'dropping', streak, since, best, last, suggestion, series }
+function overloadCheck(history, opts = {}) {
+  const s = overloadSeries(history);
+  if (s.length < OVERLOAD.stalled) return { status: 'new', streak: 0, series: s };
+  let bi = 0, best = { e1rm: s[0].e1rm, top: s[0].top, reps: s[0].repsAtTop };
+  s.forEach((x, i) => {
+    if (i === 0) return;
+    const better = x.e1rm > best.e1rm * (1 + OVERLOAD.eps) || x.top > best.top || (x.top === best.top && x.repsAtTop > best.reps);
+    if (better) { bi = i; best = { e1rm: Math.max(best.e1rm, x.e1rm), top: Math.max(best.top, x.top), reps: x.top >= best.top ? x.repsAtTop : best.reps }; }
+  });
+  const last = s[s.length - 1], streak = s.length - 1 - bi, since = s[bi].date;
+  const recentBest = Math.max(...s.slice(-4).map((x) => x.e1rm));
+  const dropping = streak >= 2 && last.e1rm < recentBest * (1 - OVERLOAD.dropping);
+  const stalled = streak >= OVERLOAD.stalled && overloadDays(since, last.date) >= OVERLOAD.minDays;
+  // On a cut, holding strength is the goal: only a real drop is worth a flag.
+  const status = dropping ? 'dropping' : opts.phase === 'cut' ? 'ok' : stalled ? 'stalled' : 'ok';
+  const step = Number(opts.step) > 0 ? Number(opts.step) : 5;
+  const suggestion = status === 'dropping' ? 'Strength is down from your recent best. Check sleep, food and recovery, or take a lighter week.'
+    : status !== 'stalled' ? ''
+      : streak >= 5 ? `${streak} sessions without a new best. Take a lighter week, or swap to a similar lift for a few weeks.`
+        : opts.repMax && last.repsAtTop >= opts.repMax ? `You are at the top of the rep range: try ${last.top + step} lb next time.`
+          : `Aim for ${last.repsAtTop + 1} reps at ${last.top} lb next time.`;
+  return { status, streak, since, best: s[bi], last, suggestion, series: s.slice(-8) };
+}
+// Every lift in the plan that has fallen behind, worst first.
+// lifts: [{ name, step, repMax }], histories: { name: history }
+function overloadFlags(lifts, histories, phase) {
+  const out = [];
+  for (const l of lifts || []) {
+    const c = overloadCheck(histories?.[l.name], { phase, step: l.step, repMax: l.repMax });
+    if (c.status === 'stalled' || c.status === 'dropping') out.push({ name: l.name, ...c });
+  }
+  return out.sort((a, b) => (a.status === b.status ? b.streak - a.streak : a.status === 'dropping' ? -1 : 1));
+}
+// <<< OVERLOAD
 let PREFS = { ...PREF_DEFAULTS };
 const _prefsListeners = new Set();
 async function loadPrefs() { PREFS = prefsClean(await storage.get('app:prefs')); _prefsListeners.forEach((fn) => fn()); return PREFS; }
@@ -5456,6 +5509,72 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
             steps a day. Change it if your targets were set for a more or less active day.</div>
         </div>
       )}
+    </div>
+  );
+}
+
+// Today: lifts that have stopped moving, with what to try next.
+function OverloadCard({ history, phase, todayNames }) {
+  const [openName, setOpenName] = useState(null);
+  const [shown, setShown] = useState(false);
+  const lifts = useMemo(() => {
+    const seen = new Map();
+    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track && e.name && !seen.has(e.name)) seen.set(e.name, { name: e.name, step: e.progression, repMax: e.repMax });
+    return [...seen.values()];
+  }, [SCHEDULE_RAW, SCHEDULE]);
+  const flags = useMemo(() => overloadFlags(lifts, history, phase), [lifts, history, phase]);
+  const tracked = lifts.filter((l) => overloadSeries(history?.[l.name]).length >= OVERLOAD.stalled).length;
+  if (!tracked) return null;
+  const today = new Set(todayNames || []);
+  const ordered = [...flags.filter((f) => today.has(f.name)), ...flags.filter((f) => !today.has(f.name))];
+  const visible = shown ? ordered : ordered.slice(0, 3);
+  if (!flags.length) return <div className="mb-3 text-[12px] text-emerald-300 flex items-center gap-1.5" data-overload-ok><TrendingUp size={14} /> Progressive overload: all {tracked} lifts with 3 or more sessions are still moving.</div>;
+  const Chart = ({ series }) => {
+    const W = 280, H = 70, pad = 6, n = series.length;
+    const lo = Math.min(...series.map((x) => x.e1rm)), hi = Math.max(...series.map((x) => x.e1rm)), wmax = Math.max(...series.map((x) => x.work)) || 1;
+    const x = (i) => pad + (n === 1 ? 0 : (i * (W - pad * 2)) / (n - 1)), y = (v) => H - pad - (hi === lo ? (H - pad * 2) / 2 : ((v - lo) * (H - pad * 2)) / (hi - lo));
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[70px]" role="img" aria-label="Estimated 1RM and total work per session">
+        {series.map((p, i) => <rect key={`w${i}`} x={x(i) - 5} y={H - pad - ((p.work / wmax) * (H - pad * 2)) * 0.6} width="10" height={((p.work / wmax) * (H - pad * 2)) * 0.6} className="fill-stone-700" />)}
+        <polyline points={series.map((p, i) => `${x(i)},${y(p.e1rm)}`).join(' ')} fill="none" strokeWidth="2" className="stroke-amber-400" />
+        {series.map((p, i) => <circle key={`e${i}`} cx={x(i)} cy={y(p.e1rm)} r="3" className="fill-amber-400" />)}
+      </svg>
+    );
+  };
+  return (
+    <div className="mb-3 rounded-xl border border-amber-400/40 bg-amber-400/5 px-3.5 py-3" data-overload>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-[11px] uppercase tracking-wider mono text-amber-300"><AlertCircle size={14} /> Progressive overload</span>
+        <span className="mono text-[11px] text-stone-500">{flags.length} of {tracked} lifts stuck</span>
+      </div>
+      <div className="mt-2 space-y-1.5">
+        {visible.map((f) => {
+          const isOpen = openName === f.name;
+          return (
+            <div key={f.name} className="rounded-lg bg-stone-950/60 border border-stone-800" data-overload-item={f.name} data-overload-status={f.status}>
+              <button onClick={() => setOpenName(isOpen ? null : f.name)} aria-expanded={isOpen} className="w-full text-left px-3 py-2">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] text-stone-100 font-medium truncate">{f.name}{today.has(f.name) && <span className="ml-1.5 mono text-[10px] text-amber-300 border border-amber-400/40 rounded px-1 align-middle">today</span>}</span>
+                  <span className={`mono text-[11px] shrink-0 ${f.status === 'dropping' ? 'text-rose-300' : 'text-amber-300'}`}>{f.status === 'dropping' ? 'dropping' : `${f.streak} sessions`}</span>
+                </span>
+                <span className="block text-[11px] text-stone-400 leading-snug mt-0.5" data-overload-why>
+                  {f.status === 'dropping' ? `Best recently ~${Math.round(Math.max(...f.series.slice(-4).map((x) => x.e1rm)))} lb est. 1RM; last ${Math.round(f.last.e1rm)} lb.` : `No new best since ${fmtDate(f.since)} (${f.best.top} × ${f.best.repsAtTop}). Last: ${f.last.top} × ${f.last.repsAtTop}.`}
+                </span>
+                {f.suggestion && <span className="block text-[12px] text-stone-200 leading-snug mt-1" data-overload-tip>{f.suggestion}</span>}
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-2.5" data-overload-chart>
+                  <Chart series={f.series} />
+                  <div className="flex justify-between mono text-[10px] text-stone-500"><span>{fmtDate(f.series[0].date)}</span><span><span className="text-amber-300">●</span> est. 1RM · <span className="text-stone-400">▮</span> total work</span><span>{fmtDate(f.series[f.series.length - 1].date)}</span></div>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1 mono text-[10px] text-stone-400">{f.series.slice(-6).map((p) => <span key={p.date}>{fmtDate(p.date)}: {p.top}×{p.repsAtTop} · {p.work.toLocaleString()} lb</span>)}</div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {ordered.length > 3 && <button onClick={() => setShown(!shown)} data-overload-more className="mt-2 text-[11px] text-stone-400 underline underline-offset-2">{shown ? 'Show fewer' : `Show all ${ordered.length}`}</button>}
+      <div className="text-[10px] text-stone-500 mt-2 leading-snug">A lift is flagged after {OVERLOAD.stalled} sessions and at least two weeks without beating its best on estimated 1RM, top weight, or reps at that weight.{phase === 'cut' ? ' On a cut only a real drop is flagged.' : ''}</div>
     </div>
   );
 }
@@ -18189,6 +18308,7 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
       {activeDate === today() && <VolumeRampCard variant="today" />}
 
       <SupplementsCard date={activeDate} />
+      <OverloadCard history={history} phase={phase} todayNames={(session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))} />
 
       {/* Volume ramp: which week of it today is */}
       {(() => {
