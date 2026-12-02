@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN, mealTargetsShift, mealTargetsFor };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -724,6 +724,25 @@ test('kitchen filter: missing ingredients are swapped for ones you have, and onl
   assert.deepEqual(api.mealKitchenVariants(plain, api.MEAL_OPTIONS, {}, ix, swapIx, foods, {}), {});
   const none = api.mealFilterByKitchen(plain.slots.dinner.options, { Banana: true });
   assert.equal(none.none, true); assert.equal(none.list.length, plain.slots.dinner.options.length);
+});
+
+test('steps: the tree is sized for steps eaten back, in carbs, like Fuel', () => {
+  const [up, k] = api.mealTargetsShift(targets, 'lift', 188);
+  assert.equal(k, 188); // 47 g of carbs
+  const before = api.mealTargetsFor(targets, 'lift', false), after = api.mealTargetsFor(up, 'lift', false);
+  assert.equal(after.kcal.aim - before.kcal.aim, 188); assert.equal(after.carbs.aim - before.carbs.aim, 47);
+  assert.equal(after.kcal.min - before.kcal.min, 188); assert.equal(after.carbs.max - before.carbs.max, 47);
+  assert.deepEqual(after.protein, before.protein); assert.deepEqual(after.fat, before.fat);
+  assert.deepEqual(api.mealTargetsFor(up, 'rest', false), api.mealTargetsFor(targets, 'rest', false)); // only today's day type moves
+  assert.equal(targets.lift.kcal.aim, before.kcal.aim); // the table passed in is left alone
+  const [down, k2] = api.mealTargetsShift(targets, 'rest', -146);
+  assert.equal(k2, -144); assert.equal(api.mealTargetsFor(down, 'rest', false).kcal.aim, api.mealTargetsFor(targets, 'rest', false).kcal.aim - 144);
+  assert.deepEqual(api.mealTargetsShift(targets, 'lift', 0), [targets, 0]); assert.deepEqual(api.mealTargetsShift(targets, 'lift', 1), [targets, 0]);
+  // a huge negative never takes carbs below zero
+  assert.ok(api.mealTargetsFor(api.mealTargetsShift(targets, 'rest', -99999)[0], 'rest', false).carbs.aim >= 0);
+  // the whole tree follows: open meals share the extra
+  const mk = (t) => api.mealBuildTree({ tree, targets: t, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix });
+  assert.equal(Math.round(mk(up).remaining.kcal - mk(targets).remaining.kcal), 188);
 });
 
 console.log(`\n${passed} tests passed`);

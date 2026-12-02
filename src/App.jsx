@@ -23611,6 +23611,16 @@ function mealTargetsFromGoals(macros) {
   }
   return out;
 }
+// The day's targets with today's steps added to (or taken from) carbs, the same
+// way Fuel does it: whole grams of carbs, never below zero. → [targets, kcal moved]
+function mealTargetsShift(targets, dayType, extraKcal) {
+  const d = targets?.[dayType] || targets?.rest;
+  if (!d || !extraKcal) return [targets, 0];
+  const g = Math.max(-Math.floor(d.carbs_g.aim), Math.round(extraKcal / 4)), k = g * 4;
+  if (!g) return [targets, 0];
+  const bump = (r, n) => ({ min: Math.max(0, r.min + n), max: Math.max(0, r.max + n), aim: r.aim + n });
+  return [{ ...targets, [dayType]: { ...d, kcal: bump(d.kcal, k), carbs_g: bump(d.carbs_g, g) } }, k];
+}
 function mealRemaining(target, eaten) { const o = {}; for (const m of MEAL_MACROS) o[m] = target[m].aim - (eaten[m] || 0); return o; }
 
 const MEAL_EFFORTS = [['min', 'Minimal'], ['mid', 'Average'], ['max', 'All out']];
@@ -24873,7 +24883,13 @@ function MealTreeView({ day, activeDate }) {
   const goals = useGoals();
   const goalTargets = useMemo(() => mealTargetsFromGoals(goals?.macros), [goals]);
   const usingGoals = targetSrc === 'goals' && !!goalTargets;
-  const targets = usingGoals ? goalTargets : MEAL_TARGETS;
+  // Steps logged on Fuel: when you chose to eat them back, the tree is sized for it too.
+  const bodyCompTree = useBodyComp();
+  const heightCmTree = useHeightCm();
+  const [stepsTree, setStepsTree] = useState(null);
+  useEffect(() => { let on = true; Promise.all([storage.get(`steps:${date}`), storage.get('steps:settings')]).then(([e, st]) => { if (on) setStepsTree({ e, base: Number(st?.baseline) >= 0 && st?.baseline !== '' ? Number(st.baseline) : STEPS.baseline }); }); return () => { on = false; }; }, [date]);
+  const stepsCalcTree = stepsTree?.e && (stepsTree.e.use || 'eat') === 'eat' ? stepsDayCalc(stepsTree.e, bodyCompTree?.weight, heightCmTree, stepsTree.base) : null;
+  const baseTreeTargets = usingGoals ? goalTargets : MEAL_TARGETS;
   const [flow, setFlow] = useState(0);       // bumps on every log so the tree re-animates
   const nodeRefs = useRef({});
 
@@ -24910,6 +24926,7 @@ function MealTreeView({ day, activeDate }) {
   }, [date]);
 
   const dayType = mt.dayType || scheduleType;
+  const [targets, stepsKcalTree] = useMemo(() => mealTargetsShift(baseTreeTargets, dayType, stepsCalcTree?.ready ? stepsCalcTree.extra : 0), [baseTreeTargets, dayType, stepsCalcTree?.extra, stepsCalcTree?.ready]);
   const eaten = useMemo(() => {
     const t = mealZero();
     for (const e of entries) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; }
@@ -25226,6 +25243,8 @@ function MealTreeView({ day, activeDate }) {
           </div>
         );
       })()}
+
+      {stepsKcalTree !== 0 && <div className={`text-[11px] -mt-1 mb-3 ${stepsKcalTree > 0 ? 'text-emerald-300' : 'text-amber-300'}`} data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it on Fuel.</div>}
 
       {/* Budget */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4 space-y-3" data-meal-budget>
