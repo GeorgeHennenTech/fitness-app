@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAILY EXTRAS'), b = src.indexOf('// <<< DAILY EXTRAS');
 assert.ok(a >= 0 && b > a, 'could not find the DAILY EXTRAS block');
-const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT };`)();
+const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -60,6 +60,23 @@ test('supplements: tidy list and a daily count', () => {
   assert.deepEqual(D.suppProgress(list, { a: true, c: true, gone: true }), { n: 2, total: 2, all: true });
   assert.deepEqual(D.suppProgress([], {}), { n: 0, total: 0, all: false });
   assert.deepEqual(D.suppClean(D.SUPP_DEFAULT), D.SUPP_DEFAULT);
+});
+
+test("can't train today and missed workouts: where the session goes", () => {
+  // today's session moves to tomorrow, and the cycle is anchored there
+  assert.deepEqual(D.skipMove('2026-12-02', '2026-12-02', 3), { to: '2026-12-03', anchor: { date: '2026-12-03', scheduleDay: 3 } });
+  // a session already past moves to today, not to the day after it
+  assert.deepEqual(D.skipMove('2026-11-30', '2026-12-02', 1), { to: '2026-12-02', anchor: { date: '2026-12-02', scheduleDay: 1 } });
+  assert.equal(D.skipMove('2026-12-31', '2026-12-31', 7).to, '2027-01-01');
+  // the latest training day that never happened; rest days are passed over
+  const row = (date, o) => ({ date, day: 1, name: 'Upper A', type: 'lift', logged: false, skipped: false, tracked: true, ...o });
+  assert.deepEqual(D.skipMissed([row('2026-12-01', { type: 'rest' }), row('2026-11-30', { day: 6, name: 'Legs' }), row('2026-11-29')]), { date: '2026-11-30', day: 6, name: 'Legs' });
+  // nothing missed when the day before was trained, or the days are already handled, or before you started
+  assert.equal(D.skipMissed([row('2026-12-01', { logged: true }), row('2026-11-30')]), null);
+  assert.deepEqual(D.skipMissed([row('2026-12-01', { skipped: true }), row('2026-11-30', { name: 'Pull' })]).name, 'Pull');
+  assert.equal(D.skipMissed([row('2026-12-01', { tracked: false })]), null);
+  assert.equal(D.skipMissed([]), null); assert.equal(D.skipMissed(null), null);
+  assert.equal(D.SKIP.lookBack, 7);
 });
 
 console.log(`\n${n} daily extras tests passed`);

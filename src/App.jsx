@@ -397,6 +397,25 @@ function suppProgress(list, done) {
   return { n, total: l.length, all: l.length > 0 && n === l.length };
 }
 const SUPP_DEFAULT = [{ id: 'creatine', name: 'Creatine', dose: '5 g' }];
+// Skipped and missed workouts. A skip moves that day's session forward (to the
+// next day, or to today for a day already past) and re-anchors the cycle there.
+const SKIP = { lookBack: 7 };
+function skipIsoAdd(iso, n) { return new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10); }
+// → { to, anchor } for moving the session on fromDate whose plan day is `day`.
+function skipMove(fromDate, todayStr, day) {
+  const to = fromDate < todayStr ? todayStr : skipIsoAdd(fromDate, 1);
+  return { to, anchor: { date: to, scheduleDay: day } };
+}
+// The latest training day that never happened: rows newest first,
+// { date, day, name, type, logged, skipped, tracked }. Stops at the first day you trained.
+function skipMissed(rows) {
+  for (const r of rows || []) {
+    if (r.logged) return null;
+    if (!r.tracked) return null;
+    if (r.type !== 'rest' && !r.skipped) return { date: r.date, day: r.day, name: r.name };
+  }
+  return null;
+}
 // <<< DAILY EXTRAS
 // >>> OVERLOAD
 // Is each lift still moving? Pure part, lifted by tests/overload.test.mjs.
@@ -542,8 +561,10 @@ async function computeStreak() {
 
   if (!earliestEngagement) return 0;
 
+  const skipped = new Set((await storage.list('skip:')).map((k) => k.slice(5)));
   const dayCounts = async (dateStr) => {
     if (dateStr < earliestEngagement) return false; // before tracking started
+    if (skipped.has(dateStr)) return true; // an off day you marked counts like a rest day
     const scheduleDay = await resolveScheduleDay(dateStr);
     const session = SCHEDULE[scheduleDay];
     if (!session) return false;
@@ -5579,6 +5600,74 @@ function OverloadCard({ history, phase, todayNames }) {
       </div>
       {ordered.length > 3 && <button onClick={() => setShown(!shown)} data-overload-more className="mt-2 text-[11px] text-stone-400 underline underline-offset-2">{shown ? 'Show fewer' : `Show all ${ordered.length}`}</button>}
       <div className="text-[10px] text-stone-500 mt-2 leading-snug">A lift is flagged after {OVERLOAD.stalled} sessions and at least two weeks without beating its best on estimated 1RM, top weight, or reps at that weight.{phase === 'cut' ? ' On a cut only a real drop is flagged.' : ''}</div>
+    </div>
+  );
+}
+
+// Today: "Can't train today" and "I missed a workout". Both move the session
+// forward and re-anchor the cycle, so every later day shifts with it.
+function SkipCard({ activeDate, session, day, logged, skipRec, onSkip, onUndo }) {
+  const [missed, setMissed] = useState(null);   // { date, day, name } the latest workout that never happened
+  const [busy, setBusy] = useState(false);
+  const isToday = activeDate === today();
+  const isPast = activeDate < today();
+  useEffect(() => {
+    let on = true; setMissed(null);
+    if (!isToday || skipRec) return undefined;
+    (async () => {
+      const anchor = await storage.get('cycle:anchor');
+      const start = anchor?.date || null;
+      const rows = [];
+      for (let i = 1; i <= SKIP.lookBack; i++) {
+        const d = addDays(activeDate, -i);
+        const dd = cycleDayFor(d, anchor), s = SCHEDULE[dd];
+        const w = await storage.get(`workout:${d}`);
+        const sets = w?.sets || {};
+        const did = Object.values(w?.completed || {}).some(Boolean) || Object.keys(sets).some((k) => Array.isArray(sets[k]) && sets[k].some((x) => x?.weight || x?.reps));
+        rows.push({ date: d, day: dd, name: s?.name || `Day ${dd}`, type: s?.type || 'rest', logged: did, skipped: !!(await storage.get(`skip:${d}`)), tracked: !start || d >= start });
+      }
+      if (on) setMissed(skipMissed(rows));
+    })();
+    return () => { on = false; };
+  }, [activeDate, skipRec, isToday]);
+  const go = async (fn) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
+  if (skipRec) {
+    return (
+      <div className="mb-4 rounded-xl border border-sky-400/40 bg-sky-400/10 px-4 py-3.5" data-skip-done>
+        <div className="mono text-[11px] uppercase tracking-wider text-sky-300">{skipRec.reason === 'missed' ? 'Marked as missed' : 'Off day'}</div>
+        <div className="text-[15px] text-stone-100 font-semibold mt-0.5 leading-snug">{skipRec.name || `Day ${skipRec.day}`} moved to {skipRec.movedTo === today() ? 'today' : fmtDateLong(skipRec.movedTo)}.</div>
+        <div className="text-[12px] text-stone-400 mt-1 leading-snug">Everything after it moved by the same amount, so the plan carries on in order. This day counts as a rest day for your streak.</div>
+        <button disabled={busy} onClick={() => go(() => onUndo(skipRec.from || activeDate))} data-skip-undo className="mt-2.5 text-[12px] text-stone-200 underline underline-offset-2 disabled:opacity-40">Undo</button>
+      </div>
+    );
+  }
+  if (!session || session.type === 'rest' || logged || activeDate > today()) return null;
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-2" data-skip>
+      {isToday && (
+        <button disabled={busy} onClick={() => go(() => onSkip(activeDate, 'off'))} data-skip-today
+          className="rounded-xl border-2 border-stone-600 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
+          <span className="block text-[14px] font-semibold text-stone-100">Can't train today</span>
+          <span className="block text-[11px] text-stone-400 leading-snug mt-0.5">{session.name || `Day ${day}`} moves to tomorrow</span>
+        </button>
+      )}
+      {isToday && (missed
+        ? <button disabled={busy} onClick={() => go(() => onSkip(missed.date, 'missed'))} data-skip-missed
+            className="rounded-xl border-2 border-stone-600 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
+            <span className="block text-[14px] font-semibold text-stone-100">I missed a workout</span>
+            <span className="block text-[11px] text-stone-400 leading-snug mt-0.5">Do {missed.name} ({fmtDate(missed.date)}) today instead</span>
+          </button>
+        : <div className="rounded-xl border-2 border-dashed border-stone-800 px-3 py-3" data-skip-missed-none>
+            <span className="block text-[14px] font-semibold text-stone-500">I missed a workout</span>
+            <span className="block text-[11px] text-stone-500 leading-snug mt-0.5">Nothing missed in the last {SKIP.lookBack} days</span>
+          </div>)}
+      {isPast && (
+        <button disabled={busy} onClick={() => go(() => onSkip(activeDate, 'missed'))} data-skip-past
+          className="col-span-2 rounded-xl border-2 border-stone-600 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
+          <span className="block text-[14px] font-semibold text-stone-100">I didn't do this workout</span>
+          <span className="block text-[11px] text-stone-400 leading-snug mt-0.5">{session.name || `Day ${day}`} moves to today, and the plan carries on from there</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -17656,6 +17745,28 @@ export default function FitnessTracker() {
     bustStreak();
   }, [activeDate]);
 
+  // "Can't train today" / "I missed a workout": move that session forward and
+  // re-anchor the cycle there. The old anchor is kept with the skip so Undo restores it.
+  const skipSession = useCallback(async (fromDate, reason) => {
+    const prev = await storage.get('cycle:anchor');
+    const day = cycleDayFor(fromDate, prev);
+    const { to, anchor } = skipMove(fromDate, today(), day);
+    await storage.set(`skip:${fromDate}`, { from: fromDate, reason, day, name: SCHEDULE[day]?.name || '', movedTo: to, prevAnchor: prev || null, at: Date.now() });
+    await storage.set('cycle:anchor', anchor);
+    setCurrentDay(cycleDayFor(activeDate, anchor));
+    setCycleVersion((v) => v + 1);
+    bustStreak();
+  }, [activeDate]);
+  const undoSkip = useCallback(async (date) => {
+    const rec = await storage.get(`skip:${date}`);
+    if (!rec) return;
+    if (rec.prevAnchor?.date) await storage.set('cycle:anchor', rec.prevAnchor); else await storage.delete('cycle:anchor');
+    await storage.delete(`skip:${date}`);
+    setCurrentDay(cycleDayFor(activeDate, rec.prevAnchor?.date ? rec.prevAnchor : null));
+    setCycleVersion((v) => v + 1);
+    bustStreak();
+  }, [activeDate]);
+
   const tabs = [
     { id: 'today', label: 'Today', icon: Dumbbell },
     { id: 'progress', label: 'Body', icon: TrendingUp },
@@ -17679,6 +17790,8 @@ export default function FitnessTracker() {
             day={currentDay}
             setDay={navigateToScheduleDay}
             reassignDay={reassignActiveDateToDay}
+            onSkip={skipSession}
+            onUndoSkip={undoSkip}
             activeDate={activeDate}
             setActiveDate={setActiveDate}
             cycleVersion={cycleVersion}
@@ -18043,7 +18156,10 @@ function ProgramCoach() {
   );
 }
 
-function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleVersion }) {
+function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, setActiveDate, cycleVersion }) {
+  const [skipRec, setSkipRec] = useState(null); // this date was skipped: what moved where
+  // A skip on this date, or one that moved a missed day's session to this date.
+  useEffect(() => { let on = true; storage.get(`skip:${activeDate}`).then((v) => { if (on) setSkipRec(v || null); }); return () => { on = false; }; }, [activeDate, cycleVersion]);
   useSchedule(); // subscribe to schedule swaps
   const [log, setLog] = useState({});
   const [history, setHistory] = useState({});
@@ -18311,9 +18427,12 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
       {activeDate === today() && <DeloadCheck variant="alert" />}
       {activeDate === today() && <VolumeRampCard variant="today" />}
 
+      <SkipCard activeDate={activeDate} session={session} day={effectiveDay} skipRec={skipRec} onSkip={onSkip} onUndo={onUndoSkip}
+        logged={Object.values(completed || {}).some(Boolean) || Object.values(log || {}).some((v) => Array.isArray(v) && v.some((x) => x?.weight || x?.reps))} />
       <SupplementsCard date={activeDate} />
       <OverloadCard history={history} phase={phase} todayNames={(session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))} />
 
+      <div style={skipRec ? { display: 'none' } : undefined} data-skip-hides>
       {/* Volume ramp: which week of it today is */}
       {(() => {
         const rs = planRampStatus(SCHEDULE, today());
@@ -18518,6 +18637,8 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
           })}
         </div>
       ))}
+
+      </div>
 
       <ProgramCoach />
     </div>
@@ -33948,6 +34069,7 @@ function CalendarView({ onPickDate, activeDate }) {
   });
   const [workoutMap, setWorkoutMap] = useState({}); // date -> calendarEntry()
   const [cycleAnchor, setCycleAnchor] = useState(null); // { date, scheduleDay } | null
+  const [skipMap, setSkipMap] = useState({}); // dates marked "can't train" or missed: treated as rest days
   const [earliestEngagement, setEarliestEngagement] = useState(null); // ISO date string or null
   const [loaded, setLoaded] = useState(false);
   // Subscribe to the global workout-change notifier (fired by bustStreak() on
@@ -33974,6 +34096,7 @@ function CalendarView({ onPickDate, activeDate }) {
 
     const anchor = await storage.get('cycle:anchor');
     setCycleAnchor(anchor && anchor.date ? anchor : null);
+    const sk = {}; for (const k of await storage.list('skip:')) sk[k.slice(5)] = true; setSkipMap(sk);
     if (anchor?.date && (!earliest || anchor.date < earliest)) {
       earliest = anchor.date;
     }
@@ -34059,7 +34182,7 @@ function CalendarView({ onPickDate, activeDate }) {
     for (const d of dates) {
       const session = SCHEDULE[resolveDay(d)];
       if (!session || session.type === 'rest') continue;
-      const st = calendarStatus(session, workoutMap[d], whenOf(d), inWindow(d));
+      const st = calendarStatus(skipMap[d] ? { type: 'rest' } : session, workoutMap[d], whenOf(d), inWindow(d));
       if (st !== 'complete' && st !== 'partial') continue;
       logged++;
       if (session.type === 'lift') lifts++;
@@ -34067,7 +34190,7 @@ function CalendarView({ onPickDate, activeDate }) {
     }
     return { logged, lifts, cardio };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grid, workoutMap, cycleAnchor, earliestEngagement, todayStr]);
+  }, [grid, workoutMap, cycleAnchor, earliestEngagement, todayStr, skipMap]);
 
   return (
     <div>
@@ -34134,7 +34257,7 @@ function CalendarView({ onPickDate, activeDate }) {
             //   'partial'  → some (but not all) exercises checked
             //   'missed'   → a past workout day with nothing checked
             //   null       → future / no marker / pre-tracking
-            const status = calendarStatus(session, wo, whenOf(dateStr), inWindow(dateStr));
+            const status = calendarStatus(skipMap[dateStr] ? { type: 'rest' } : session, wo, whenOf(dateStr), inWindow(dateStr));
             const food = foodStatusOf(dateStr);
 
             return (
