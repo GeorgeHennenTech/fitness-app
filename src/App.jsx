@@ -3477,12 +3477,12 @@ const BACKGROUND_THEMES = [
 // Positional inversion of the text ramp for light themes: the brightest dark-mode
 // text (100) becomes the darkest, the dimmest (700) becomes the lightest.
 const _TEXT_LIGHT_MAP = {
-  100: '28 25 23', 200: '41 37 36', 300: '68 64 60', 400: '87 83 78',
+  50: '12 10 9', 100: '28 25 23', 200: '41 37 36', 300: '68 64 60', 400: '87 83 78',
   500: '120 113 108', 600: '168 162 158', 700: '214 211 209',
 };
 const _BG_SHADE_KEY = { 950: 'page', 900: 'card', 800: 'border' };
 const _BG_SHADES = [950, 900, 800];
-const _TEXT_SHADES = [100, 200, 300, 400, 500, 600, 700];
+const _TEXT_SHADES = [50, 100, 200, 300, 400, 500, 600, 700];
 const _BG_OPACITIES = [null, 0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 95, 100];
 const _BG_PROPS = [['bg', 'background-color'], ['border', 'border-color']];
 const _SURF_VARIANTS = [['', ''], ['hover\\:', ':hover'], ['focus\\:', ':focus'], ['active\\:', ':active']];
@@ -4567,7 +4567,7 @@ function PlanStepper({ value, onChange, min = 1, max = 20, ...rest }) {
 const PLAN_TYPE_STYLE = {
   lift: { dot: 'bg-amber-400', text: 'text-amber-300', on: 'bg-amber-400 text-stone-950', edge: 'border-l-amber-400' },
   cardio: { dot: 'bg-sky-400', text: 'text-sky-300', on: 'bg-sky-400 text-stone-950', edge: 'border-l-sky-400' },
-  rest: { dot: 'bg-stone-600', text: 'text-stone-500', on: 'bg-stone-600 text-stone-50', edge: 'border-l-stone-600' },
+  rest: { dot: 'bg-stone-600', text: 'text-stone-500', on: 'bg-stone-300 text-stone-950', edge: 'border-l-stone-600' },
 };
 function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [name, setName] = useState(entry.name || '');
