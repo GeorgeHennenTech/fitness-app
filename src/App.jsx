@@ -3926,6 +3926,8 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   const ramp = scheme ? null : planRampClean(raw.ramp, sets, todayStr || new Date().toISOString().slice(0, 10));
   if (ramp) out.ramp = ramp; else delete out.ramp;
   if (scheme) { out.scheme = scheme; if (scheme.add > 0) out.progression = scheme.add; } else delete out.scheme;
+  // "Last set goes until failure" only means something on a lift you log.
+  if (raw.toFailure === true && track) out.toFailure = true; else delete out.toFailure;
   if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
   return out;
 }
@@ -4063,10 +4065,11 @@ function planRampBase(data) {
 // One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
 function planExerciseLine(e) {
   const sc = schemeClean(e?.scheme);
-  if (sc) return schemeSummary(sc);
+  if (sc) return `${schemeSummary(sc)}${e.toFailure ? ' · last set to failure' : ''}`;
   const parts = [`${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
   if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
   if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
+  if (e?.toFailure && e.track !== false) parts.push('last set to failure');
   return parts.join(' · ');
 }
 // A written-out set scheme for one lift (tests/lift-scheme.test.mjs).
@@ -4630,6 +4633,13 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             <label className="block w-16"><span className={label}>RPE</span><input value={ex.rpe ?? ''} onChange={(e) => set((r) => { r.rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className={`${field} mono text-center`} /></label>
                           </div>}
 
+                          {ex.track !== false && !isSoft(ex.name || '') && (
+                            <button onClick={() => set((r) => { if (r.toFailure) delete r.toFailure; else r.toFailure = true; })} role="checkbox" aria-checked={!!ex.toFailure} data-plan-ex-failure
+                              className="w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
+                              <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${ex.toFailure ? 'bg-rose-400 border-rose-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+                              <span className="text-[13px] text-stone-100">Last set goes until failure</span>
+                            </button>
+                          )}
                           {(() => {
                             const cur = sub?.key === key ? sub.id : null;
                             const chip = (id, text, on, tone) => (
@@ -26505,6 +26515,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
               {exercise.scheme ? <span data-scheme-line>{schemeSummary(exercise.scheme)}</span> : <span>{exercise.sets}×{exercise.reps}</span>}
               {exercise.rpe && !exercise.scheme && <><span>·</span><span>RPE {exercise.rpe}</span></>}
+              {exercise.toFailure && <><span>·</span><span className="text-rose-300" data-failure-tag>last set to failure</span></>}
               {suggestion && suggestion.type === 'increase' && (
                 <><span>·</span><span className="text-amber-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} lb</span></>
               )}
@@ -26606,6 +26617,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             const targetReps = ps ? ps.repMax : exercise.repMax;
             const hitTop = targetReps && parseInt(setLog.reps) >= targetReps;
             const newGroup = ps && (i === 0 || plan.sets[i - 1].group !== ps.group);
+            const failSet = !!exercise.toFailure && i === setsArr.length - 1; // the last set runs until you cannot get another clean rep
             return (
               <React.Fragment key={i}>
               {newGroup && (
@@ -26629,13 +26641,14 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
                   inputMode="numeric"
                   value={setLog.reps}
                   onChange={(e) => onUpdate(i, 'reps', e.target.value, ps?.rest)}
-                  placeholder={ps ? ps.reps : (exercise.reps.split('-')[0] || '—')}
+                  placeholder={failSet ? 'max' : ps ? ps.reps : (exercise.reps.split('-')[0] || '—')}
                   className="bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono tabular w-full focus:border-amber-400 focus:outline-none"
                 />
                 <div className="w-6 flex justify-center">
                   {hitTop && <Check size={14} className="text-emerald-400" />}
                 </div>
               </div>
+              {failSet && <div className="text-[11px] text-rose-300/90 leading-snug -mt-0.5 mb-1.5 pl-8" data-failure-hint>To failure: keep going until you cannot finish another rep with good form, then log how many you got.</div>}
               </React.Fragment>
             );
           })}

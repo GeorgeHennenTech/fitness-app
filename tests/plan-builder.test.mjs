@@ -174,6 +174,22 @@ test('volume ramp: the week shown on Today', () => {
   assert.equal(wait.text, 'Volume ramp not started'); assert.equal(wait.detail, 'Starts 2027-01-05.');
 });
 
+test('last set to failure: kept on lifts you log, dropped elsewhere', () => {
+  const plan = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [
+    { name: 'Main', exercises: [{ name: 'Leg Press', sets: 3, reps: '10-12', toFailure: true }, { name: 'Leg Extension', sets: 3, reps: '12', toFailure: 'yes' }, { name: 'Hack Squat', sets: 3, reps: '8' }] },
+    { name: 'Warm-Up', exercises: [{ name: 'Leg Swings', sets: 1, reps: '10 each leg', toFailure: true }] },
+  ] } }, () => false, '2026-12-01');
+  const [a, b, c] = plan[1].blocks[0].exercises;
+  assert.equal(a.toFailure, true); assert.equal(b.toFailure, undefined); assert.equal(c.toFailure, undefined);
+  assert.equal(plan[1].blocks[1].exercises[0].toFailure, undefined); // a warm-up is not logged, so there is no last set to push
+  assert.equal(P.planExerciseLine(a), '3 × 10-12 · RPE 8 · last set to failure');
+  assert.equal(P.planExerciseLine(c), '3 × 8 · RPE 8');
+  // it survives a save and the ramp, and rides along with a written set scheme
+  assert.equal(P.planClean(plan, () => false, '2026-12-01')[1].blocks[0].exercises[0].toFailure, true);
+  const sch = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Flat Barbell Bench Press', toFailure: true, scheme: { groups: [{ name: 'Heavy', sets: 2, reps: '3-5' }, { name: 'Lighter', sets: 2, reps: '6-8', basis: 'pcttop', pct: 87.5 }] } }] }] } }, () => false, '2026-12-01')[1].blocks[0].exercises[0];
+  assert.equal(sch.toFailure, true); assert.equal(P.planExerciseLine(sch), '2 × 3-5 · 2 × 6-8 at 87.5% · last set to failure');
+});
+
 test('the one-line summary of an exercise row', () => {
   assert.equal(P.planExerciseLine({ sets: 3, reps: '10-12', rpe: '8', ramp: { to: 6 } }), '3 × 10-12 · RPE 8 · ramps to 6');
   assert.equal(P.planExerciseLine({ sets: 1, reps: '20 min', track: false, rpe: '8' }), '1 × 20 min');
