@@ -23764,6 +23764,54 @@ function mealIngredientOptions(base, swaps, from, want, ix, swapIx, foods, limit
   if (picked && !top.some((o) => o.food === picked)) { const p = out.find((o) => o.food === picked); if (p) top.push(p); }
   return top;
 }
+// "Only show meals with…": the main protein a meal is built around. The first
+// pattern that matches a food's name wins, so turkey bacon is turkey, not pork.
+const MEAL_MAINS = [
+  ['chicken', 'Chicken', /chicken/i], ['ground beef', 'Ground beef', /ground beef/i], ['steak', 'Steak', /sirloin|steak/i], ['turkey', 'Turkey', /turkey/i],
+  ['pork', 'Pork and ham', /pork|\bham\b|bacon|sausage/i], ['fish', 'Fish', /salmon|tuna|\bcod\b|haddock|tilapia|trout|sardine|\blox\b/i], ['shrimp', 'Shrimp', /shrimp/i],
+  ['eggs', 'Eggs', /^egg/i], ['tofu', 'Tofu and tempeh', /tofu|tempeh/i], ['dairy', 'Yogurt and cottage cheese', /yogurt|skyr|cottage cheese/i],
+  ['beans', 'Beans and lentils', /beans|lentils|chickpeas|edamame|split peas/i],
+];
+function mealMainOf(food) { const m = MEAL_MAINS.find(([, , re]) => re.test(food || '')); return m ? m[0] : null; }
+// The mains a sized meal actually contains (a sprinkle under 20 g does not count).
+function mealOptionMains(items) {
+  return [...new Set((items || []).filter((it) => parseFloat(it.grams) >= 20).map((it) => mealMainOf(it.food)).filter(Boolean))];
+}
+// The swap that turns a recipe into a meal built on `main`: { from, to } or null.
+// Only a protein part is swapped, and only for a food the swap rules already allow.
+function mealMainSwap(base, want, main, ix, swapIx, foods) {
+  if (!base?.parts?.length || base.fixed) return null;
+  const pool = (foods || []).filter((f) => mealMainOf(f.name) === main);
+  if (!pool.length) return null;
+  for (const [from, , kind] of base.parts) {
+    if (kind !== 'protein') continue;
+    const c = mealIngredientOptions(base, {}, from, want, ix, swapIx, pool, 3)[0];
+    if (c) return { from, to: c.food };
+  }
+  return null;
+}
+// For every open meal that does not already have `main`, the swap that gives it one.
+// → { 'slot:optionId': { from: to } }. Meals you have swapped yourself are left alone.
+function mealMainVariants(tree, optionsOf, main, ix, swapIx, foods, mine) {
+  const out = {};
+  for (const slot of Object.keys(tree?.slots || {})) {
+    const node = tree.slots[slot];
+    for (const o of node.options) {
+      const key = `${slot}:${o.id}`;
+      if (mine?.[key] || mealOptionMains(o.items).includes(main)) continue;
+      const base = (optionsOf[mealSlotBase(slot)] || []).find((x) => x.id === o.id);
+      const sw = mealMainSwap(base, o.want || node.want, main, ix, swapIx, foods);
+      if (sw) out[key] = { [sw.from]: sw.to };
+    }
+  }
+  return out;
+}
+// The meals to show for one slot. With no match the whole list comes back and `none` is true.
+function mealFilterByMain(options, main) {
+  if (!main) return { list: options, none: false };
+  const list = (options || []).filter((o) => mealOptionMains(o.items).includes(main));
+  return list.length ? { list, none: false } : { list: options, none: true };
+}
 // The part of a swap's cost worth showing: "+4 g fat". Empty when it is a wash.
 function mealCostText(delta) {
   const bits = [];
@@ -24392,7 +24440,8 @@ function MealTreeView({ day, activeDate }) {
   const [folder, setFolder] = useState({});         // slot -> dish type whose folder is open
   const [usedUp, setUsedUp] = useState([]);       // pantry items the meal just logged may have finished: [{ id, name }]
   const [weights, setWeights] = useState([]);
-  const [howOpen, setHowOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(false);   // the Recipe tab of the open meal
+  const [mainF, setMainF] = useState(null);       // 'chicken', 'ground beef'… or null for every meal
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
   const [swapFor, setSwapFor] = useState(null);
   const [free, setFree] = useState(null);    // { slot, text, busy, items, unknown, error }
@@ -24417,6 +24466,7 @@ function MealTreeView({ day, activeDate }) {
       setFavs(Array.isArray(st?.favs) ? st.favs : []);
       setTargetSrc(st?.targetSrc === 'goals' ? 'goals' : 'plan');
       setExtras(st?.extras && typeof st.extras === 'object' ? st.extras : {});
+      setMainF(MEAL_MAINS.some((m) => m[0] === st?.main) ? st.main : null);
       setLoaded(true);
       // Extras that only change the order of suggestions and the stall note.
       const prev = await Promise.all([1, 2].map((n) => storage.get(`mealtree:${addDays(date, -n)}`)));
@@ -24456,9 +24506,27 @@ function MealTreeView({ day, activeDate }) {
     }
     setLibBusy(failed ? { done: todo.length, total: todo.length, failed, finished: true } : null);
   };
-  const tree = useMemo(
+  const plainTree = useMemo(
     () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList }),
     [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras, allOptions, slotList.length],
+  );
+  // "Only meals with ground beef": meals that can take it get their protein swapped for it.
+  const autoVariant = useMemo(
+    () => (mainF ? mealMainVariants(plainTree, allOptions, mainF, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, variantOf) : null),
+    [plainTree, mainF, allOptions, variantOf],
+  );
+  // How many open meals each protein could give, counting the ones a swap would turn into it.
+  const mainCounts = useMemo(() => MEAL_MAINS.map(([id, label]) => {
+    const auto = mealMainVariants(plainTree, allOptions, id, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, variantOf);
+    let n = 0;
+    for (const sl of plainTree.open) for (const o of plainTree.slots[sl].options) if (mealOptionMains(o.items).includes(id) || auto[`${sl}:${o.id}`]) n++;
+    return { id, label, n };
+  }), [plainTree, allOptions, variantOf]);
+  const tree = useMemo(
+    () => (autoVariant && Object.keys(autoVariant).length
+      ? mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf: { ...autoVariant, ...variantOf }, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList })
+      : plainTree),
+    [plainTree, autoVariant],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
@@ -24489,7 +24557,7 @@ function MealTreeView({ day, activeDate }) {
     const list = byEffort.length ? byEffort : all;
     // On your own goals a recipe that cannot be sized to the meal's share is left out.
     const fit = usingGoals ? list.filter((o) => o.fits) : list;
-    const shown = fit.length ? fit : list;
+    const shown = mealFilterByMain(fit.length ? fit : list, mainF).list;
     const push = {}; for (const o of shown) push[o.id] = urgencyOf(slot, o).score;
     return mealOrderOptions(shown, { favs, recent, coverage, urgent: push });
   };
@@ -24502,7 +24570,7 @@ function MealTreeView({ day, activeDate }) {
     let t = { ...eaten };
     for (const s of tree.open) t = mealAdd(t, mealMixedMacros(itemsFor(s), MEAL_IX));
     return t;
-  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent]);
+  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent, mainF]);
   // Money: what is logged today (any entry that carries a cost) and what the rest of the tree adds.
   const spent = entries.reduce((t, e) => t + (typeof e.cost === 'number' && e.cost > 0 ? e.cost : 0), 0);
   const toCome = (() => {
@@ -24515,6 +24583,10 @@ function MealTreeView({ day, activeDate }) {
 
   const saveMt = async (next) => { setMt(next); await storage.set(`mealtree:${date}`, next); };
   const saveSettings = async (patch) => { const cur = (await storage.get('mealtree:settings')) || {}; await storage.set('mealtree:settings', { ...cur, ...patch }); };
+  const chooseMain = (id) => {
+    setMainF(id); setPick({}); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
+    saveSettings({ main: id });
+  };
   const chooseEffort = (slot, id) => {
     const next = { ...effort, [slot]: id };
     setEffort(next); setPick({ ...pick, [slot]: undefined }); setSwapFor(null); setFree(null); setHowOpen(false);
@@ -24523,7 +24595,7 @@ function MealTreeView({ day, activeDate }) {
   // One swap per original ingredient; to = null puts the original back.
   const chooseVariant = (slot, optId, from, to) => {
     const key = `${slot}:${optId}`;
-    const cur = { ...(variantOf[key] || {}) };
+    const cur = { ...(variantOf[key] || autoVariant?.[key] || {}) };
     if (to) cur[from] = to; else delete cur[from];
     setVariantOf({ ...variantOf, [key]: Object.keys(cur).length ? cur : undefined });
     setSwapFor(null);
@@ -24655,6 +24727,31 @@ function MealTreeView({ day, activeDate }) {
         </div>
       </div>
       <div className="text-[11px] text-stone-500 -mt-1 mb-3">Your schedule says {scheduleType} day (marked ·). Tap another to override for today.</div>
+
+      {/* Only show meals built on one protein */}
+      {(() => {
+        const counts = mainCounts.filter((c) => c.n > 0 || c.id === mainF);
+        const empty = mainF ? tree.open.filter((sl) => mealFilterByMain(tree.slots[sl].options, mainF).none) : [];
+        const label = MEAL_MAINS.find((m) => m[0] === mainF)?.[1];
+        return (
+          <div className="mb-3" data-meal-mains>
+            <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1.5">Only show meals with</div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <button onClick={() => chooseMain(null)} aria-pressed={!mainF} data-meal-main="any" className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${!mainF ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>Anything</button>
+              {counts.map((c) => (
+                <button key={c.id} onClick={() => chooseMain(mainF === c.id ? null : c.id)} aria-pressed={mainF === c.id} data-meal-main={c.id}
+                  className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${mainF === c.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>{c.label} <span className={`mono text-[10px] ${mainF === c.id ? 'text-stone-800' : 'text-stone-500'}`}>{c.n}</span></button>
+              ))}
+            </div>
+            {mainF && (
+              <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-main-note>
+                Showing {label.toLowerCase()} meals. Where a recipe allowed it, its protein was swapped for {label.toLowerCase()} and the amounts re-sized.
+                {empty.length > 0 && ` Nothing with ${label.toLowerCase()} fits ${empty.map((sl) => MEAL_SLOT_LABELS[sl].toLowerCase()).join(', ')}, so ${empty.length === 1 ? 'that meal shows' : 'those show'} everything.`}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Budget */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4 space-y-3" data-meal-budget>
@@ -24829,7 +24926,28 @@ function MealTreeView({ day, activeDate }) {
                           <Star size={18} className={favs.includes(opt.id) ? 'text-amber-400 fill-amber-400' : 'text-stone-600'} />
                         </button>
                       </div>
-                      <div className="mt-2">
+                      <div className="ios-seg mt-2.5" role="tablist" aria-label="Meal view" data-meal-tabs>
+                        <button role="tab" aria-selected={!howOpen} onClick={() => setHowOpen(false)} data-meal-tab="amounts" className={`ios-seg-item ${!howOpen ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>Amounts</button>
+                        <button role="tab" aria-selected={howOpen} onClick={() => { setHowOpen(true); setSwapFor(null); }} data-meal-tab="recipe" className={`ios-seg-item ${howOpen ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>Recipe</button>
+                      </div>
+                      {howOpen && (
+                        <div className="mt-2.5 mt-node" data-meal-how>
+                          <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1">What goes in today{opt.mins ? ` · about ${opt.mins} min` : ''}</div>
+                          <ul className="space-y-1">
+                            {opt.items.map((it) => { const eye = mealEyeball(it.food, it.grams, MEAL_IX); const unit = mealUnitText(it.food, it.grams); return (
+                              <li key={it.food} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{unit ? `${unit} (${Math.round(it.grams)} g)` : `${mealRoundGrams(it.grams)} g`}</span>{unit ? '' : ` ${mealShortName(it.food).toLowerCase()}`}{eye && <span className="text-[11px] text-stone-500"> · {eye.text}</span>}</li>
+                            ); })}
+                            {(opt.extras || []).map((x, k) => <li key={`x${k}`} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{x.per ? `× ${x.servings}` : `${mealRoundGrams(x.grams)} g`}</span> {(x.per ? x.food : mealShortName(x.food)).toLowerCase()}</li>)}
+                          </ul>
+                          <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mt-3 mb-1">Method</div>
+                          {recipe?.how?.length > 0
+                            ? <ol className="space-y-1.5 list-decimal pl-4 text-[13px] text-stone-200 leading-relaxed" data-meal-steps>{recipe.how.map((h, k) => <li key={k}>{h}</li>)}</ol>
+                            : <div className="text-[13px] text-stone-400 leading-relaxed" data-meal-steps="none">{recipe.build ? 'This one is a build: cook or reheat the protein and the starch, add the vegetables, then the sauce or topping. Season to taste.' : recipe.lib ? 'This recipe was saved without written steps. Open it in Library to add them.' : 'No written method for this one.'}</div>}
+                          {opt.variantLabel && !recipe.build && recipe?.how?.length > 0 && <div className="text-[11px] text-stone-500 mt-2">Written for {opt.baseLabel.toLowerCase()}. With {opt.variantLabel.toLowerCase()} it cooks the same way.</div>}
+                          <div className="text-[11px] text-stone-600 mt-2">Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.</div>
+                        </div>
+                      )}
+                      <div className="mt-2" style={howOpen ? { display: 'none' } : undefined}>
                         {opt.items.map((it) => {
                           const from = Object.keys(opt.swaps || {}).find((f) => opt.swaps[f] === it.food) || it.food;
                           const key = `${slot}:${from}`;
@@ -24971,20 +25089,6 @@ function MealTreeView({ day, activeDate }) {
                         <button onClick={() => setBrowse(browse === slot ? null : slot)} data-meal-browse className={`text-[12px] font-semibold rounded-md py-2 ${browse === slot ? 'bg-amber-400/15 text-amber-300' : 'bg-stone-800 text-stone-200'}`}>All recipes</button>
                         <button onClick={() => { setFree({ slot, text: '' }); setBrowse(null); }} data-meal-free-open className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Ate other</button>
                       </div>
-                      {recipe?.how?.length > 0 && (
-                        <div className="mt-2.5">
-                          <button onClick={() => setHowOpen(!howOpen)} data-meal-how-toggle className="text-[12px] text-stone-300 underline underline-offset-2">{howOpen ? 'Hide method' : 'How to make it'}</button>
-                          {howOpen && (
-                            <div className="mt-node" data-meal-how>
-                              <ol className="mt-1.5 space-y-1.5 list-decimal pl-4 text-[12px] text-stone-300 leading-relaxed">
-                                {recipe.how.map((h, k) => <li key={k}>{h}</li>)}
-                              </ol>
-                              {opt.variantLabel && !recipe.build && <div className="text-[11px] text-stone-500 mt-1.5">Written for {opt.baseLabel.toLowerCase()}. With {opt.variantLabel.toLowerCase()} it cooks the same way.</div>}
-                              <div className="text-[11px] text-stone-600 mt-1">Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.</div>
-                            </div>
-                          )}
-                        </div>
-                      )}
                       <div className="text-[11px] text-stone-600 mt-2">{recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
                     </div>
                   )}

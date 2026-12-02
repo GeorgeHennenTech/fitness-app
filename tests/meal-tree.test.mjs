@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -654,6 +654,50 @@ test('no-scale guide covers the food table, and every entry names a real food', 
   const covered = foods.filter((f) => api.mealEyeball(f.name, 100, ix) || api.MEAL_UNITS[f.name]);
   assert.ok(covered.length >= 185, `${covered.length} of ${foods.length} foods have a guide`);
   for (const f of foods) { const r = api.mealEyeball(f.name, 37, ix); if (r) assert.ok(r.text.length > 5 && r.cue.length > 10 && !/undefined|NaN/.test(r.text + r.cue), f.name); }
+});
+
+test('protein filter: which protein a food and a meal count as', () => {
+  assert.equal(api.mealMainOf('Chicken breast, cooked'), 'chicken'); assert.equal(api.mealMainOf('Tyson grilled chicken bites cup'), 'chicken');
+  assert.equal(api.mealMainOf('Ground beef 93%, cooked'), 'ground beef'); assert.equal(api.mealMainOf('Sirloin steak, lean cooked'), 'steak');
+  assert.equal(api.mealMainOf('Turkey bacon, cooked'), 'turkey'); assert.equal(api.mealMainOf('Bacon, cooked'), 'pork'); assert.equal(api.mealMainOf('Ham, sliced deli'), 'pork');
+  assert.equal(api.mealMainOf('Tofu, firm'), 'tofu'); assert.equal(api.mealMainOf('Tempeh'), 'tofu'); assert.equal(api.mealMainOf('Egg whites'), 'eggs');
+  assert.equal(api.mealMainOf('Lox / smoked salmon'), 'fish'); assert.equal(api.mealMainOf('White rice, cooked'), null); assert.equal(api.mealMainOf('Graham crackers'), null);
+  assert.deepEqual(api.mealOptionMains([{ food: 'Chicken breast, cooked', grams: 150 }, { food: 'White rice, cooked', grams: 200 }, { food: 'Egg whites', grams: 10 }]), ['chicken']); // 10 g of egg is a sprinkle
+  // every protein in the filter matches at least one food in the table
+  for (const [id] of api.MEAL_MAINS) assert.ok(foods.some((f) => api.mealMainOf(f.name) === id), id);
+});
+
+test('protein filter: meals that can take the protein are swapped to it, and only those show', () => {
+  const build = (variantOf) => api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx, variantOf });
+  const plain = build(undefined);
+  const direct = (id, s) => plain.slots[s].options.filter((o) => api.mealOptionMains(o.items).includes(id)).length;
+  const auto = api.mealMainVariants(plain, api.MEAL_OPTIONS, 'ground beef', ix, swapIx, foods, {});
+  const withBeef = build(auto);
+  const dinner = api.mealFilterByMain(withBeef.slots.dinner.options, 'ground beef');
+  assert.equal(dinner.none, false);
+  assert.ok(dinner.list.length >= 6 && dinner.list.length > direct('ground beef', 'dinner'), `${dinner.list.length} beef dinners`);
+  for (const o of dinner.list) assert.ok(o.items.some((it) => /ground beef/i.test(it.food) && it.grams >= 20), o.id);
+  // a swap only ever replaces a protein part, with a ground beef food, and the meal still lands on its share
+  for (const [key, sw] of Object.entries(auto)) {
+    const [slot, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+    const base = api.MEAL_OPTIONS[slot].find((o) => o.id === id);
+    const [from, to] = Object.entries(sw)[0];
+    assert.equal(base.parts.find((p) => p[0] === from)[2], 'protein', key); assert.equal(api.mealMainOf(to), 'ground beef', key);
+    const before = plain.slots[slot].options.find((o) => o.id === id).macros, after = withBeef.slots[slot].options.find((o) => o.id === id).macros;
+    assert.ok(Math.abs(after.protein - before.protein) <= 8.5 && Math.abs(after.kcal - before.kcal) <= 120, `${key}: ${Math.round(before.kcal)} → ${Math.round(after.kcal)} kcal`);
+  }
+  // tofu has no built-in meal at all, so every tofu meal comes from a swap
+  assert.equal(direct('tofu', 'dinner'), 0);
+  const tofu = build(api.mealMainVariants(plain, api.MEAL_OPTIONS, 'tofu', ix, swapIx, foods, {}));
+  assert.ok(api.mealFilterByMain(tofu.slots.dinner.options, 'tofu').list.length >= 5);
+  // breakfast has nothing for ground beef: the whole list comes back, flagged
+  const bf = api.mealFilterByMain(withBeef.slots.breakfast.options, 'ground beef');
+  assert.equal(bf.none, true); assert.equal(bf.list.length, withBeef.slots.breakfast.options.length);
+  // meals you swapped yourself are left alone; no filter means everything
+  const mineKey = Object.keys(auto)[0];
+  assert.equal(api.mealMainVariants(plain, api.MEAL_OPTIONS, 'ground beef', ix, swapIx, foods, { [mineKey]: { x: 'y' } })[mineKey], undefined);
+  assert.deepEqual(api.mealFilterByMain(plain.slots.lunch.options, null), { list: plain.slots.lunch.options, none: false });
+  assert.equal(api.mealMainSwap({ fixed: true, parts: [] }, {}, 'chicken', ix, swapIx, foods), null);
 });
 
 console.log(`\n${passed} tests passed`);
