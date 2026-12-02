@@ -23812,6 +23812,45 @@ function mealFilterByMain(options, main) {
   const list = (options || []).filter((o) => mealOptionMains(o.items).includes(main));
   return list.length ? { list, none: false } : { list: options, none: true };
 }
+// "In my kitchen": meals you can make from what is in the pantry.
+// have: { food name: true } for table foods with a pantry item that has not expired.
+const MEAL_KITCHEN = { minGrams: 15, allow: 1 }; // a sprinkle is not worth a trip; one missing item still shows
+// The foods in a sized meal that are not in the kitchen.
+function mealMissing(items, have) {
+  return [...new Set((items || []).filter((it) => !it.per && parseFloat(it.grams) >= MEAL_KITCHEN.minGrams && !have?.[it.food]).map((it) => it.food))];
+}
+// For every open meal, swap each ingredient you do not have for one you do, where the swap
+// rules allow it. fixed holds swaps already chosen (yours, or the protein filter's); those
+// ingredients are left alone. → { 'slot:optionId': { from: to, … } } for meals that changed.
+function mealKitchenVariants(tree, optionsOf, have, ix, swapIx, foods, fixed) {
+  const out = {};
+  const pool = (foods || []).filter((f) => have?.[f.name]);
+  if (!pool.length) return out;
+  for (const slot of Object.keys(tree?.slots || {})) {
+    const node = tree.slots[slot];
+    for (const o of node.options) {
+      const key = `${slot}:${o.id}`;
+      const base = (optionsOf[mealSlotBase(slot)] || []).find((x) => x.id === o.id);
+      if (!base?.parts?.length || base.fixed) continue;
+      const locked = fixed?.[key] || {};
+      const swaps = { ...locked }; let changed = false;
+      for (const [from] of base.parts) {
+        if (from in locked || have[from]) continue;
+        const c = mealIngredientOptions(base, swaps, from, o.want || node.want, ix, swapIx, pool, 3)[0];
+        if (c) { swaps[from] = c.food; changed = true; }
+      }
+      if (changed) out[key] = swaps;
+    }
+  }
+  return out;
+}
+// The meals to show for one slot: nothing missing first, then one thing missing.
+// With no match the whole list comes back and `none` is true.
+function mealFilterByKitchen(options, have, allow = MEAL_KITCHEN.allow) {
+  const rows = (options || []).map((o, i) => ({ o, i, miss: o.fixed ? 99 : mealMissing(o.items, have).length })).filter((x) => x.miss <= allow);
+  if (!rows.length) return { list: options, none: true };
+  return { list: rows.sort((a, b) => a.miss - b.miss || a.i - b.i).map((x) => x.o), none: false };
+}
 // The part of a swap's cost worth showing: "+4 g fat". Empty when it is a wash.
 function mealCostText(delta) {
   const bits = [];
@@ -24442,6 +24481,7 @@ function MealTreeView({ day, activeDate }) {
   const [weights, setWeights] = useState([]);
   const [howOpen, setHowOpen] = useState(false);   // the Recipe tab of the open meal
   const [mainF, setMainF] = useState(null);       // 'chicken', 'ground beef'… or null for every meal
+  const [kitchenF, setKitchenF] = useState(false); // only meals you can make from the pantry
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
   const [swapFor, setSwapFor] = useState(null);
   const [free, setFree] = useState(null);    // { slot, text, busy, items, unknown, error }
@@ -24467,6 +24507,7 @@ function MealTreeView({ day, activeDate }) {
       setTargetSrc(st?.targetSrc === 'goals' ? 'goals' : 'plan');
       setExtras(st?.extras && typeof st.extras === 'object' ? st.extras : {});
       setMainF(MEAL_MAINS.some((m) => m[0] === st?.main) ? st.main : null);
+      setKitchenF(st?.kitchen === true);
       setLoaded(true);
       // Extras that only change the order of suggestions and the stall note.
       const prev = await Promise.all([1, 2].map((n) => storage.get(`mealtree:${addDays(date, -n)}`)));
@@ -24522,11 +24563,25 @@ function MealTreeView({ day, activeDate }) {
     for (const sl of plainTree.open) for (const o of plainTree.slots[sl].options) if (mealOptionMains(o.items).includes(id) || auto[`${sl}:${o.id}`]) n++;
     return { id, label, n };
   }), [plainTree, allOptions, variantOf]);
+  // What is in the kitchen and has not expired, by table food.
+  const have = useMemo(() => {
+    const out = {}; const ix = mealPantryIndex(pantry);
+    for (const f in ix) if (ix[f].status !== 'expired') out[f] = true;
+    return out;
+  }, [pantry]);
+  const haveCount = Object.keys(have).length;
+  // "In my kitchen": ingredients you do not have are swapped for ones you do, on top of any protein swap.
+  const kitchenVariant = useMemo(
+    () => (kitchenF && haveCount ? mealKitchenVariants(plainTree, allOptions, have, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, { ...(autoVariant || {}), ...variantOf }) : null),
+    [plainTree, kitchenF, have, allOptions, variantOf, autoVariant],
+  );
+  // Every swap in force: the protein filter's, then yours, then the kitchen's (which keep yours and add to them).
+  const effVariant = useMemo(() => ({ ...(autoVariant || {}), ...variantOf, ...(kitchenVariant || {}) }), [autoVariant, variantOf, kitchenVariant]);
   const tree = useMemo(
-    () => (autoVariant && Object.keys(autoVariant).length
-      ? mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf: { ...autoVariant, ...variantOf }, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList })
+    () => ((autoVariant && Object.keys(autoVariant).length) || (kitchenVariant && Object.keys(kitchenVariant).length)
+      ? mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf: effVariant, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList })
       : plainTree),
-    [plainTree, autoVariant],
+    [plainTree, effVariant],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
@@ -24557,7 +24612,11 @@ function MealTreeView({ day, activeDate }) {
     const list = byEffort.length ? byEffort : all;
     // On your own goals a recipe that cannot be sized to the meal's share is left out.
     const fit = usingGoals ? list.filter((o) => o.fits) : list;
-    const shown = mealFilterByMain(fit.length ? fit : list, mainF).list;
+    const byMain = mealFilterByMain(fit.length ? fit : list, mainF).list;
+    const kit = kitchenF && haveCount ? mealFilterByKitchen(byMain, have) : null;
+    const shown = kit ? kit.list : byMain;
+    // With the kitchen filter on, "nothing missing" stays ahead of everything else.
+    if (kit && !kit.none) return shown;
     const push = {}; for (const o of shown) push[o.id] = urgencyOf(slot, o).score;
     return mealOrderOptions(shown, { favs, recent, coverage, urgent: push });
   };
@@ -24570,7 +24629,7 @@ function MealTreeView({ day, activeDate }) {
     let t = { ...eaten };
     for (const s of tree.open) t = mealAdd(t, mealMixedMacros(itemsFor(s), MEAL_IX));
     return t;
-  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent, mainF]);
+  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent, mainF, kitchenF, have]);
   // Money: what is logged today (any entry that carries a cost) and what the rest of the tree adds.
   const spent = entries.reduce((t, e) => t + (typeof e.cost === 'number' && e.cost > 0 ? e.cost : 0), 0);
   const toCome = (() => {
@@ -24587,6 +24646,10 @@ function MealTreeView({ day, activeDate }) {
     setMainF(id); setPick({}); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
     saveSettings({ main: id });
   };
+  const chooseKitchen = (on) => {
+    setKitchenF(on); setPick({}); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
+    saveSettings({ kitchen: on });
+  };
   const chooseEffort = (slot, id) => {
     const next = { ...effort, [slot]: id };
     setEffort(next); setPick({ ...pick, [slot]: undefined }); setSwapFor(null); setFree(null); setHowOpen(false);
@@ -24595,7 +24658,7 @@ function MealTreeView({ day, activeDate }) {
   // One swap per original ingredient; to = null puts the original back.
   const chooseVariant = (slot, optId, from, to) => {
     const key = `${slot}:${optId}`;
-    const cur = { ...(variantOf[key] || autoVariant?.[key] || {}) };
+    const cur = { ...(effVariant[key] || {}) };
     if (to) cur[from] = to; else delete cur[from];
     setVariantOf({ ...variantOf, [key]: Object.keys(cur).length ? cur : undefined });
     setSwapFor(null);
@@ -24732,17 +24795,30 @@ function MealTreeView({ day, activeDate }) {
       {(() => {
         const counts = mainCounts.filter((c) => c.n > 0 || c.id === mainF);
         const empty = mainF ? tree.open.filter((sl) => mealFilterByMain(tree.slots[sl].options, mainF).none) : [];
+        const kitOn = kitchenF && haveCount > 0;
+        const kitEmpty = kitOn ? tree.open.filter((sl) => mealFilterByKitchen(mealFilterByMain(tree.slots[sl].options, mainF).list, have).none) : [];
+        const kitCount = haveCount ? tree.open.reduce((t, sl) => { const r = mealFilterByKitchen(tree.slots[sl].options, have); return t + (r.none ? 0 : r.list.length); }, 0) : 0;
         const label = MEAL_MAINS.find((m) => m[0] === mainF)?.[1];
         return (
           <div className="mb-3" data-meal-mains>
             <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1.5">Only show meals with</div>
             <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <button onClick={() => chooseKitchen(!kitchenF)} aria-pressed={kitchenF} disabled={!haveCount} data-meal-kitchen
+                className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border disabled:opacity-40 ${kitchenF && haveCount ? 'bg-emerald-400 border-emerald-400 text-stone-950 font-semibold' : 'bg-stone-900 border-emerald-400/40 text-emerald-300'}`}>In my kitchen{kitOn ? <span className="mono text-[10px] text-stone-800"> {kitCount}</span> : ''}</button>
+              <span className="w-px bg-stone-800 shrink-0 mx-0.5" />
               <button onClick={() => chooseMain(null)} aria-pressed={!mainF} data-meal-main="any" className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${!mainF ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>Anything</button>
               {counts.map((c) => (
                 <button key={c.id} onClick={() => chooseMain(mainF === c.id ? null : c.id)} aria-pressed={mainF === c.id} data-meal-main={c.id}
                   className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${mainF === c.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>{c.label} <span className={`mono text-[10px] ${mainF === c.id ? 'text-stone-800' : 'text-stone-500'}`}>{c.n}</span></button>
               ))}
             </div>
+            {!haveCount && <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-kitchen-note>"In my kitchen" needs a pantry. Scan a receipt in Spend, or add items in Library, and it turns on.</div>}
+            {kitOn && (
+              <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-kitchen-note>
+                Showing meals you can make from the {haveCount} foods the app matched in your pantry, allowing one missing item. Ingredients you lack were swapped for ones you have where a recipe allowed it.
+                {kitEmpty.length > 0 && ` Nothing fits ${kitEmpty.map((sl) => MEAL_SLOT_LABELS[sl].toLowerCase()).join(', ')}, so ${kitEmpty.length === 1 ? 'that meal shows' : 'those show'} everything.`}
+              </div>
+            )}
             {mainF && (
               <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-main-note>
                 Showing {label.toLowerCase()} meals. Where a recipe allowed it, its protein was swapped for {label.toLowerCase()} and the amounts re-sized.
@@ -24910,6 +24986,10 @@ function MealTreeView({ day, activeDate }) {
                             {[recipe.build ? 'build your own' : null, recipe.lib ? 'from your Library' : null, recipe.fixed ? 'kept whole' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
                               pantry.length && recipe.parts.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
                           </div>
+                          {kitchenF && haveCount > 0 && !recipe.fixed && (() => {
+                            const miss = mealMissing(opt.items, have);
+                            return <div className={`text-[11px] mt-1 ${miss.length ? 'text-amber-300' : 'text-emerald-300'}`} data-meal-missing={miss.length}>{miss.length ? `You need to buy: ${miss.map((f) => mealShortName(f).toLowerCase()).join(', ')}.` : 'You have everything for this.'}</div>;
+                          })()}
                           {(() => {
                             const u = urgencyOf(slot, opt);
                             const old = items.map((x) => x.food).filter((f) => stock[f]?.status === 'expired');

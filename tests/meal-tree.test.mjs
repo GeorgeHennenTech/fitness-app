@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -698,6 +698,32 @@ test('protein filter: meals that can take the protein are swapped to it, and onl
   assert.equal(api.mealMainVariants(plain, api.MEAL_OPTIONS, 'ground beef', ix, swapIx, foods, { [mineKey]: { x: 'y' } })[mineKey], undefined);
   assert.deepEqual(api.mealFilterByMain(plain.slots.lunch.options, null), { list: plain.slots.lunch.options, none: false });
   assert.equal(api.mealMainSwap({ fixed: true, parts: [] }, {}, 'chicken', ix, swapIx, foods), null);
+});
+
+test('kitchen filter: missing ingredients are swapped for ones you have, and only makeable meals show', () => {
+  const build = (variantOf) => api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix, swapIx, variantOf });
+  const plain = build(undefined);
+  const have = Object.fromEntries(['Ground beef 93%, cooked', 'White rice, cooked', 'Black beans, cooked', 'Corn kernels, cooked', 'Romaine, raw', 'Tomato, raw', 'Avocado', 'Olive oil', 'Broccoli, raw', 'Egg, whole boiled', 'Banana'].map((f) => [f, true]));
+  assert.deepEqual(api.mealMissing([{ food: 'Banana', grams: 120 }, { food: 'Almonds', grams: 20 }, { food: 'Honey', grams: 10 }, { food: 'x', servings: 1, per: {} }], have), ['Almonds']); // 10 g of honey is a sprinkle
+  const auto = api.mealKitchenVariants(plain, api.MEAL_OPTIONS, have, ix, swapIx, foods, {});
+  const t = build(auto);
+  const lunch = api.mealFilterByKitchen(t.slots.lunch.options, have);
+  assert.equal(lunch.none, false); assert.ok(lunch.list.length >= 1);
+  const miss = lunch.list.map((o) => api.mealMissing(o.items, have).length);
+  assert.ok(miss.every((n) => n <= api.MEAL_KITCHEN.allow)); assert.deepEqual(miss, [...miss].sort((a, b) => a - b)); // nothing missing comes first
+  // more meals are makeable after the swaps than before them
+  const before = api.mealFilterByKitchen(plain.slots.lunch.options, have);
+  assert.ok(lunch.list.length > (before.none ? 0 : before.list.length), `${before.none ? 0 : before.list.length} → ${lunch.list.length}`);
+  // every swap lands on a food you have, and ingredients you already had are untouched
+  for (const [key, sw] of Object.entries(auto)) for (const [from, to] of Object.entries(sw)) { assert.ok(have[to], `${key}: ${to}`); assert.ok(!have[from], `${key}: ${from} was already in the kitchen`); }
+  // a swap you (or the protein filter) chose is kept, and the kitchen adds to it
+  const key = 'lunch:burrito-bowl';
+  const kept = api.mealKitchenVariants(plain, api.MEAL_OPTIONS, { ...have, 'Ground beef 93%, cooked': false }, ix, swapIx, foods, { [key]: { 'Chicken breast, cooked': 'Shrimp, cooked' } });
+  if (kept[key]) assert.equal(kept[key]['Chicken breast, cooked'], 'Shrimp, cooked');
+  // an empty kitchen changes nothing; a slot with nothing makeable shows everything, flagged
+  assert.deepEqual(api.mealKitchenVariants(plain, api.MEAL_OPTIONS, {}, ix, swapIx, foods, {}), {});
+  const none = api.mealFilterByKitchen(plain.slots.dinner.options, { Banana: true });
+  assert.equal(none.none, true); assert.equal(none.list.length, plain.slots.dinner.options.length);
 });
 
 console.log(`\n${passed} tests passed`);
