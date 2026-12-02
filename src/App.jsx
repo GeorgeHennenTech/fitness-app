@@ -268,9 +268,13 @@ const DEFAULT_SCHEDULE_NAME = 'Seth Weekly v6 (default)';
 
 // External store for the active schedule. Components subscribe via useSchedule().
 const _scheduleListeners = new Set();
+// SCHEDULE is the plan as it runs today (ramps applied, exercises that start later
+// left out). SCHEDULE_RAW is the plan as saved, for anything that edits and saves it.
+let SCHEDULE_RAW = null;
 function setActiveSchedule(s) {
+  SCHEDULE_RAW = s || DEFAULT_SCHEDULE;
   // Exercises on a volume ramp run at this week's sets.
-  SCHEDULE = planRampApply(s || DEFAULT_SCHEDULE, today());
+  SCHEDULE = planRampApply(planWeekApply(s || DEFAULT_SCHEDULE, today()), today());
   ACTIVE_TARGETS_RAW = s?.targets && typeof s.targets === 'object' ? s.targets : null;
   _scheduleListeners.forEach((fn) => fn());
 }
@@ -3443,6 +3447,8 @@ function applyAccentTheme(themeId) {
   root.setProperty('--accent', theme.rgb[400]);
   root.setProperty('--accent-hi', theme.rgb[300]);
   root.setProperty('--accent-lo', theme.rgb[500]);
+  // A deep shade of the accent, for accent-coloured text on light backgrounds.
+  root.setProperty('--accent-ink', theme.rgb[500].split(' ').map((v) => Math.round(Number(v) * 0.7)).join(' '));
 }
 
 function getSavedAccentTheme() {
@@ -3520,6 +3526,13 @@ function _bgCss(theme) {
       }
     }
     css += `.placeholder-stone-600::placeholder,.placeholder-stone-500::placeholder{color:rgb(168 162 158)!important}`;
+    // Pale coloured text (amber, emerald, sky…) is made for dark cards. On a light page
+    // it becomes the deep shade of the same colour; amber follows the accent you chose.
+    const INK = { amber: 'var(--accent-ink)', emerald: '4 120 87', green: '21 128 61', sky: '3 105 161', blue: '29 78 216', violet: '109 40 217', rose: '190 18 60', red: '185 28 28', orange: '194 65 12' };
+    for (const [c, ink] of Object.entries(INK)) for (const shade of [200, 300, 400]) for (const op of [null, 60, 70, 80, 90]) for (const [vp, vpseudo] of [['', ''], ['hover\\:', ':hover']]) {
+      const opClass = op == null ? '' : `\\/${op}`, opVal = op == null ? '' : ` / ${op / 100}`;
+      css += `html[data-light="1"] .${vp}text-${c}-${shade}${opClass}${vpseudo}{color:rgb(${ink}${opVal})!important}`;
+    }
     // Note: text-stone-950 (dark text on accent buttons) is intentionally left
     // untouched — it sits on colored buttons and stays readable.
   }
@@ -3579,7 +3592,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
   // Plan edits go to the active plan. The built-in plan is never changed: the first edit makes a copy.
   const editPlan = async (fn, msg) => {
     const activeId = (await storage.get('schedule:active')) || DEFAULT_SCHEDULE_ID;
-    const data = fn(SCHEDULE);
+    const data = fn(SCHEDULE_RAW || SCHEDULE);
     if (activeId === DEFAULT_SCHEDULE_ID) {
       const id = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       await storage.set(`schedule:saved:${id}`, { id, name: 'My plan (edited)', createdAt: Date.now(), data });
@@ -3973,6 +3986,8 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   const ramp = scheme ? null : planRampClean(raw.ramp, sets, todayStr || new Date().toISOString().slice(0, 10));
   if (ramp) out.ramp = ramp; else delete out.ramp;
   if (scheme) { out.scheme = scheme; if (scheme.add > 0) out.progression = scheme.add; } else delete out.scheme;
+  const sw = Math.round(Number(raw.startWeek));
+  if (sw >= 2 && sw <= 52) out.startWeek = sw; else delete out.startWeek;
   // "Last set goes until failure" only means something on a lift you log.
   if (raw.toFailure === true && track) out.toFailure = true; else delete out.toFailure;
   if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
@@ -3995,6 +4010,9 @@ function planClean(data, isSoft, todayStr) {
   }
   const targets = planTargetsClean(data?.targets);
   if (targets) out.targets = targets;
+  // Week 1 of the plan. Kept as given; a plan with later exercises and no date starts today.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(data?.start || ''))) out.start = data.start;
+  else if (Object.keys(out).some((k) => (out[k]?.blocks || []).some((b) => b.exercises.some((e) => e.startWeek)))) out.start = todayStr || new Date().toISOString().slice(0, 10);
   return out;
 }
 // "4 lift · 1 cardio · 2 rest · 38 exercises"
@@ -4157,14 +4175,46 @@ function planSupersetLabels(exercises) {
   for (const g of planSupersetGroups(exercises)) { if (g.length < 2) continue; const letter = String.fromCharCode(65 + (n++ % 26)); g.forEach((i, k) => { labels[i] = `${letter}${k + 1}`; }); }
   return labels;
 }
+// Exercises that join a plan later: startWeek on an exercise (2 or more) keeps it out
+// of Today until that week of the plan. Week 1 starts on data.start.
+function planDateAdd(iso, days) { const t = Date.parse(`${iso}T00:00:00Z`); return Number.isFinite(t) ? new Date(t + days * 86400000).toISOString().slice(0, 10) : iso; }
+function planWeekNumber(start, todayStr) { return /^\d{4}-\d{2}-\d{2}$/.test(String(start || '')) ? planRampWeek(start, todayStr) + 1 : 1; }
+function planWeekDate(start, week) { return planDateAdd(start, (Math.max(1, week) - 1) * 7); }
+// The plan as it runs today: later exercises left out, each day's upcoming ones
+// listed, and a ramp on a later exercise counted from the week it joins.
+function planWeekApply(data, todayStr) {
+  if (!data || typeof data !== 'object') return data;
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(String(data.start || '')) ? data.start : todayStr;
+  const wk = planWeekNumber(start, todayStr);
+  let any = false; const out = {};
+  for (const k of Object.keys(data)) {
+    const d = data[k];
+    if (!d || !Array.isArray(d.blocks)) { out[k] = d; continue; }
+    const upcoming = [];
+    const blocks = d.blocks.map((b) => {
+      const list = (b.exercises || []).flatMap((e) => {
+        const sw = Number(e?.startWeek) || 1;
+        if (sw <= 1) return [e];
+        any = true;
+        const joins = planWeekDate(start, sw);
+        if (sw > wk) { upcoming.push({ name: e.name, week: sw, date: joins }); return []; }
+        return [e.ramp?.start && e.ramp.start < joins ? { ...e, ramp: { ...e.ramp, start: joins } } : e];
+      });
+      return { ...b, exercises: list, _had: (b.exercises || []).length };
+    }).filter((b) => b.exercises.length || !b._had).map(({ _had, ...b }) => b);
+    out[k] = upcoming.length ? { ...d, blocks, upcoming } : { ...d, blocks };
+  }
+  return any ? out : data;
+}
 // One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
 function planExerciseLine(e) {
   const sc = schemeClean(e?.scheme);
-  if (sc) return `${schemeSummary(sc)}${e.toFailure ? ' · last set to failure' : ''}`;
+  if (sc) return `${schemeSummary(sc)}${e.toFailure ? ' · last set to failure' : ''}${Number(e?.startWeek) > 1 ? ` · from week ${Number(e.startWeek)}` : ''}`;
   const parts = [`${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
   if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
   if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
   if (e?.toFailure && e.track !== false) parts.push('last set to failure');
+  if (Number(e?.startWeek) > 1) parts.push(`from week ${Number(e.startWeek)}`);
   return parts.join(' · ');
 }
 // A written-out set scheme for one lift (tests/lift-scheme.test.mjs).
@@ -4572,7 +4622,7 @@ const PLAN_TYPE_STYLE = {
 function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [name, setName] = useState(entry.name || '');
   const [folder, setFolder] = useState(entry.folder || '');
-  const [data, setData] = useState(() => planRampBase(entry.data || planBlank()));
+  const [data, setData] = useState(() => { const d = planRampBase(entry.data || planBlank()); if (!d.start) d.start = today(); return d; });
   const [day, setDay] = useState(1);
   const [tried, setTried] = useState(false);
   const [pickFor, setPickFor] = useState(null);   // block index the library is adding to
@@ -4619,6 +4669,8 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
           <span className="mono text-[11px] px-2 py-1 rounded-full bg-sky-400/15 text-sky-300">{counts.cardio} cardio</span>
           <span className="mono text-[11px] px-2 py-1 rounded-full bg-stone-800 text-stone-400">{counts.rest} rest</span>
           <span className="mono text-[11px] px-2 py-1 rounded-full bg-stone-800 text-stone-300">{total} exercise{total === 1 ? '' : 's'}</span>
+          <label className="flex items-center gap-1 mono text-[11px] text-stone-400 bg-stone-950 border border-stone-800 rounded-full pl-2.5 pr-1 py-0.5" title="Week 1 of this plan starts on this date">Week 1
+            <input type="date" value={data.start || ''} onChange={(e) => setData((cur) => ({ ...cur, start: e.target.value || today() }))} aria-label="Week 1 starts on" data-plan-start className="bg-transparent text-[11px] text-stone-200 w-[118px] focus:outline-none" /></label>
           <select value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder" data-plan-folder className="ml-auto bg-stone-950 border border-stone-800 rounded-full px-2.5 py-1 text-[11px] text-stone-300 max-w-[130px]">
             <option value="">No folder</option>
             {folders.map((f) => <option key={f} value={f}>{f}</option>)}
@@ -4746,6 +4798,11 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                               <span className="text-[13px] text-stone-100">Last set goes until failure</span>
                             </button>
                           )}
+                          <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5 ${Number(ex.startWeek) > 1 ? 'border-sky-400/50 bg-sky-400/5' : 'border-stone-800 bg-stone-950'}`} data-plan-ex-startweek>
+                            <span className="min-w-0"><span className="block text-[13px] text-stone-100">Starts in week</span>
+                              <span className="block text-[11px] text-stone-500" data-plan-ex-startweek-note>{Number(ex.startWeek) > 1 ? `Shows on Today from ${fmtDate(planWeekDate(data.start || today(), Number(ex.startWeek)))}` : 'From the start of the plan'}</span></span>
+                            <PlanStepper value={Number(ex.startWeek) || 1} max={52} onChange={(v) => set((r) => { const n = Math.round(Number(v)); if (n >= 2) r.startWeek = Math.min(52, n); else delete r.startWeek; })} aria-label="Week this exercise starts" data-plan-ex-startweek-input />
+                          </div>
                           {(() => {
                             const cur = sub?.key === key ? sub.id : null;
                             const chip = (id, text, on, tone) => (
@@ -18292,6 +18349,13 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
       })()}
 
       <StretchCard dayType={session.type} date={activeDate} />
+
+      {session.upcoming?.length > 0 && (
+        <div className="mb-4 text-[12px] text-stone-400 bg-stone-900 border border-stone-800 rounded-lg px-3 py-2 leading-snug" data-upcoming>
+          <span className="mono text-[10px] uppercase tracking-wider text-sky-300 block mb-0.5">Joining this day later</span>
+          {session.upcoming.map((u) => `${u.name} from week ${u.week} (${fmtDate(u.date)})`).join(' · ')}
+        </div>
+      )}
 
       {/* Blocks */}
       {session.blocks.map((block) => (

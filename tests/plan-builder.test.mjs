@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -225,6 +225,38 @@ test('your own weekly targets: cleaned, laid over the recommended, saved with th
   assert.equal(P.planSummary(plan), '0 lift · 0 cardio · 7 rest · 0 exercises');
   assert.deepEqual(P.planRampBase(plan).targets, plan.targets); assert.deepEqual(P.planRampApply(plan, '2026-12-23').targets, plan.targets);
   for (const st of P.VOLUME_STUDIES) assert.ok(/^10\.\d{4,9}\//.test(st.doi) && st.found.length > 40, st.who);
+});
+
+test('exercises that join later: hidden until their week, then shown', () => {
+  const soft = () => false;
+  const draft = { start: '2026-12-01', 3: { name: 'Legs', type: 'lift', blocks: [
+    { name: 'Main', exercises: [{ name: 'Back Squat', sets: 4, reps: '6-8' }, { name: 'Cable Lateral Raises', sets: 2, reps: '12-15', startWeek: 3, ramp: { to: 4, weeks: 4, start: '2026-12-01' } }] },
+    { name: 'Delts', exercises: [{ name: 'Machine Lateral Raise', sets: 2, reps: '15', startWeek: '3' }] },
+  ] } };
+  const plan = P.planClean(draft, soft, '2026-12-01');
+  assert.equal(plan.start, '2026-12-01');
+  assert.deepEqual(plan[3].blocks[0].exercises.map((e) => e.startWeek), [undefined, 3]); assert.equal(plan[3].blocks[1].exercises[0].startWeek, 3);
+  assert.equal(P.planExerciseLine(plan[3].blocks[0].exercises[1]), '2 × 12-15 · RPE 8 · ramps to 4 · from week 3');
+  assert.equal(P.planWeekNumber('2026-12-01', '2026-12-01'), 1); assert.equal(P.planWeekNumber('2026-12-01', '2026-12-15'), 3); assert.equal(P.planWeekNumber(null, '2026-12-15'), 1);
+  assert.equal(P.planWeekDate('2026-12-01', 3), '2026-12-15'); assert.equal(P.planWeekDate('2026-12-01', 1), '2026-12-01');
+  // weeks 1 and 2: the later lifts are left out, a block left empty goes, and the day lists what is coming
+  const wk2 = P.planWeekApply(plan, '2026-12-14');
+  assert.deepEqual(wk2[3].blocks.map((b) => [b.name, b.exercises.map((e) => e.name)]), [['Main', ['Back Squat']]]);
+  assert.deepEqual(wk2[3].upcoming, [{ name: 'Cable Lateral Raises', week: 3, date: '2026-12-15' }, { name: 'Machine Lateral Raise', week: 3, date: '2026-12-15' }]);
+  // week 3: both show, and the ramp counts from the week the lift joins, not from when it was written
+  const wk3 = P.planWeekApply(plan, '2026-12-15');
+  assert.deepEqual(wk3[3].blocks.map((b) => b.exercises.length), [2, 1]); assert.equal(wk3[3].upcoming, undefined);
+  const lat = wk3[3].blocks[0].exercises[1];
+  assert.equal(lat.ramp.start, '2026-12-15');
+  assert.equal(P.planRampApply(wk3, '2026-12-15')[3].blocks[0].exercises[1].sets, 2); // first week of its ramp
+  // the saved plan is never changed, a plan with nothing delayed is handed back as is, and weird values are dropped
+  assert.equal(plan[3].blocks[0].exercises[1].ramp.start, '2026-12-01');
+  const plain = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Dips', sets: 3, reps: '8', startWeek: 1 }, { name: 'Curl', sets: 3, reps: '10', startWeek: 99 }] }] } }, soft, '2026-12-01');
+  assert.deepEqual(plain[1].blocks[0].exercises.map((e) => e.startWeek), [undefined, undefined]); assert.equal(plain.start, undefined);
+  assert.equal(P.planWeekApply(plain, '2026-12-15'), plain); assert.equal(P.planWeekApply(null, '2026-12-15'), null);
+  // a plan with later lifts but no start date starts the day it is saved
+  const noStart = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Dips', sets: 3, reps: '8', startWeek: 2 }] }] } }, soft, '2026-12-03');
+  assert.equal(noStart.start, '2026-12-03');
 });
 
 test('the one-line summary of an exercise row', () => {
