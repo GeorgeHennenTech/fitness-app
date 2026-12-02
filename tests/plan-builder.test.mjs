@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -188,6 +188,23 @@ test('last set to failure: kept on lifts you log, dropped elsewhere', () => {
   assert.equal(P.planClean(plan, () => false, '2026-12-01')[1].blocks[0].exercises[0].toFailure, true);
   const sch = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Flat Barbell Bench Press', toFailure: true, scheme: { groups: [{ name: 'Heavy', sets: 2, reps: '3-5' }, { name: 'Lighter', sets: 2, reps: '6-8', basis: 'pcttop', pct: 87.5 }] } }] }] } }, () => false, '2026-12-01')[1].blocks[0].exercises[0];
   assert.equal(sch.toFailure, true); assert.equal(P.planExerciseLine(sch), '2 × 3-5 · 2 × 6-8 at 87.5% · last set to failure');
+});
+
+test('supersets: linked exercises form groups, lettered in order', () => {
+  const ex = (name, ssNext) => ({ name, sets: 3, reps: '10', ...(ssNext ? { ssNext: true } : {}) });
+  const list = [ex('Bench', true), ex('Row'), ex('Squat'), ex('Curl', true), ex('Pushdown', true), ex('Raise')];
+  assert.deepEqual(P.planSupersetGroups(list), [[0, 1], [2], [3, 4, 5]]); // a pair, a single, a three-way
+  assert.deepEqual(P.planSupersetLabels(list), ['A1', 'A2', '', 'B1', 'B2', 'B3']);
+  assert.deepEqual(P.planSupersetGroups([ex('Solo')]), [[0]]); assert.deepEqual(P.planSupersetLabels([ex('Solo')]), ['']);
+  assert.deepEqual(P.planSupersetGroups([ex('Last', true)]), [[0]]); // nothing after it to pair with
+  assert.deepEqual(P.planSupersetGroups([]), []); assert.deepEqual(P.planSupersetGroups(null), []);
+  // saving keeps real links, drops one left on the last exercise or set by anything but true
+  const plan = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [ex('Bench', true), { ...ex('Row'), ssNext: 'yes' }, ex('Curl', true)] }] } }, () => false, '2026-12-01');
+  assert.deepEqual(plan[1].blocks[0].exercises.map((e) => e.ssNext), [true, undefined, undefined]);
+  assert.deepEqual(P.planSupersetLabels(plan[1].blocks[0].exercises), ['A1', 'A2', '']);
+  // removing the middle of a block can leave a link pointing at an empty row; cleaning mends it
+  const gap = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [ex('Bench', true), { name: '', sets: 3, reps: '10' }] }] } }, () => false, '2026-12-01');
+  assert.equal(gap[1].blocks[0].exercises[0].ssNext, undefined);
 });
 
 test('the one-line summary of an exercise row', () => {

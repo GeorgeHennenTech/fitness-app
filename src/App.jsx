@@ -3940,7 +3940,9 @@ function planClean(data, isSoft, todayStr) {
     const type = ['lift', 'cardio', 'rest'].includes(d.type) ? d.type : 'rest';
     const blocks = (Array.isArray(d.blocks) ? d.blocks : []).map((b) => {
       const soft = /warm|cool|posture|stretch|mobility|reset|cardio/i.test(b?.name || '');
-      return { name: String(b?.name ?? '').trim() || 'Block', exercises: (Array.isArray(b?.exercises) ? b.exercises : []).map((e) => planExercise(e, soft, isSoft ? isSoft(String(e?.name ?? '')) : false, todayStr)).filter(Boolean) };
+      const list = (Array.isArray(b?.exercises) ? b.exercises : []).map((e) => planExercise(e, soft, isSoft ? isSoft(String(e?.name ?? '')) : false, todayStr)).filter(Boolean);
+      list.forEach((e, i) => { if (e.ssNext === true && i < list.length - 1) e.ssNext = true; else delete e.ssNext; }); // nothing after the last one to pair with
+      return { name: String(b?.name ?? '').trim() || 'Block', exercises: list };
     }).filter((b) => b.exercises.length > 0);
     out[i] = { ...d, name: String(d.name ?? '').trim() || (type === 'rest' ? 'Rest' : type === 'cardio' ? 'Cardio' : 'Lift'), type, focus: String(d.focus ?? '').trim(), duration: Math.min(300, Math.max(5, Math.round(Number(d.duration)) || 60)), blocks };
   }
@@ -4061,6 +4063,23 @@ function planRampBase(data) {
   const next = JSON.parse(JSON.stringify(data || {}));
   for (const k of Object.keys(next)) for (const b of next[k]?.blocks || []) for (const e of b.exercises || []) { if (e?.ramp?.from) e.sets = e.ramp.from; delete e.rampNote; }
   return next;
+}
+// Supersets. An exercise with ssNext: true is done back to back with the one
+// after it; a run of linked exercises is one superset. → the block's exercise
+// indexes in groups, e.g. [[0], [1, 2], [3]] when the second is linked to the third.
+function planSupersetGroups(exercises) {
+  const out = []; let cur = null;
+  (exercises || []).forEach((e, i) => {
+    if (cur) cur.push(i); else { cur = [i]; out.push(cur); }
+    if (!(e?.ssNext === true && i < exercises.length - 1)) cur = null;
+  });
+  return out;
+}
+// "A1", "A2" for the first superset in a block, "B1"… for the next. '' when not in one.
+function planSupersetLabels(exercises) {
+  const labels = (exercises || []).map(() => ''); let n = 0;
+  for (const g of planSupersetGroups(exercises)) { if (g.length < 2) continue; const letter = String.fromCharCode(65 + (n++ % 26)); g.forEach((i, k) => { labels[i] = `${letter}${k + 1}`; }); }
+  return labels;
 }
 // One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
 function planExerciseLine(e) {
@@ -4613,12 +4632,14 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                   const key = `${bi}:${ei}`, isOpen = openEx === key;
                   const set = (fn) => edit((x) => { fn(x.blocks[bi].exercises[ei]); });
                   const ramp = planRampClean(ex.ramp, ex.sets, today());
+                  const ssLabel = planSupersetLabels(b.exercises)[ei];
+                  const linked = ex.ssNext === true && ei < b.exercises.length - 1;
                   return (
-                    <div key={ei} className={`border-b border-stone-800 last:border-b-0 ${isOpen ? 'bg-stone-900' : ''}`} data-plan-exercise={ei}>
+                    <div key={ei} className={`${linked ? '' : 'border-b border-stone-800 last:border-b-0'} ${ssLabel ? 'border-l-2 border-l-violet-400' : ''} ${isOpen ? 'bg-stone-900' : ''}`} data-plan-exercise={ei} data-plan-superset={ssLabel}>
                       <button onClick={() => setOpenEx(isOpen ? null : key)} aria-expanded={isOpen} data-plan-ex-toggle className="w-full flex items-center gap-3 p-2.5 text-left">
                         <ExerciseThumb name={ex.name} size="w-11 shrink-0" />
                         <span className="min-w-0 flex-1">
-                          <span className={`block text-sm font-medium leading-tight truncate ${ex.name ? 'text-stone-100' : 'text-stone-600'}`}>{ex.name || 'Name this exercise'}</span>
+                          <span className={`block text-sm font-medium leading-tight truncate ${ex.name ? 'text-stone-100' : 'text-stone-600'}`}>{ssLabel && <span className="mono text-[10px] text-violet-300 border border-violet-400/50 rounded px-1 mr-1.5 align-middle">{ssLabel}</span>}{ex.name || 'Name this exercise'}</span>
                           <span className="block mono text-[11px] text-stone-500 mt-0.5 truncate" data-plan-ex-line>{planExerciseLine(ex)}</span>
                         </span>
                         {ex.ramp && <TrendingUp size={14} className="text-emerald-400 shrink-0" />}
@@ -4633,6 +4654,13 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             <label className="block w-16"><span className={label}>RPE</span><input value={ex.rpe ?? ''} onChange={(e) => set((r) => { r.rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className={`${field} mono text-center`} /></label>
                           </div>}
 
+                          {ei < b.exercises.length - 1 && (
+                            <button onClick={() => set((r) => { if (r.ssNext) delete r.ssNext; else r.ssNext = true; })} role="checkbox" aria-checked={linked} data-plan-ex-superset
+                              className="w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
+                              <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${linked ? 'bg-violet-400 border-violet-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+                              <span className="min-w-0"><span className="block text-[13px] text-stone-100">Superset with the next exercise</span><span className="block text-[11px] text-stone-500 truncate">{b.exercises[ei + 1]?.name || 'the one below'}: one set of each back to back, then rest</span></span>
+                            </button>
+                          )}
                           {ex.track !== false && !isSoft(ex.name || '') && (
                             <button onClick={() => set((r) => { if (r.toFailure) delete r.toFailure; else r.toFailure = true; })} role="checkbox" aria-checked={!!ex.toFailure} data-plan-ex-failure
                               className="w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
@@ -4776,6 +4804,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                           </div>
                         </div>
                       )}
+                      {linked && <div className="mono text-[10px] uppercase tracking-wider text-violet-300 pl-[58px] pb-1 -mt-1" data-plan-superset-link>superset with ↓</div>}
                     </div>
                   );
                 })}
@@ -17681,7 +17710,7 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
     save(log, next);
   };
 
-  const updateSet = (exName, setIdx, field, value, restSec) => {
+  const updateSet = (exName, setIdx, field, value, restSec, holdRest) => {
     const prevReps = log[exName]?.[setIdx]?.reps;
 
     const next = { ...log };
@@ -17692,7 +17721,7 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
 
     // Auto-start rest timer when reps goes from empty → non-empty on today's
     // workout. Backfilling a previous day's reps shouldn't trigger it.
-    if (PREFS.restAuto && field === 'reps' && !prevReps && parseInt(value) > 0 && isToday) {
+    if (PREFS.restAuto && !holdRest && field === 'reps' && !prevReps && parseInt(value) > 0 && isToday) {
       startRest(restSec > 0 ? restSec : PREFS.restSec); // a set scheme brings its own rest time
     }
   };
@@ -18026,19 +18055,33 @@ function TodayView({ day, setDay, reassignDay, activeDate, setActiveDate, cycleV
             <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">{block.name}</div>
             <div className="h-px flex-1 bg-stone-800" />
           </div>
-          {block.exercises.map((ex) => (
-            <ExerciseCard
-              key={ex.name}
-              exercise={ex}
-              log={log[ex.name] || []}
-              history={history[ex.name] || []}
-              onUpdate={(setIdx, field, value, rest) => updateSet(ex.name, setIdx, field, value, rest)}
-              onFillWeight={(weight) => fillWeight(ex.name, weight, ex.sets)}
-              completed={!!completed[ex.name]}
-              onToggleComplete={() => toggleComplete(ex.name)}
-              phase={phase}
-            />
-          ))}
+          {planSupersetGroups(block.exercises).map((group) => {
+            const cards = group.map((i, k) => {
+              const ex = block.exercises[i];
+              // In a superset the rest timer waits for the last exercise of the round.
+              const holdRest = group.length > 1 && k < group.length - 1;
+              return (
+                <ExerciseCard
+                  key={ex.name}
+                  exercise={ex}
+                  log={log[ex.name] || []}
+                  history={history[ex.name] || []}
+                  onUpdate={(setIdx, field, value, rest) => updateSet(ex.name, setIdx, field, value, rest, holdRest)}
+                  onFillWeight={(weight) => fillWeight(ex.name, weight, ex.sets)}
+                  completed={!!completed[ex.name]}
+                  onToggleComplete={() => toggleComplete(ex.name)}
+                  phase={phase}
+                />
+              );
+            });
+            if (group.length < 2) return cards[0];
+            return (
+              <div key={`ss-${block.exercises[group[0]].name}`} className="mb-2 pl-2 border-l-2 border-violet-400/70" data-superset={group.length}>
+                <div className="mono text-[11px] uppercase tracking-wider text-violet-300 mb-1.5">Superset · one set of each back to back, then rest</div>
+                {cards}
+              </div>
+            );
+          })}
         </div>
       ))}
 
