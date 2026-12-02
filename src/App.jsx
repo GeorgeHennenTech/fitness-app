@@ -3500,8 +3500,6 @@ function applyAccentTheme(themeId) {
   root.setProperty('--accent', theme.rgb[400]);
   root.setProperty('--accent-hi', theme.rgb[300]);
   root.setProperty('--accent-lo', theme.rgb[500]);
-  // A deep shade of the accent, for accent-coloured text on light backgrounds.
-  root.setProperty('--accent-ink', theme.rgb[500].split(' ').map((v) => Math.round(Number(v) * 0.7)).join(' '));
 }
 
 function getSavedAccentTheme() {
@@ -3537,7 +3535,7 @@ const BACKGROUND_THEMES = [
 // text (100) becomes the darkest, the dimmest (700) becomes the lightest.
 const _TEXT_LIGHT_MAP = {
   50: '12 10 9', 100: '28 25 23', 200: '41 37 36', 300: '68 64 60', 400: '87 83 78',
-  500: '120 113 108', 600: '168 162 158', 700: '214 211 209',
+  500: '120 113 108', 600: '168 162 158', 700: '176 170 166',
 };
 const _BG_SHADE_KEY = { 950: 'page', 900: 'card', 800: 'border' };
 const _BG_SHADES = [950, 900, 800];
@@ -3565,6 +3563,11 @@ function _bgCss(theme) {
     css += `.to-stone-${shade}{--tw-gradient-to:rgb(${rgb}) var(--tw-gradient-to-position)!important}`;
     css += `.to-stone-${shade}\\/40{--tw-gradient-to:rgb(${rgb} / 0.4) var(--tw-gradient-to-position)!important}`;
     css += `.divide-stone-${shade}>:not([hidden])~:not([hidden]){border-color:rgb(${rgb})!important}`;
+    // See-through gradients (from-stone-900/60 …) follow the theme too, or they stay dark grey on a light page.
+    for (const op of [10, 20, 30, 40, 50, 60, 70, 80, 90]) {
+      css += `.from-stone-${shade}\\/${op}{--tw-gradient-from:rgb(${rgb} / ${op / 100}) var(--tw-gradient-from-position)!important;--tw-gradient-to:rgb(${rgb} / 0) var(--tw-gradient-to-position)!important}`;
+      css += `.to-stone-${shade}\\/${op}{--tw-gradient-to:rgb(${rgb} / ${op / 100}) var(--tw-gradient-to-position)!important}`;
+    }
   }
   // Light themes: invert the text ramp so text is readable on a light page.
   if (theme.light) {
@@ -3579,12 +3582,13 @@ function _bgCss(theme) {
       }
     }
     css += `.placeholder-stone-600::placeholder,.placeholder-stone-500::placeholder{color:rgb(168 162 158)!important}`;
-    // Pale coloured text (amber, emerald, sky…) is made for dark cards. On a light page
-    // it becomes the deep shade of the same colour; amber follows the accent you chose.
-    const INK = { amber: 'var(--accent-ink)', emerald: '4 120 87', green: '21 128 61', sky: '3 105 161', blue: '29 78 216', violet: '109 40 217', rose: '190 18 60', red: '185 28 28', orange: '194 65 12' };
-    for (const [c, ink] of Object.entries(INK)) for (const shade of [200, 300, 400]) for (const op of [null, 60, 70, 80, 90]) for (const [vp, vpseudo] of [['', ''], ['hover\\:', ':hover']]) {
+    // The palest tints (sky-200, emerald-200…) are near-white, so on a light page they
+    // vanish. Only those move, to the normal shade of the same colour; amber-200 uses
+    // your accent. Every other coloured text keeps its usual colour.
+    const PALE = { sky: '14 165 233', emerald: '16 185 129', rose: '244 63 94', violet: '139 92 246', amber: 'var(--accent)' };
+    for (const [c, rgb] of Object.entries(PALE)) for (const op of [null, 60, 70, 80, 90]) {
       const opClass = op == null ? '' : `\\/${op}`, opVal = op == null ? '' : ` / ${op / 100}`;
-      css += `html[data-light="1"] .${vp}text-${c}-${shade}${opClass}${vpseudo}{color:rgb(${ink}${opVal})!important}`;
+      css += `html[data-light="1"] .text-${c}-200${opClass}{color:rgb(${rgb}${opVal})!important}`;
     }
     // Note: text-stone-950 (dark text on accent buttons) is intentionally left
     // untouched — it sits on colored buttons and stays readable.
