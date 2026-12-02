@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle } from 'lucide-react';
+import { Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -4120,6 +4120,27 @@ function planFolders(entries, extra) {
 // Small immutable edits used by the builder.
 function planEdit(data, day, fn) { const next = JSON.parse(JSON.stringify(data)); fn(next[day]); return next; }
 function planMove(list, from, to) { if (to < 0 || to >= list.length) return list; const a = [...list]; const [x] = a.splice(from, 1); a.splice(to, 0, x); return a; }
+// Move one exercise to another spot, in the same block or a different one. toIdx is the
+// slot in the target block counted before the move (0 = top, length = bottom).
+// Supersets: the moved exercise leaves its old superset (the one above it keeps its link
+// only if the chain still goes on), and dropping it inside a superset makes it part of it.
+function planMoveExercise(blocks, fromBlock, fromIdx, toBlock, toIdx) {
+  const src = blocks?.[fromBlock]?.exercises, dst = blocks?.[toBlock]?.exercises;
+  if (!Array.isArray(src) || !Array.isArray(dst) || fromIdx < 0 || fromIdx >= src.length) return blocks;
+  let at = Math.max(0, Math.min(Math.round(Number(toIdx) || 0), dst.length));
+  if (fromBlock === toBlock && (at === fromIdx || at === fromIdx + 1)) return blocks;
+  const out = blocks.map((b, i) => (i === fromBlock || i === toBlock) ? { ...b, exercises: b.exercises.map((e) => ({ ...e })) } : b);
+  const from = out[fromBlock].exercises;
+  const [ex] = from.splice(fromIdx, 1);
+  if (fromIdx > 0 && from[fromIdx - 1]?.ssNext && !ex.ssNext) delete from[fromIdx - 1].ssNext;
+  delete ex.ssNext;
+  if (fromBlock === toBlock && at > fromIdx) at -= 1;
+  const to = out[toBlock].exercises;
+  if (at > 0 && at < to.length && to[at - 1]?.ssNext) ex.ssNext = true;
+  to.splice(at, 0, ex);
+  for (const b of [out[fromBlock], out[toBlock]]) { const l = b.exercises[b.exercises.length - 1]; if (l?.ssNext) delete l.ssNext; }
+  return out;
+}
 // Copy one day's whole session onto another day.
 function planCopyDay(data, from, to) {
   const next = JSON.parse(JSON.stringify(data));
@@ -4715,6 +4736,52 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const style = PLAN_TYPE_STYLE[d.type] || PLAN_TYPE_STYLE.rest;
   const edit = (fn) => setData((cur) => planEdit(cur, day, fn));
   const goDay = (i) => { setDay(i); setOpenEx(null); setDayOpts(false); };
+  // Drag an exercise by its grip to a new spot, in its own block or another one. Pointer
+  // events so it works with a finger on iPhone; the page scrolls when you hold near an edge.
+  const dragRef = useRef(null);
+  const [drag, setDrag] = useState(null);         // { bi, ei, over: { bi, at } } while dragging
+  const dragTarget = (y) => {
+    let best = null, dist = Infinity;
+    for (const el of document.querySelectorAll('[data-plan-block]')) {
+      const r = el.getBoundingClientRect(); const dd = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (dd < dist) { dist = dd; best = el; }
+    }
+    if (!best) return null;
+    let at = 0;
+    for (const row of best.querySelectorAll('[data-plan-exercise]')) { const r = row.getBoundingClientRect(); if (y > r.top + r.height / 2) at++; }
+    return { bi: Number(best.dataset.planBlock), at };
+  };
+  const dragOver = () => {
+    const st = dragRef.current; if (!st) return;
+    const o = dragTarget(st.y);
+    if (o && (o.bi !== st.over?.bi || o.at !== st.over?.at)) { st.over = o; setDrag({ bi: st.bi, ei: st.ei, over: o }); }
+  };
+  const dragStart = (e, bi, ei) => {
+    if (e.button) return;
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* old browsers */ }
+    let sc = e.currentTarget.parentElement;
+    while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if ((o === 'auto' || o === 'scroll') && sc.scrollHeight > sc.clientHeight) break; sc = sc.parentElement; }
+    const st = { bi, ei, y: e.clientY, sc: sc && sc !== document.body ? sc : null, raf: 0, over: null };
+    dragRef.current = st; setOpenEx(null); setDrag({ bi, ei, over: null });
+    const tick = () => {
+      const cur = dragRef.current; if (cur !== st) return;
+      const box = st.sc ? st.sc.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const edge = 80; let v = 0;
+      if (st.y < box.top + edge) v = -Math.ceil((box.top + edge - st.y) / 6);
+      else if (st.y > box.bottom - edge) v = Math.ceil((st.y - box.bottom + edge) / 6);
+      if (v) { if (st.sc) st.sc.scrollTop += v; else window.scrollBy(0, v); dragOver(); }
+      st.raf = requestAnimationFrame(tick);
+    };
+    st.raf = requestAnimationFrame(tick);
+  };
+  const dragMove = (e) => { const st = dragRef.current; if (!st) return; st.y = e.clientY; dragOver(); };
+  const dragEnd = (cancel) => {
+    const st = dragRef.current; if (!st) return;
+    cancelAnimationFrame(st.raf); dragRef.current = null; setDrag(null);
+    if (!cancel && st.over) edit((x) => { x.blocks = planMoveExercise(x.blocks, st.bi, st.ei, st.over.bi, st.over.at); });
+  };
+  const dropAt = drag?.over && !(drag.over.bi === drag.bi && (drag.over.at === drag.ei || drag.over.at === drag.ei + 1)) ? drag.over : null;
   const setType = (type) => edit((x) => {
     x.type = type;
     if (!String(x.name || '').trim() || ['Rest', 'Lift', 'Cardio'].includes(x.name)) x.name = planBlankDay(type).name;
@@ -4842,9 +4909,18 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                   const ramp = planRampClean(ex.ramp, ex.sets, today());
                   const ssLabel = planSupersetLabels(b.exercises)[ei];
                   const linked = ex.ssNext === true && ei < b.exercises.length - 1;
+                  const dragging = drag && drag.bi === bi && drag.ei === ei;
+                  const lineTop = dropAt?.bi === bi && dropAt.at === ei, lineBottom = dropAt?.bi === bi && dropAt.at === b.exercises.length && ei === b.exercises.length - 1;
                   return (
-                    <div key={ei} className={`${linked ? '' : 'border-b border-stone-800 last:border-b-0'} ${ssLabel ? 'border-l-2 border-l-violet-400' : ''} ${isOpen ? 'bg-stone-900' : ''}`} data-plan-exercise={ei} data-plan-superset={ssLabel}>
-                      <button onClick={() => setOpenEx(isOpen ? null : key)} aria-expanded={isOpen} data-plan-ex-toggle className="w-full flex items-center gap-3 p-2.5 text-left">
+                    <div key={ei} className={`relative ${linked ? '' : 'border-b border-stone-800 last:border-b-0'} ${ssLabel ? 'border-l-2 border-l-violet-400' : ''} ${isOpen ? 'bg-stone-900' : ''} ${dragging ? 'opacity-40' : ''}`} data-plan-exercise={ei} data-plan-superset={ssLabel}>
+                      {(lineTop || lineBottom) && <div className={`absolute left-0 right-0 h-[3px] z-10 pointer-events-none ${lineTop ? 'top-0' : 'bottom-0'}`} style={{ background: 'rgb(var(--accent))' }} data-plan-drop-line />}
+                      <div className="flex items-stretch">
+                      <span onPointerDown={(e) => dragStart(e, bi, ei)} onPointerMove={dragMove} onPointerUp={() => dragEnd(false)} onPointerCancel={() => dragEnd(true)}
+                        role="button" aria-label={`Drag ${ex.name || 'exercise'} to move it`} data-plan-ex-grip
+                        className={`shrink-0 flex items-center pl-2 pr-0.5 select-none ${dragging ? 'text-stone-200 cursor-grabbing' : 'text-stone-600 cursor-grab'}`} style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}>
+                        <GripVertical size={18} />
+                      </span>
+                      <button onClick={() => setOpenEx(isOpen ? null : key)} aria-expanded={isOpen} data-plan-ex-toggle className="flex-1 min-w-0 flex items-center gap-3 p-2.5 pl-1.5 text-left">
                         <ExerciseThumb name={ex.name} size="w-11 shrink-0" />
                         <span className="min-w-0 flex-1">
                           <span className={`block text-sm font-medium leading-tight truncate ${ex.name ? 'text-stone-100' : 'text-stone-600'}`}>{ssLabel && <span className="mono text-[10px] text-violet-300 border border-violet-400/50 rounded px-1 mr-1.5 align-middle">{ssLabel}</span>}{ex.name || 'Name this exercise'}</span>
@@ -4853,6 +4929,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                         {ex.ramp && <TrendingUp size={14} className="text-emerald-400 shrink-0" />}
                         <ChevronDown size={16} className={`text-stone-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                       </button>
+                      </div>
                       {isOpen && (
                         <div className="px-2.5 pb-3 space-y-3" data-plan-ex-options>
                           <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => set((r) => { r.name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={field} />
@@ -5017,10 +5094,11 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                           </div>
                         </div>
                       )}
-                      {linked && <div className="mono text-[10px] uppercase tracking-wider text-violet-300 pl-[58px] pb-1 -mt-1" data-plan-superset-link>superset with ↓</div>}
+                      {linked && <div className="mono text-[10px] uppercase tracking-wider text-violet-300 pl-[82px] pb-1 -mt-1" data-plan-superset-link>superset with ↓</div>}
                     </div>
                   );
                 })}
+                {drag && !(b.exercises || []).length && <div className={`m-2 rounded-lg border border-dashed py-3 text-center text-[12px] ${dropAt?.bi === bi ? 'text-stone-100' : 'border-stone-700 text-stone-500'}`} style={dropAt?.bi === bi ? { borderColor: 'rgb(var(--accent))' } : undefined} data-plan-drop-empty>Drop here</div>}
                 <div className="flex items-stretch">
                   <button onClick={() => setPickFor(bi)} data-plan-add-exercise className="flex-1 py-3 text-[13px] font-semibold text-amber-300 flex items-center justify-center gap-1.5"><BookMarked size={14} /> Add from the library</button>
                   <button onClick={() => { edit((x) => { x.blocks[bi].exercises.push(x.type === 'cardio' ? { name: '', sets: 1, reps: '20 min' } : { name: '', sets: 3, reps: '10-12' }); }); setOpenEx(`${bi}:${(b.exercises || []).length}`); }} data-plan-add-blank className="px-3 text-[12px] text-stone-400 border-l border-stone-800">Type one</button>

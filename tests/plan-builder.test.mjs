@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -265,4 +265,34 @@ test('the one-line summary of an exercise row', () => {
   assert.equal(P.planExerciseLine({}), '1 × 10');
 });
 
+
+test('dragging an exercise moves it within a block and between blocks', () => {
+  const ex = (name, more = {}) => ({ name, sets: 3, reps: '8-10', ...more });
+  const blocks = [{ name: 'A', exercises: [ex('a'), ex('b'), ex('c')] }, { name: 'B', exercises: [ex('x')] }, { name: 'Empty', exercises: [] }];
+  const names = (bs) => bs.map((b) => b.exercises.map((e) => e.name).join(''));
+  assert.deepEqual(names(P.planMoveExercise(blocks, 0, 0, 0, 3)), ['bca', 'x', '']);
+  assert.deepEqual(names(P.planMoveExercise(blocks, 0, 2, 0, 0)), ['cab', 'x', '']);
+  assert.deepEqual(names(P.planMoveExercise(blocks, 0, 0, 0, 2)), ['bac', 'x', '']);
+  assert.equal(P.planMoveExercise(blocks, 0, 1, 0, 1), blocks, 'dropping in place changes nothing');
+  assert.equal(P.planMoveExercise(blocks, 0, 1, 0, 2), blocks);
+  assert.deepEqual(names(P.planMoveExercise(blocks, 0, 1, 1, 0)), ['ac', 'bx', '']);
+  assert.deepEqual(names(P.planMoveExercise(blocks, 1, 0, 2, 0)), ['abc', '', 'x']);
+  assert.deepEqual(names(blocks), ['abc', 'x', ''], 'the original is untouched');
+  assert.equal(P.planMoveExercise(blocks, 0, 9, 1, 0), blocks);
+});
+
+test('dragging keeps supersets sensible', () => {
+  const ex = (name, ss) => (ss ? { name, ssNext: true } : { name });
+  const links = (b) => b.exercises.map((e) => e.name + (e.ssNext ? '+' : '')).join(' ');
+  let bs = P.planMoveExercise([{ exercises: [ex('a', 1), ex('b'), ex('c')] }], 0, 1, 0, 3);
+  assert.equal(links(bs[0]), 'a c b', 'pulling b out of a+b leaves a on its own');
+  bs = P.planMoveExercise([{ exercises: [ex('a', 1), ex('b', 1), ex('c'), ex('d')] }], 0, 1, 0, 4);
+  assert.equal(links(bs[0]), 'a+ c d b', 'pulling b out of a+b+c keeps a linked to c');
+  bs = P.planMoveExercise([{ exercises: [ex('a', 1), ex('b')] }, { exercises: [ex('x', 1), ex('y')] }], 1, 0, 0, 1);
+  assert.equal(links(bs[0]), 'a+ x+ b', 'dropping between a+b joins the superset'); assert.equal(links(bs[1]), 'y');
+  bs = P.planMoveExercise([{ exercises: [ex('a', 1), ex('b'), ex('c')] }], 0, 2, 0, 2);
+  assert.equal(links(bs[0]), 'a+ b c');
+  bs = P.planMoveExercise([{ exercises: [ex('a', 1), ex('b'), ex('c', 1), ex('d')] }], 0, 3, 0, 0);
+  assert.equal(links(bs[0]), 'd a+ b c', 'the last exercise never keeps a link');
+});
 console.log(`\n${n} plan builder tests passed`);
