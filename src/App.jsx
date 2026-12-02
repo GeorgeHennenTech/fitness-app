@@ -24425,7 +24425,7 @@ async function mealParseFreeText(text) {
   const list = JSON.parse(reply.slice(a, b + 1)).map((it) => ({ ...it, food: String(it?.food || '').replace(/\s*\[mine\]\s*$/, '') }));
   return mealResolveParsed(list, MEAL_FOODS, others);
 }
-const MEAL_FROM_LABEL = { saved: 'saved food', log: 'your log', 'built-in': 'built-in list', estimate: 'AI estimate' };
+const MEAL_FROM_LABEL = { saved: 'saved food', log: 'your log', 'built-in': 'built-in list', estimate: 'AI estimate', published: 'restaurant numbers' };
 const mealFmt = (n) => Math.round(n).toLocaleString();
 
 function MealBar({ label, unit, eaten, projected, range }) {
@@ -24752,6 +24752,21 @@ function MealTreeView({ day, activeDate }) {
     }
   };
 
+  // A restaurant order: the app searches for the restaurant's published numbers, one line per item.
+  const readFreeRestaurant = async () => {
+    const text = (free?.text || '').trim();
+    if (!text) return;
+    setFree((f) => ({ ...f, busy: true, error: '', items: null, unknown: [], sources: [], lookupNote: '' }));
+    try {
+      const data = await apiJson('/api/estimate-meal', { mode: 'restaurant', text });
+      if (!Array.isArray(data.items) || !data.items.length) throw new Error('Could not find that order. Name the restaurant and each item, with sizes.');
+      const items = data.items.map((i) => ({ food: i.name, servings: 1, per: { cal: i.cal || 0, protein: i.protein || 0, carbs: i.carbs || 0, fat: i.fat || 0 }, from: i.source === 'published' ? 'published' : 'estimate', serving: [i.portion, i.source === 'published' ? 'published' : 'estimated'].filter(Boolean).join(' · ') }));
+      setFree((f) => (f ? { ...f, busy: false, items, unknown: [], label: data.name || '', sources: Array.isArray(data.sources) ? data.sources.filter((x) => /^https?:\/\//.test(x?.url || '')) : [], lookupNote: data.note || (data.confidence === 'high' ? `From ${data.restaurant || 'the restaurant'}'s published numbers.` : '') } : f));
+    } catch (e) {
+      setFree((f) => (f ? { ...f, busy: false, error: e.message || String(e) } : f));
+    }
+  };
+
   if (!loaded) return null;
   // A photo of what you ate: the AI breaks it into items, each counted as one serving you can scale or remove.
   const readFreePhoto = async (file) => {
@@ -24930,6 +24945,15 @@ function MealTreeView({ day, activeDate }) {
                       <button onClick={readFree} disabled={free.busy || !free.text.trim()} data-meal-free-read className="mt-2 w-full bg-stone-800 text-stone-100 text-sm font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
                         {free.busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Read it
                       </button>
+                      <button onClick={readFreeRestaurant} disabled={free.busy || !free.text.trim()} data-meal-free-restaurant className="mt-2 w-full bg-stone-900 border border-sky-400/40 text-sky-200 text-[13px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
+                        <Search size={14} /> It's from a restaurant: look up its numbers
+                      </button>
+                      <div className="text-[10px] text-stone-500 mt-1 leading-snug">Name the place and what you ordered, with sizes, e.g. "Chipotle chicken burrito bowl, white rice, black beans, cheese". Takes about 20 seconds.</div>
+                      {(free.lookupNote || free.sources?.length > 0) && (
+                        <div className="text-[11px] text-stone-400 leading-snug mt-2" data-meal-free-sources>
+                          {free.lookupNote}{free.sources?.length > 0 && <> Numbers from: {free.sources.map((x, i) => <React.Fragment key={x.url}>{i > 0 && ', '}<a href={x.url} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline underline-offset-2">{x.host || 'source'}</a></React.Fragment>)}</>}
+                        </div>
+                      )}
                       <input ref={freeCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-meal-free-camera-input
                         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; readFreePhoto(f); }} />
                       <input ref={freeLibraryRef} type="file" accept="image/*" className="hidden" data-meal-free-library-input
@@ -29919,6 +29943,7 @@ function NutritionView({ day, activeDate, setActiveDate }) {
   const [estimateText, setEstimateText] = useState('');
   const [estimateError, setEstimateError] = useState(null);
   const [estimateNote, setEstimateNote] = useState('');
+  const [estimateSources, setEstimateSources] = useState([]); // pages a restaurant lookup took its numbers from
   // Per-ingredient breakdown behind an AI estimate — shown so the total is
   // auditable rather than a black box, and stored on the logged entry.
   const [estimateItems, setEstimateItems] = useState([]);
@@ -29987,6 +30012,7 @@ function NutritionView({ day, activeDate, setActiveDate }) {
     setEstimateMode('working');
     setEstimateError(null);
     setEstimateNote('');
+    setEstimateSources([]);
     setEstimateItems([]);
     setEstimateRange(null);
     setEstimateMicros(null);
@@ -30022,7 +30048,8 @@ function NutritionView({ day, activeDate, setActiveDate }) {
         carbs: String(data.carbs || ''),
         fat: String(data.fat || ''),
       });
-      setEstimateNote(data.note || '');
+      setEstimateNote(data.note || (body.mode === 'restaurant' && data.confidence === 'high' ? `From ${data.restaurant || 'the restaurant'}'s published numbers` : ''));
+      setEstimateSources(Array.isArray(data.sources) ? data.sources.filter((x) => /^https?:\/\//.test(x?.url || '')) : []);
       setEstimateItems(Array.isArray(data.items) ? data.items : []);
       setEstimateConfidence(data.confidence || null);
       setEstimateRange(data.range || null);
@@ -30988,6 +31015,14 @@ function NutritionView({ day, activeDate, setActiveDate }) {
                           Estimate
                         </button>
                       </div>
+                      <button
+                        onClick={() => runMealEstimate({ mode: 'restaurant', text: estimateText.trim() })}
+                        disabled={!estimateText.trim()} data-fuel-restaurant
+                        className="w-full mt-2 bg-stone-800 border border-sky-400/40 disabled:opacity-40 text-sky-200 rounded py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                      >
+                        <Search size={13} /> It's from a restaurant: look up its numbers
+                      </button>
+                      <div className="text-[10px] text-stone-500 mt-1 leading-snug">Name the place and what you ordered, with sizes. It searches for the restaurant's published nutrition and takes about 20 seconds.</div>
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 gap-1.5">
@@ -31027,6 +31062,11 @@ function NutritionView({ day, activeDate, setActiveDate }) {
                   <div className="mono text-[11px] text-amber-400/80 leading-snug mb-2 flex items-start gap-1.5">
                     <Sparkles size={10} className="shrink-0 mt-0.5" />
                     <span>{estimateNote} — confirm or tweak below.</span>
+                  </div>
+                )}
+                {estimateSources.length > 0 && (
+                  <div className="text-[11px] text-stone-400 leading-snug mb-2" data-fuel-sources>
+                    Numbers from: {estimateSources.map((x, i) => <React.Fragment key={x.url}>{i > 0 && ', '}<a href={x.url} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline underline-offset-2">{x.host || 'source'}</a></React.Fragment>)}
                   </div>
                 )}
 

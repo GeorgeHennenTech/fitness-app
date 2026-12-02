@@ -15,6 +15,9 @@
 //   Values are for ONE serving of each food (for a recipe: the whole ingredient
 //   list divided by `servings`).
 //
+// THIRD MODE — restaurant lookup: { mode: 'restaurant', text } searches the web
+// for the restaurant's published nutrition. See handleRestaurant below.
+//
 // items[] is the per-ingredient breakdown: each component with its estimated
 // weight and its own macros. Totals are RECOMPUTED server-side as the sum of
 // items, so the numbers the user sees always add up — that's the whole point
@@ -133,6 +136,7 @@ export default async function handler(req, res) {
   }
 
   if (req.body?.mode === 'micros') return handleMicros(req, res);
+  if (req.body?.mode === 'restaurant') return handleRestaurant(req, res);
 
   const { text, base64, mimeType, afterBase64 } = req.body || {};
   // Before/after mode: a second photo of the plate once the person has finished.
@@ -339,6 +343,136 @@ async function handleMicros(req, res) {
     return res.status(200).json({ results });
   } catch (e) {
     return res.status(502).json({ error: e?.message || 'Micronutrient estimate failed' });
+  }
+}
+
+// ── Restaurant lookup ───────────────────────────────────────────────────────
+// THIRD MODE (still one function): { mode: 'restaurant', text: "Chipotle
+// chicken burrito bowl, white rice, black beans, cheese" }
+//   → { name, restaurant, cal, protein, carbs, fat, items[], confidence, range,
+//       note, sources: [{ url, host }], searched }
+// The model searches the web for the restaurant's own published nutrition.
+// An item only counts as "published" when the page it cites is one the search
+// actually returned in this request; anything else is marked an estimate.
+const RESTAURANT_PROMPT = `You find the nutrition for ONE restaurant or fast-food order so it can be logged in a fitness tracker.
+
+Use web search to find the restaurant's own published nutrition (its website, nutrition PDF or nutrition calculator) for each item ordered. If the restaurant's own page cannot be found, use a well-known nutrition database page for that exact menu item. Only when neither turns up, estimate from similar items.
+
+Rules:
+- One line per thing ordered (sandwich, side, drink, sauce). 1 to 8 items.
+- Match the size and variant the person stated. If they did not state a size, use the standard or regular size and say so in "portion".
+- Apply customisations ("no cheese", "extra chicken", "double meat") by adding or removing the published numbers for that component when the restaurant publishes them; otherwise adjust by estimate and mark the item an estimate.
+- "source" is "published" ONLY when the numbers came from a page you read in this conversation's search results; put that page's exact URL in "url". Otherwise "source" is "estimate" and "url" is "". Never invent a URL.
+- Round calories, protein, carbs and fat to whole numbers. Use US menu values unless the person names another country.
+- "note": one short sentence on the biggest assumption (size assumed, item not found, regional menu). Empty string if none.
+- If the text is not a restaurant order, return {"restaurant":"","name":"","items":[],"note":"not a meal"}.
+
+When you have what you need, reply with STRICT JSON only, no markdown and no commentary:
+{
+  "restaurant": "chain name",
+  "name": "short name for the whole order",
+  "items": [
+    { "name": "menu item", "portion": "size or serving, e.g. 'medium' or '1 sandwich'", "cal": number, "protein": number, "carbs": number, "fat": number, "source": "published" | "estimate", "url": "https://..." }
+  ],
+  "note": "..."
+}`;
+
+function hostOf(url) {
+  try { return new URL(String(url)).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }
+}
+// Every page the search tool returned, from all the content blocks of a reply.
+export function searchedUrls(content) {
+  const out = [];
+  for (const b of content || []) {
+    // Pages the answer cites count too.
+    if (b?.type === 'text') for (const c of b.citations || []) if (c?.url) out.push(String(c.url));
+    if (b?.type !== 'web_search_tool_result' || !Array.isArray(b.content)) continue; // an error result is an object, not a list
+    for (const r of b.content) if (r?.type === 'web_search_result' && r.url) out.push(String(r.url));
+  }
+  return out;
+}
+// The model's JSON made safe to show. seen = pages the search really returned.
+// An item that cites a page from a site the search never returned is downgraded
+// to an estimate, so "published" always has a real page behind it.
+export function restaurantResult(parsed, seen, searched = true) {
+  const n = (v) => Math.max(0, Math.round(parseFloat(v) || 0));
+  const hosts = new Set((seen || []).map(hostOf).filter(Boolean));
+  const items = (Array.isArray(parsed?.items) ? parsed.items : []).map((i) => {
+    const url = /^https?:\/\//i.test(String(i?.url || '')) ? String(i.url) : '';
+    const published = i?.source === 'published' && !!url && hosts.has(hostOf(url));
+    return {
+      name: String(i?.name || '').trim(), grams: 0, portion: String(i?.portion || '').trim(),
+      cal: n(i?.cal), protein: n(i?.protein), carbs: n(i?.carbs), fat: n(i?.fat),
+      source: published ? 'published' : 'estimate', url: published ? url : '',
+      basis: published ? `published on ${hostOf(url)}` : 'estimated, no published page found',
+    };
+  }).filter((i) => i.name && (i.cal || i.protein || i.carbs || i.fat)).slice(0, 8);
+  const totals = items.reduce((a, i) => ({ cal: a.cal + i.cal, protein: a.protein + i.protein, carbs: a.carbs + i.carbs, fat: a.fat + i.fat }), { cal: 0, protein: 0, carbs: 0, fat: 0 });
+  const pub = items.filter((i) => i.source === 'published').length;
+  const confidence = items.length && pub === items.length ? 'high' : pub > 0 ? 'medium' : 'low';
+  const spread = { high: 0, medium: 0.1, low: 0.25 }[confidence];
+  const range = spread > 0 && items.length ? Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, [Math.round(v * (1 - spread)), Math.round(v * (1 + spread))]])) : null;
+  const sources = [...new Map(items.filter((i) => i.url).map((i) => [i.url, { url: i.url, host: hostOf(i.url) }])).values()];
+  const base = String(parsed?.note || '').trim();
+  const note = !items.length ? (base || 'not a meal')
+    : [base, !searched ? 'Web search was not available, so these are from memory.' : pub === 0 ? 'No published page was found, so these are estimates.' : pub < items.length ? `${items.length - pub} of ${items.length} items are estimates.` : ''].filter(Boolean).join(' ');
+  return { name: String(parsed?.name || '').trim(), restaurant: String(parsed?.restaurant || '').trim(), ...totals, confidence, range, note, items, micros: null, sources, searched: !!searched };
+}
+
+async function handleRestaurant(req, res) {
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  const text = String(req.body?.text || '').trim().slice(0, 1000);
+  if (!text) return res.status(400).json({ error: 'text required' });
+
+  const ask = async (messages, withSearch, signal) => fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({
+      model: 'claude-opus-4-8',
+      max_tokens: 4000,
+      system: RESTAURANT_PROMPT,
+      messages,
+      // Server-side web search: runs on Anthropic's side, results come back in the same reply.
+      // The basic variant is used on purpose: it returns every result page as its own block,
+      // which is what lets restaurantResult check that a cited page was really found.
+      ...(withSearch ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }] } : {}),
+    }),
+  });
+
+  // The function is allowed 60 s; stop at 50 so the person gets an answer either way.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 50000);
+  try {
+    let messages = [{ role: 'user', content: `The order:\n${text}\n\nFind the published nutrition and return the JSON.` }];
+    let searched = true; const seen = []; let data = null;
+    for (let turn = 0; turn < 4; turn++) {
+      let aiRes = await ask(messages, searched, ctrl.signal);
+      if (!aiRes.ok && searched && turn === 0) {
+        // Web search can be switched off for an API key. Fall back to the model's memory, and say so.
+        const errText = await aiRes.text();
+        if (aiRes.status !== 400 && aiRes.status !== 403) return res.status(aiRes.status).json({ error: `Anthropic API: ${errText.slice(0, 300)}` });
+        searched = false;
+        aiRes = await ask(messages, false, ctrl.signal);
+      }
+      if (!aiRes.ok) return res.status(aiRes.status).json({ error: `Anthropic API: ${(await aiRes.text()).slice(0, 300)}` });
+      data = await aiRes.json();
+      seen.push(...searchedUrls(data.content));
+      // A long search turn can pause; send the reply back unchanged and the model carries on.
+      if (data.stop_reason !== 'pause_turn') break;
+      messages = [...messages, { role: 'assistant', content: data.content }];
+    }
+    if (data?.stop_reason === 'refusal') return res.status(422).json({ error: 'The model declined this request.' });
+    const out = replyText(data);
+    if (!out) return res.status(500).json({ error: 'Empty response from model' });
+    let parsed;
+    try { parsed = parseLoose(out.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim()); }
+    catch { return res.status(500).json({ error: `Could not parse model response. First 200 chars: ${out.slice(0, 200)}` }); }
+    return res.status(200).json(restaurantResult(parsed, seen, searched));
+  } catch (e) {
+    if (e?.name === 'AbortError') return res.status(504).json({ error: 'The restaurant lookup took too long. Try again, or name fewer items.' });
+    return res.status(502).json({ error: e?.message || 'Restaurant lookup failed' });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
