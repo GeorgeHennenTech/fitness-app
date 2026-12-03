@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2 } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -786,6 +787,59 @@ function overloadFlags(lifts, histories, phase) {
   return out.sort((a, b) => (a.status === b.status ? b.streak - a.streak : a.status === 'dropping' ? -1 : 1));
 }
 // <<< OVERLOAD
+// >>> CHECKIN
+// The morning check-in and the streaks. Pure part, lifted by tests/checkin.test.mjs.
+// checkin:{date} = { at, wake: 'HH:MM', sleep: hours, energy: 1-5 }.
+const CHECKIN = { sleepGoal: 7, lowEnergy: 2, shortBy: 1.5, nights: 7, lowAvgBy: 1, lowNights: 3, minNights: 3, streakDays: 180 };
+function checkinClean(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw.wake ?? '').trim());
+  if (m && +m[1] < 24 && +m[2] < 60) out.wake = `${String(+m[1]).padStart(2, '0')}:${m[2]}`;
+  const sl = parseFloat(raw.sleep);
+  if (sl >= 0 && sl <= 16) out.sleep = Math.round(sl * 2) / 2;
+  const en = Math.round(Number(raw.energy));
+  if (en >= 1 && en <= 5) out.energy = en;
+  if (!Object.keys(out).length) return null;
+  out.at = Number(raw.at) > 0 ? Number(raw.at) : Date.now();
+  return out;
+}
+// A rough morning: well short of the sleep goal, or low energy.
+function checkinRough(ci, goal = CHECKIN.sleepGoal) {
+  if (!ci) return false;
+  return (ci.sleep != null && ci.sleep <= goal - CHECKIN.shortBy) || (ci.energy != null && ci.energy <= CHECKIN.lowEnergy);
+}
+function checkinDay(todayStr, n) { return new Date(Date.parse(`${todayStr}T12:00:00Z`) - n * 86400000).toISOString().slice(0, 10); }
+// Sleep over the last `nights` check-ins up to today. low: enough nights to judge, and the
+// average is an hour or more under the goal, or 3+ nights (and 40%+ of them) were well short.
+function sleepRecent(checkins, todayStr, goal = CHECKIN.sleepGoal, nights = CHECKIN.nights) {
+  const hrs = [];
+  for (let i = 0; i < nights; i++) { const s = checkins?.[checkinDay(todayStr, i)]?.sleep; if (s != null) hrs.push(s); }
+  const n = hrs.length;
+  const avg = n ? Math.round((hrs.reduce((t, x) => t + x, 0) / n) * 10) / 10 : null;
+  const short = hrs.filter((x) => x <= goal - CHECKIN.shortBy).length;
+  const low = n >= CHECKIN.minNights && (avg <= goal - CHECKIN.lowAvgBy || short >= Math.max(CHECKIN.lowNights, Math.ceil(n * 0.4)));
+  return { n, avg, short, low };
+}
+// Days in a row. status(date) → 'hit' | 'miss' | 'skip' (not due that day: neither counts nor breaks).
+// Walks back from yesterday; today only adds once it is hit, and never breaks the run.
+function streakRun(status, todayStr, max = CHECKIN.streakDays) {
+  let n = 0;
+  for (let i = 1; i <= max; i++) { const s = status(checkinDay(todayStr, i)); if (s === 'skip') continue; if (s !== 'hit') break; n++; }
+  if (status(todayStr) === 'hit') n++;
+  return n;
+}
+// How much of the day got done after good nights vs short ones. scores: { date: { did, total } }.
+function checkinCompare(checkins, scores, goal = CHECKIN.sleepGoal) {
+  const g = { days: 0, did: 0, total: 0 }, s = { days: 0, did: 0, total: 0 };
+  for (const [d, ci] of Object.entries(checkins || {})) {
+    const sc = scores?.[d]; if (ci?.sleep == null || !(sc?.total > 0)) continue;
+    const b = ci.sleep >= goal ? g : s; b.days++; b.did += sc.did; b.total += sc.total;
+  }
+  const pct = (b) => (b.total ? Math.round((b.did / b.total) * 100) : null);
+  return { good: { days: g.days, pct: pct(g) }, short: { days: s.days, pct: pct(s) } };
+}
+// <<< CHECKIN
 // The style and sides of one exercise, using the exercise library's movement pattern when it knows the lift.
 function exStyle(ex) { return overloadStyle(ex, EXERCISE_LIBRARY.find((l) => l.name === ex?.name)?.pattern); }
 function exOneSide(ex) { return overloadOneSide(ex); }
@@ -920,6 +974,119 @@ function useStreak() {
   }, [bust]);
 
   return streak;
+}
+
+// Morning check-ins: checkin:{date}, and checkin:settings = { sleepGoal }.
+const isCheckinKey = (k) => /^checkin:\d{4}-\d{2}-\d{2}$/.test(k);
+async function loadCheckins() {
+  const out = {};
+  for (const k of await storage.list('checkin:')) if (isCheckinKey(k)) { const v = checkinClean(await storage.get(k)); if (v) out[k.slice(8)] = v; }
+  return out;
+}
+async function loadSleepGoal() { const st = await storage.get('checkin:settings'); return Number(st?.sleepGoal) > 0 ? Number(st.sleepGoal) : CHECKIN.sleepGoal; }
+function useCheckins() {
+  const [state, setState] = useState({ map: null, goal: CHECKIN.sleepGoal });
+  useEffect(() => {
+    let on = true;
+    const load = async () => { const [map, goal] = await Promise.all([loadCheckins(), loadSleepGoal()]); if (on) setState({ map, goal }); };
+    load();
+    const h = (e) => { if (String(e.detail || '').startsWith('checkin:')) load(); };
+    window.addEventListener('sft:write', h);
+    return () => { on = false; window.removeEventListener('sft:write', h); };
+  }, []);
+  return state;
+}
+function sleepNow(map, goal, nights) { return map ? sleepRecent(map, today(), goal, nights) : null; }
+
+// Every streak, each on its own. Workout keeps its own rule (rest days count); a stretch counts
+// only on days it is in your program; the rest are daily. → [{ id, group, label, sub, n, doneToday }]
+async function computeAllStreaks() {
+  const t = today(), N = CHECKIN.streakDays;
+  const dates = new Set(Array.from({ length: N + 1 }, (_, i) => checkinDay(t, i)));
+  const byDate = async (prefix) => {
+    const out = {};
+    for (const k of await storage.list(prefix)) { const d = k.slice(prefix.length); if (dates.has(d)) out[d] = await storage.get(k); }
+    return out;
+  };
+  const [checkins, goal, anchor, stretchLogs, suppLogs, food, suppList, goals, workout, prog] = await Promise.all([
+    loadCheckins(), loadSleepGoal(), storage.get('cycle:anchor'), byDate('stretch:log:'), byDate('supplements:log:'), byDate('nutrition:'),
+    storage.get('supplements:list'), storage.get('goals:active'), computeStreak(), _stretchLoaded ? _stretchProg : loadStretchProgram(),
+  ]);
+  const typeOf = (d) => SCHEDULE[cycleDayFor(d, anchor)]?.type || 'rest';
+  const rows = [];
+  const add = (id, group, label, sub, status) => rows.push({ id, group, label, sub, n: streakRun(status, t), doneToday: status(t) === 'hit' });
+  add('checkin', 'habit', 'Morning check-in', 'Tapped Start my day', (d) => (checkins[d] ? 'hit' : 'miss'));
+  rows.push({ id: 'workout', group: 'habit', label: 'Workout', sub: 'Rest days and days off count', n: workout || 0 });
+  add('sleep', 'habit', `Sleep ${goal}+ hours`, 'From your check-in', (d) => (checkins[d]?.sleep != null && checkins[d].sleep >= goal ? 'hit' : 'miss'));
+  const list = Array.isArray(suppList) ? suppList : SUPP_DEFAULT;
+  if (suppClean(list).length) add('supps', 'habit', 'Supplements', 'Every one ticked', (d) => (suppProgress(list, suppLogs[d]?.done).all ? 'hit' : 'miss'));
+  const macros = goals?.macros || GOALS?.macros;
+  if (macros) {
+    add('protein', 'habit', 'Protein goal', 'Within 5% of your target', (d) => {
+      const m = macros[typeOf(d)] || macros.rest; const aim = parseFloat(m?.protein) || 0;
+      const got = (Array.isArray(food[d]) ? food[d] : []).reduce((a, e) => a + (parseFloat(e.protein) || 0), 0);
+      return aim > 0 && got >= aim * 0.95 ? 'hit' : 'miss';
+    });
+  }
+  if (prog?.routines) {
+    const names = [...new Set(Object.values(prog.routines).flat().map((it) => it?.name).filter(Boolean))];
+    for (const name of names) {
+      add(`stretch:${name}`, 'stretch', name, null, (d) => {
+        const parts = stretchRoutinesForDay(typeOf(d)).filter((pt) => (prog.routines[pt] || []).some((it) => it.name === name));
+        if (!parts.length) return 'skip';
+        const done = stretchLogs[d]?.done || {};
+        return parts.every((pt) => done[`${pt}:${name}`]) ? 'hit' : 'miss';
+      });
+    }
+    for (const r of rows) if (r.group === 'stretch') { const parts = Object.entries(prog.routines).filter(([, items]) => (items || []).some((it) => it.name === r.label)).map(([pt]) => STRETCH_WHEN.find(([w]) => w === pt)?.[1]).filter(Boolean); r.sub = parts.join(' · '); }
+  }
+  return rows;
+}
+
+function StreaksSheet({ onClose }) {
+  const { goal } = useCheckins();
+  const [rows, setRows] = useState(null);
+  useEffect(() => { let on = true; computeAllStreaks().then((r) => { if (on) setRows(r); }); return () => { on = false; }; }, [goal]);
+  const setGoal = (g) => storage.set('checkin:settings', { sleepGoal: Math.min(12, Math.max(4, g)) });
+  const Row = ({ r }) => (
+    <div className="flex items-center gap-3 py-2.5 border-t border-stone-800/70" data-streak={r.id}>
+      <Flame size={18} className={r.n > 0 ? 'text-amber-400' : 'text-stone-600'} fill={r.n > 0 ? 'currentColor' : 'none'} strokeWidth={r.n > 0 ? 1.5 : 2} />
+      <span className="flex-1 min-w-0"><span className="block text-[14px] text-stone-100 truncate">{r.label}</span>{r.sub && <span className="block text-[11px] text-stone-500 truncate">{r.sub}</span>}</span>
+      {r.doneToday && <span className="text-[10px] mono text-emerald-300 shrink-0">today ✓</span>}
+      <span className={`mono text-[18px] font-semibold tabular shrink-0 w-10 text-right ${r.n > 0 ? 'text-amber-400' : 'text-stone-600'}`} data-streak-n>{r.n}</span>
+    </div>
+  );
+  const habits = (rows || []).filter((r) => r.group === 'habit'), stretches = (rows || []).filter((r) => r.group === 'stretch');
+  return createPortal(
+    <div className="fixed inset-0 z-[70] bg-black/60 flex items-end justify-center" onClick={onClose} data-streaks>
+      <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto bg-stone-900 border border-stone-800 rounded-t-2xl px-4 pt-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-1">
+          <span className="display text-lg font-semibold text-stone-50">Streaks</span>
+          <button onClick={onClose} aria-label="Close" className="p-1.5 -mr-1.5 text-stone-400"><X size={20} /></button>
+        </div>
+        <div className="text-[12px] text-stone-500 leading-snug mb-2">Days in a row. Today counts once it's done, and an unfinished today never breaks a streak.</div>
+        {!rows ? <div className="text-[13px] text-stone-500 py-6 text-center">Counting…</div> : (
+          <>
+            {habits.map((r) => <Row key={r.id} r={r} />)}
+            {stretches.length > 0 && <>
+              <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mt-4 mb-1">Stretches</div>
+              {stretches.map((r) => <Row key={r.id} r={r} />)}
+              <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Each stretch counts only on days it's in your program, so days without it don't break it.</div>
+            </>}
+          </>
+        )}
+        <div className="flex items-center justify-between gap-3 mt-4 pt-3 border-t border-stone-800" data-streak-sleep-goal>
+          <span className="text-[13px] text-stone-300">Sleep goal</span>
+          <span className="flex items-center gap-1">
+            <button onClick={() => setGoal(goal - 0.5)} aria-label="Less sleep" className="w-8 h-8 rounded-md bg-stone-800 text-stone-200 flex items-center justify-center"><Minus size={14} /></button>
+            <span className="mono w-14 text-center text-[14px] text-stone-50">{goal} h</span>
+            <button onClick={() => setGoal(goal + 0.5)} aria-label="More sleep" className="w-8 h-8 rounded-md bg-stone-800 text-stone-200 flex items-center justify-center"><Plus size={14} /></button>
+          </span>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 const MILESTONES = [
@@ -6273,6 +6440,20 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
   );
 }
 
+// Workout: after a rough morning check-in, hold weights rather than chase a best.
+function CheckinNote({ date, session }) {
+  const { map, goal } = useCheckins();
+  const ci = map?.[date];
+  if (!ci || session?.type !== 'lift' || !checkinRough(ci, goal)) return null;
+  const why = [ci.sleep != null && ci.sleep <= goal - CHECKIN.shortBy && `${ci.sleep} h of sleep`, ci.energy != null && ci.energy <= CHECKIN.lowEnergy && `energy ${ci.energy}/5`].filter(Boolean).join(' and ');
+  return (
+    <div className="mb-3 rounded-xl border border-sky-400/40 bg-sky-400/5 px-3.5 py-2.5 text-[12px] text-stone-200 leading-snug" data-checkin-note>
+      <span className="flex items-center gap-1.5 text-sky-200 font-semibold mb-0.5"><Moon size={13} /> Rough morning: {why}</span>
+      Hold the weights you used last time instead of chasing a new best today. If it's bad, use Later or Can't today on the Day tab.
+    </div>
+  );
+}
+
 // Today: lifts that have stopped moving, with what to try next.
 function OverloadCard({ history, phase, todayNames }) {
   const [openName, setOpenName] = useState(null);
@@ -6283,6 +6464,8 @@ function OverloadCard({ history, phase, todayNames }) {
     return [...seen.values()];
   }, [SCHEDULE_RAW, SCHEDULE]);
   const flags = useMemo(() => overloadFlags(lifts, history, phase), [lifts, history, phase]);
+  const ckOv = useCheckins();
+  const slept = sleepNow(ckOv.map, ckOv.goal);
   const tracked = lifts.filter((l) => overloadSeries(history?.[l.name]).length >= OVERLOAD.stalled).length;
   if (!tracked) return null;
   const today = new Set(todayNames || []);
@@ -6333,6 +6516,7 @@ function OverloadCard({ history, phase, todayNames }) {
           );
         })}
       </div>
+      {slept?.low && <div className="mt-2 text-[12px] text-sky-200 leading-snug" data-overload-sleep><Moon size={12} className="inline mr-1 -mt-0.5" />Sleep has been short: {slept.avg} h a night on average over your last {slept.n} check-ins. Short sleep can stall lifts on its own, so fix that before changing the program.</div>}
       {ordered.length > 3 && <button onClick={() => setShown(!shown)} data-overload-more className="mt-2 text-[11px] text-stone-400 underline underline-offset-2">{shown ? 'Show fewer' : `Show all ${ordered.length}`}</button>}
       <div className="text-[10px] text-stone-500 mt-2 leading-snug">Lifts that progress by weight are flagged after {OVERLOAD.stalled} sessions and at least two weeks without beating their best on estimated 1RM, top weight, or reps at that weight. Lifts that progress by reps (laterals, curls, most cable and machine work) also count more total reps at the same weight, and are flagged after {OVERLOAD.reps.stalled} sessions and four weeks. Set which is which in the plan builder.{phase === 'cut' ? ' On a cut only a real drop is flagged.' : ''}</div>
     </div>
@@ -6415,6 +6599,18 @@ function SupplementsCard({ date, onChange, inline, editable }) {
   const [draft, setDraft] = useState({ name: '', dose: '' });
   useEffect(() => { storage.get('supplements:list').then((v) => setList(Array.isArray(v) ? suppClean(v) : SUPP_DEFAULT)); }, []);
   useEffect(() => { let on = true; setDone({}); storage.get(`supplements:log:${date}`).then((v) => { if (on) setDone(v?.done || {}); }); return () => { on = false; }; }, [date]);
+  // Ticked somewhere else (the morning card or the schedule row): follow along.
+  const changeRef = useRef(onChange); changeRef.current = onChange;
+  useEffect(() => {
+    const h = async (e) => {
+      if (e.detail !== `supplements:log:${date}` && e.detail !== 'supplements:list') return;
+      const [lv, dv] = await Promise.all([storage.get('supplements:list'), storage.get(`supplements:log:${date}`)]);
+      const l = Array.isArray(lv) ? suppClean(lv) : SUPP_DEFAULT, d = dv?.done || {};
+      setList(l); setDone(d); changeRef.current?.(suppProgress(l, d).all, suppProgress(l, d));
+    };
+    window.addEventListener('sft:write', h);
+    return () => window.removeEventListener('sft:write', h);
+  }, [date]);
   if (!list) return null;
   const saveList = async (next) => { const c = suppClean(next); setList(c); onChange?.(suppProgress(c, done).all, suppProgress(c, done)); await storage.set('supplements:list', c); };
   const tick = async (id) => { const next = { ...done }; if (next[id]) delete next[id]; else next[id] = true; setDone(next); onChange?.(suppProgress(list, next).all, suppProgress(list, next)); await storage.set(`supplements:log:${date}`, { done: next }); };
@@ -18576,6 +18772,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const [altDraft, setAltDraft] = useState({ title: '', mins: '' });
   const [note, setNote] = useState('');
   const [showDone, setShowDone] = useState(false);
+  const ck = useCheckins();
   const [justDone, setJustDone] = useState(null); // the item just ticked: it pops, then joins the done stack
   // What the meal plan on Food has each meal sized to, so meal rows can show it.
   const bodyGoals = useGoals();
@@ -18627,7 +18824,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const dayType = session?.type || 'rest';
   const conds = routineConds(dayType, L.workout || 'on');
   const items = routineDayItems(tpl, L, state.rules, conds, dayType);
-  const timed = routineTimes(items, tpl.start, L.delays);
+  const ci = ck.map?.[date] || null;
+  // The day starts when you said you woke up; locked items keep their time.
+  const timed = routineTimes(items, ci?.wake || tpl.start, L.delays);
   const linkedDone = (x) => !!((x.kind === 'meal' && x.slot && linked.meals[x.slot]) || (x.kind === 'workout' && linked.workout === 'done') || (x.kind === 'supps' && linked.supps));
   const done = {}; for (const x of timed) if (L.done?.[x.id] || linkedDone(x)) done[x.id] = true;
   const nw = routineNow(timed, isToday ? now : -1, done);
@@ -18641,6 +18840,15 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     if (!syncKey) return;
     saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of timed) if (linkedDone(x) && !d[x.id]) d[x.id] = { at: Date.now(), title: x.title, auto: true }; return { ...cur, done: d }; });
   }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // How much of the day got done, kept on the day so the review can compare mornings.
+  const liveNow = timed.filter((x) => !x.skipped && x.kind !== 'divider');
+  const scoreKey = log && date <= today() ? `${liveNow.filter((x) => done[x.id]).length}/${liveNow.length}` : '';
+  useEffect(() => {
+    if (!scoreKey) return;
+    const [did, total] = scoreKey.split('/').map(Number);
+    if (L.score?.did === did && L.score?.total === total) return;
+    saveLog((cur) => ({ ...cur, score: { did, total } }));
+  }, [scoreKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Meal sizes from rules go to the Meals tab for this date.
   useEffect(() => {
     if (!log || JSON.stringify(linked.sizes || {}) === sizesKey) return;
@@ -18716,6 +18924,16 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   // Change an item in this day's routine (and every routine, for an every-day item).
   const editTplItem = (id, fn) => setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => (t.id !== tpl.id ? t : { ...t, items: t.items.map((it) => { if (it.id !== id) return it; const c = { ...it }; fn(c); return c; }) })) }, tpl.id));
   const suppSet = (all, pr) => setLinked((cur) => ({ ...cur, supps: all, suppN: pr ? `${pr.n}/${pr.total}` : cur.suppN }));
+  const startDay = async (vals) => {
+    const c = checkinClean({ ...vals, at: ci?.at || Date.now() }); if (!c) return;
+    await storage.set(`checkin:${date}`, c);
+    // The first time: tick the wake-up item, since you just did it.
+    if (!ci) {
+      const wake = timed.filter((x) => x.kind === 'task' && /\bwak(e|ing)\b/i.test(x.title) && !done[x.id]);
+      if (wake.length) saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of wake) d[x.id] = { at: Date.now(), title: x.title }; return { ...cur, done: d }; });
+    }
+  };
+  const cmp = checkinCompare(ck.map || {}, Object.fromEntries(Object.entries({ ...past, [date]: L }).map(([d, l]) => [d, l?.score]).filter(([, v]) => v)), ck.goal);
   // Done items fold into one "n done" row (the one just ticked stays a moment, so you see it land).
   const doneN = timed.filter((x) => x.kind !== 'divider' && done[x.id]).length;
   const stackedIds = new Set(showDone ? [] : timed.filter((x) => x.kind !== 'divider' && done[x.id] && x.id !== open && x.id !== justDone && !(isToday && nw.cur?.id === x.id)).map((x) => x.id));
@@ -18745,6 +18963,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         </div>
         <button onClick={() => setActiveDate(addDays(date, 1))} aria-label="Next day" className="p-1.5 -mr-1.5 text-stone-400 shrink-0"><ChevronRight size={20} /></button>
       </div>
+
+      <StartDayCard date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} />
 
       {isToday && (() => {
         const head = nw.cur || nw.next;
@@ -18999,11 +19219,105 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           <div className="mt-2.5 space-y-2 text-[12px] text-stone-300">
             <div>{routineSpan(rv.mins)} of planned time done.{rv.todosLeft ? ` ${rv.todosLeft} to-do${rv.todosLeft === 1 ? ' stays' : 's stay'} on your list for tomorrow.` : ''}</div>
             {rv.missed.length > 0 && <div className="text-stone-400">Not done: {rv.missed.join(', ')}</div>}
+            {ci && <div data-day-review-morning>This morning: {[ci.sleep != null && `slept ${ci.sleep} h`, ci.energy && `energy ${ci.energy}/5`].filter(Boolean).join(', ')}. You did {rv.did} of {rv.total}.</div>}
+            {cmp.good.days >= 3 && cmp.short.days >= 3 && <div className="text-stone-400" data-day-review-compare>After {ck.goal}+ hours of sleep you finish {cmp.good.pct}% of your day on average ({cmp.good.days} days); after shorter nights, {cmp.short.pct}% ({cmp.short.days} days).</div>}
             <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="A line about today: what worked, what to change" data-day-review-note className={`${DAY_FIELD} text-[13px]`} />
             <button onClick={() => saveLog((cur) => ({ ...cur, review: { note: note.trim(), at: Date.now() } }))} data-day-review-save className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm">{L.review ? 'Update' : 'Save the day'}</button>
           </div>
         </details>
       )}
+    </div>
+  );
+}
+
+// Start my day: a quick check-in (when you woke, how you slept, energy), then the day at a glance.
+function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab, onSave }) {
+  const bodyGoals = useGoals();
+  const [draft, setDraft] = useState(null); // the form, while it is open
+  const [open, setOpen] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const [streaks, setStreaks] = useState(null);
+  useEffect(() => { setDraft(null); }, [date]);
+  useEffect(() => { if (!ci || !isToday) return undefined; let on = true; computeAllStreaks().then((r) => { if (on) setStreaks(r); }); return () => { on = false; }; }, [ci?.at, ci?.sleep, isToday]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!isToday && !ci) return null;
+  const nowHHMM = () => { const d = new Date(); return routineHHMM(Math.min(23 * 60 + 55, Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5)); };
+  const begin = () => setDraft({ wake: ci?.wake || nowHHMM(), sleep: ci?.sleep ?? goal, energy: ci?.energy ?? 3 });
+  const save = async () => { await onSave(draft); setDraft(null); setOpen(true); };
+
+  if (draft) {
+    return (
+      <div className="mb-3 rounded-xl border border-stone-800 bg-stone-900 px-3.5 py-3" data-day-checkin>
+        <div className="flex items-center gap-2 mb-2.5"><Sunrise size={16} className="text-amber-300" /><span className="text-[14px] font-semibold text-stone-50">{ci ? 'Edit your check-in' : 'Good morning'}</span></div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block"><span className={DAY_LABEL}>Woke up at</span>
+            <input type="time" value={draft.wake} onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, wake: v })); }} data-checkin-wake className={`${DAY_FIELD_FIT} w-[132px]`} /></label>
+          <div><span className={DAY_LABEL}>Slept</span>
+            <div className="flex items-center gap-1">
+              <button onClick={() => setDraft((d) => ({ ...d, sleep: Math.max(0, d.sleep - 0.5) }))} aria-label="Less sleep" className="w-9 h-9 rounded-md bg-stone-800 text-stone-200 flex items-center justify-center"><Minus size={14} /></button>
+              <span className="mono w-14 text-center text-[15px] text-stone-50" data-checkin-sleep>{draft.sleep} h</span>
+              <button onClick={() => setDraft((d) => ({ ...d, sleep: Math.min(16, d.sleep + 0.5) }))} aria-label="More sleep" className="w-9 h-9 rounded-md bg-stone-800 text-stone-200 flex items-center justify-center"><Plus size={14} /></button>
+            </div></div>
+        </div>
+        <div className="mt-3"><span className={DAY_LABEL}>Energy</span>
+          <div className="grid grid-cols-5 gap-1.5">{[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} onClick={() => setDraft((d) => ({ ...d, energy: n }))} aria-pressed={draft.energy === n} data-checkin-energy={n}
+              className={`py-2 rounded-lg text-[14px] mono border ${draft.energy === n ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{n}</button>
+          ))}</div>
+          <div className="flex justify-between text-[10px] text-stone-500 mt-1"><span>Drained</span><span>Great</span></div></div>
+        <div className="flex gap-2 mt-3">
+          <button onClick={save} data-checkin-save className="flex-1 bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">{ci ? 'Save' : 'Start my day'}</button>
+          <button onClick={() => setDraft(null)} className="px-4 text-[13px] text-stone-400">Cancel</button>
+        </div>
+      </div>
+    );
+  }
+  if (!ci) {
+    return (
+      <button onClick={begin} data-day-start className="w-full mb-3 rounded-xl border border-amber-400/40 bg-amber-400/[0.08] px-3.5 py-3 flex items-center gap-3 text-left">
+        <Sunrise size={22} className="text-amber-300 shrink-0" />
+        <span className="flex-1 min-w-0"><span className="block text-[15px] font-semibold text-stone-50">Start my day</span>
+          <span className="block text-[12px] text-stone-400 leading-snug">Sets your schedule to when you woke up, and logs sleep and energy.</span></span>
+        <ChevronRight size={18} className="text-stone-500 shrink-0" />
+      </button>
+    );
+  }
+  const m = bodyGoals?.macros?.[dayType] || bodyGoals?.macros?.rest;
+  const nEx = calendarDone(session, null).total;
+  const openTodos = (todos || []).filter((t) => !t.done);
+  const rough = checkinRough(ci, goal);
+  const top = (streaks || []).filter((r) => r.n > 0).sort((a, b) => b.n - a.n).slice(0, 4);
+  const line = (Icon, tone, text, action) => (
+    <div className="flex items-center gap-2.5 py-1.5">
+      <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: `rgb(${tone} / 0.16)`, color: `rgb(${tone})` }}><Icon size={14} /></span>
+      <span className="flex-1 min-w-0 text-[13px] text-stone-200 truncate">{text}</span>
+      {action}
+    </div>
+  );
+  const go = (tab, label) => <button onClick={() => goTab(tab)} className="shrink-0 text-[12px] text-amber-300 underline underline-offset-2">{label}</button>;
+  return (
+    <div className="mb-3 rounded-xl border border-stone-800 bg-stone-900" data-day-morning>
+      <div className="flex items-center gap-2 pl-3.5 pr-1.5 py-2">
+        <Sunrise size={15} className="text-amber-300 shrink-0" />
+        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex-1 min-w-0 text-left text-[12px] text-stone-300 truncate" data-day-morning-summary>
+          {ci.wake ? `Up at ${routineClock(routineMin(ci.wake))}` : 'Checked in'}{ci.sleep != null ? ` · slept ${ci.sleep} h` : ''}{ci.energy ? ` · energy ${ci.energy}/5` : ''}
+        </button>
+        <button onClick={begin} aria-label="Edit your check-in" data-day-morning-edit className="p-1.5 text-stone-500"><Pencil size={13} /></button>
+        <button onClick={() => setOpen(!open)} aria-label={open ? 'Hide your day' : 'Show your day'} className="p-1.5 text-stone-500"><ChevronDown size={15} className={`transition-transform ${open ? 'rotate-180' : ''}`} /></button>
+      </div>
+      {open && isToday && (
+        <div className="px-3.5 pb-3 border-t border-stone-800/70 pt-1.5" data-day-morning-plan>
+          {rough && <div className="my-1.5 rounded-lg border border-sky-400/40 bg-sky-400/5 px-2.5 py-2 text-[12px] text-stone-200 leading-snug" data-day-morning-rough><Moon size={12} className="inline text-sky-300 mr-1 -mt-0.5" />Rough morning. {session?.type === 'lift' ? 'On Workout, hold the weights you used last time instead of chasing a new best.' : 'Go easy where you can today.'}</div>}
+          {line(Dumbbell, DAY_KIND_TONE.workout, session?.type === 'rest' || !session ? 'Rest day' : `${session.name}${nEx ? ` · ${nEx} exercises` : ''}`, session?.type !== 'rest' && session ? go('today', 'Open') : null)}
+          {m && line(Utensils, DAY_KIND_TONE.meal, `${Math.round(parseFloat(m.cal) || 0)} kcal · ${Math.round(parseFloat(m.protein) || 0)} g protein`, go('food', 'Food'))}
+          {line(ListTodo, DAY_KIND_TONE.task, openTodos.length ? `${openTodos.length} to-do${openTodos.length === 1 ? '' : 's'}: ${openTodos.map((t) => t.text).join(', ')}` : 'No to-dos left', null)}
+          <div className="mt-1.5"><SupplementsCard date={date} /></div>
+          <div className="flex items-center gap-1.5 flex-wrap" data-day-morning-streaks>
+            {top.map((r) => <span key={r.id} className="flex items-center gap-1 text-[11px] rounded-full border border-amber-400/30 bg-amber-400/5 px-2 py-0.5 text-stone-200"><Flame size={11} className="text-amber-400" fill="currentColor" strokeWidth={1.5} />{r.label} <span className="mono text-amber-300">{r.n}</span></span>)}
+            <button onClick={() => setSheet(true)} data-day-morning-all-streaks className="text-[12px] text-amber-300 underline underline-offset-2 ml-auto">All streaks</button>
+          </div>
+        </div>
+      )}
+      {sheet && <StreaksSheet onClose={() => setSheet(false)} />}
     </div>
   );
 }
@@ -19493,6 +19807,7 @@ export default function FitnessTracker() {
 // Subtly pulses for a moment when the streak ticks up.
 function StreakBadge() {
   const streak = useStreak();
+  const [sheet, setSheet] = useState(false);
   const prevRef = useRef(streak);
   const [pulse, setPulse] = useState(false);
 
@@ -19511,7 +19826,8 @@ function StreakBadge() {
   const active = streak > 0;
 
   return (
-    <div
+    <>
+    <button onClick={() => setSheet(true)} aria-label="Streaks" data-streak-badge
       className={`flex items-center gap-1 px-2 py-1 rounded-full border transition-all ${
         active
           ? 'bg-amber-400/10 border-amber-400/40 shadow-[0_0_10px_-2px_rgba(251,191,36,0.5)]'
@@ -19528,7 +19844,9 @@ function StreakBadge() {
       <span className={`mono tabular text-xs font-semibold ${active ? 'text-amber-400' : 'text-stone-600'}`}>
         {streak}
       </span>
-    </div>
+    </button>
+    {sheet && <StreaksSheet onClose={() => setSheet(false)} />}
+    </>
   );
 }
 
@@ -20129,6 +20447,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       })()}
 
       {/* Progressive overload notes, right under the day's title */}
+      <CheckinNote date={activeDate} session={session} />
       <OverloadCard history={history} phase={phase} todayNames={(session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))} />
 
       {/* Save indicator */}
@@ -28378,6 +28697,9 @@ async function computeDeloadSignal() {
   else if (liftRate < DELOAD_GATE.liftRate) blockers.push(`workouts logged on ${liftLogged} of ${liftDays} lift days`);
   if (foodDays < DELOAD_GATE.foodDays) blockers.push(`meals logged on ${foodDays} of ${DELOAD_GATE.days} days`);
   else if (proteinRate < DELOAD_GATE.proteinRate) blockers.push(`protein averaging ${stats.proteinPct}% of target`);
+  const slept = sleepRecent(await loadCheckins(), t, await loadSleepGoal(), DELOAD_GATE.days);
+  stats.sleepAvg = slept.avg;
+  if (slept.low) blockers.push(`sleep averaging ${slept.avg} h a night over your last ${slept.n} check-ins`);
 
   // ── Per-lift trend ──
   const byLift = {};
