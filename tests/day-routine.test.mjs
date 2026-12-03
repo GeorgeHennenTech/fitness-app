@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -340,6 +340,41 @@ test('reminders: 15 minutes early, only for what is still to do', () => {
   assert.equal(r[1].body, 'Starts at 8:50am, in 15 minutes. Whey, Creatine.');
   // moved later: a new key, so it is reminded again at the new time
   assert.notEqual(R.routineReminders([t('Breakfast', 'meal', 450, 20)], '2026-12-02', {})[0].k, r[0].k);
+});
+
+test('notes: clean, which show on a day, daily turn, timed, prune', () => {
+  const N = R.routineNotesClean([
+    { id: 'k1', kind: 'keep', text: ' Nobody regrets the workout ' },
+    { id: 'k2', kind: 'keep', text: 'Sleep is training', at: '7:05' },
+    { id: 'k3', kind: 'keep', text: 'Eat the protein' },
+    { id: 'd', kind: 'today', text: 'Call pharmacy', from: '2026-12-03', at: '09:00' },
+    { id: 'u', kind: 'until', text: 'Deload week', from: '2026-12-01', until: '2026-12-05' },
+    { id: 't', kind: 'tick', text: 'Buy creatine', from: '2026-12-02' },
+    { id: 'x', kind: 'odd', text: '' },
+  ]);
+  assert.equal(N.length, 6);
+  assert.equal(N[0].text, 'Nobody regrets the workout');
+  assert.equal(N[1].at, '07:05');
+  const on = (d) => R.routineNotesFor(N, d).temp.map((n) => n.id);
+  assert.deepEqual(on('2026-12-03'), ['d', 'u', 't']);
+  assert.deepEqual(on('2026-12-04'), ['u', 't']);
+  assert.deepEqual(on('2026-12-06'), ['t']);
+  assert.deepEqual(on('2026-12-01'), ['u']);
+  // One permanent note a day, a different one each day; turn steps through them.
+  const picks = ['2026-12-03', '2026-12-04', '2026-12-05'].map((d) => R.routineNotesFor(N, d).pick.id);
+  assert.equal(new Set(picks).size, 3);
+  assert.equal(R.routineNotesFor(N, '2026-12-03', 1).pick.id, picks[1]);
+  assert.equal(R.routineNotesFor(N, '2026-12-03').keepN, 3);
+  // Ticked off: gone from that day on.
+  const T = N.map((n) => (n.id === 't' ? { ...n, done: '2026-12-04' } : n));
+  assert.deepEqual(R.routineNotesFor(T, '2026-12-04').temp.map((n) => n.id), ['u']);
+  // Timed: at its own time, permanent ones every day, temporary ones only while they show.
+  const r3 = R.routineNoteReminders(N, '2026-12-03');
+  assert.deepEqual(r3.map((r) => [r.k, r.min, r.start]), [['note:2026-12-03:k2:07:05', 425, 455], ['note:2026-12-03:d:09:00', 540, 570]]);
+  assert.equal(R.routineNoteReminders(N, '2026-12-04').length, 1);
+  // Ended over 30 days ago: dropped. Permanent notes stay.
+  assert.deepEqual(R.routineNotesPrune(N, '2027-01-02').map((n) => n.id), ['k1', 'k2', 'k3', 'd', 'u', 't']);
+  assert.deepEqual(R.routineNotesPrune(N, '2027-01-03').map((n) => n.id), ['k1', 'k2', 'k3', 'u', 't']);
 });
 
 console.log(`\n${n} day routine tests passed`);

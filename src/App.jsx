@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -853,6 +853,48 @@ function routineReminders(timed, date, done, lead = ROUTINE_REMIND.lead) {
     k: `${date}:${x.id}:${x.start}`, min: x.start - lead, start: x.start, title: x.title,
     body: `Starts at ${routineClock(x.start)}, in ${lead} minutes.${x.steps?.length ? ` ${x.steps.map((st) => st.text).join(', ')}.` : ''}`,
   }));
+}
+// Notes to yourself. kind: 'keep' (permanent: Today shows one a day, in turn), 'today' (that day
+// only), 'until' (through a date), 'tick' (until ticked off). `at` (HH:MM) also sends it as a
+// notification at that time, on each day the note shows.
+const ROUTINE_NOTE_KINDS = [['keep', 'Permanent'], ['today', 'Today only'], ['until', 'Until a date'], ['tick', 'Until ticked']];
+const ROUTINE_ISO = /^\d{4}-\d{2}-\d{2}$/;
+function routineNotesClean(raw) {
+  return (Array.isArray(raw) ? raw : []).map((n) => {
+    const kind = ROUTINE_NOTE_KINDS.some(([k]) => k === n?.kind) ? n.kind : 'keep';
+    const at = routineMin(n?.at);
+    const out = { id: String(n?.id || routineUid('n')), kind, text: String(n?.text ?? '').trim().slice(0, 500) };
+    if (kind !== 'keep' && ROUTINE_ISO.test(String(n?.from || ''))) out.from = n.from;
+    if (kind === 'until' && ROUTINE_ISO.test(String(n?.until || ''))) out.until = n.until;
+    if (kind === 'tick' && ROUTINE_ISO.test(String(n?.done || ''))) out.done = n.done;
+    if (at != null) out.at = routineHHMM(at);
+    return out;
+  }).filter((n) => n.text);
+}
+function routineDayNum(date) { const [y, m, d] = String(date).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); }
+function routineNoteOn(n, date) {
+  if (n.kind === 'keep') return true;
+  if (n.from && date < n.from) return false;
+  if (n.kind === 'today') return !!n.from && date === n.from;
+  if (n.kind === 'until') return !n.until || date <= n.until;
+  return !n.done || date < n.done;
+}
+// The day a temporary note stopped showing, or null while it still can.
+function routineNoteEnd(n) { return n.kind === 'today' ? n.from || null : n.kind === 'until' ? n.until || null : n.kind === 'tick' ? n.done || null : null; }
+// What Today shows: one permanent note (a different one each day; `turn` steps through the rest)
+// and every temporary note that is on for the date.
+function routineNotesFor(notes, date, turn = 0) {
+  const keep = (notes || []).filter((n) => n.kind === 'keep');
+  const i = keep.length ? (((routineDayNum(date) + turn) % keep.length) + keep.length) % keep.length : -1;
+  return { pick: i >= 0 ? keep[i] : null, keepN: keep.length, temp: (notes || []).filter((n) => n.kind !== 'keep' && routineNoteOn(n, date)) };
+}
+// Timed notes arrive at their own time (not early), sendable for 30 minutes after.
+function routineNoteReminders(notes, date) {
+  return (notes || []).filter((n) => n.at && routineNoteOn(n, date)).map((n) => { const min = routineMin(n.at); return { k: `note:${date}:${n.id}:${n.at}`, min, start: min + 30, title: 'Note', body: n.text }; });
+}
+// Temporary notes that ended over 30 days ago are dropped.
+function routineNotesPrune(notes, date) {
+  return (notes || []).filter((n) => { const e = n.kind === 'keep' ? null : routineNoteEnd(n); return !e || routineDayNum(date) - routineDayNum(e) <= 30; });
 }
 // <<< DAY ROUTINE
 // >>> OVERLOAD
@@ -18796,8 +18838,9 @@ function remindSupport() {
 }
 // The next few days, worked out the way Today does: your routine, rules, check-in, moves and ticks.
 async function remindPlan() {
-  const [raw, anchor, goal] = await Promise.all([storage.get('routine:state'), storage.get('cycle:anchor'), loadSleepGoal()]);
+  const [raw, anchor, goal, rawNotes] = await Promise.all([storage.get('routine:state'), storage.get('cycle:anchor'), loadSleepGoal(), storage.get('routine:notes')]);
   const state = routineStateClean(raw);
+  const notes = routineNotesClean(rawNotes);
   const now = Date.now(); const out = [];
   for (let i = 0; i < ROUTINE_REMIND.days; i++) {
     const date = addDays(today(), i);
@@ -18809,7 +18852,7 @@ async function remindPlan() {
     const start = ci?.wake || tpl.start;
     const timed = routineTimes(routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), start, L.delays), start, L.delays);
     const [y, m, d] = date.split('-').map(Number);
-    for (const r of routineReminders(timed, date, L.done)) {
+    for (const r of [...routineReminders(timed, date, L.done), ...routineNoteReminders(notes, date)]) {
       const st = new Date(y, m - 1, d, 0, r.start).getTime();
       if (st > now) out.push({ k: r.k, at: new Date(y, m - 1, d, 0, r.min).getTime(), start: st, title: r.title, body: r.body });
     }
@@ -19025,15 +19068,18 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   const [state, setStateRaw] = useState(null);
   const [goals, setGoalsRaw] = useState([]);
   const [todos, setTodosRaw] = useState([]);
+  const [notes, setNotesRaw] = useState([]);
   const [editTpl, setEditTpl] = useState(null);
   useEffect(() => {
     let on = true;
     (async () => {
-      const [st, g, t] = await Promise.all([storage.get('routine:state'), storage.get('routine:goals'), storage.get('routine:todos')]);
+      const [st, g, t, nt] = await Promise.all([storage.get('routine:state'), storage.get('routine:goals'), storage.get('routine:todos'), storage.get('routine:notes')]);
       if (!on) return;
       const clean = routineStateClean(st);
       setStateRaw(clean); if (!st) await storage.set('routine:state', clean);
       setGoalsRaw(routineGoalsClean(g)); setTodosRaw(routineTodosClean(t));
+      const ns = routineNotesPrune(routineNotesClean(nt), today());
+      setNotesRaw(ns); if (Array.isArray(nt) && ns.length !== nt.length) await storage.set('routine:notes', ns);
     })();
     return () => { on = false; };
   }, []);
@@ -19041,23 +19087,24 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   const setState = (fn) => setStateRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:state', next); return next; });
   const setGoals = (fn) => setGoalsRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:goals', next); return next; });
   const setTodos = (fn) => setTodosRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:todos', next); return next; });
+  const setNotes = (fn) => setNotesRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:notes', next); return next; });
   if (!state) return <div className="text-stone-500 text-sm py-10 text-center">Loading your day…</div>;
   return (
     <div data-day-view>
       <div className="flex items-center gap-5 mb-3 border-b border-stone-800" role="tablist" aria-label="Day sections">
-        {[['today', 'Today'], ['goals', 'Goals'], ['routines', 'Routines & rules']].map(([id, text]) => (
+        {[['today', 'Today'], ['goals', 'Goals & notes'], ['routines', 'Routines & rules']].map(([id, text]) => (
           <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} data-day-tab={id}
             className={`-mb-px pb-2 pt-0.5 text-[13px] border-b-2 ${view === id ? 'border-amber-400 text-stone-50 font-semibold' : 'border-transparent text-stone-500'}`}>{text}</button>
         ))}
       </div>
-      {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} goTab={goTab} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
-      {view === 'goals' && <DayGoals goals={goals} setGoals={setGoals} />}
+      {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} notes={notes} setNotes={setNotes} goTab={goTab} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
+      {view === 'goals' && <><DayNotes notes={notes} setNotes={setNotes} /><DayGoals goals={goals} setGoals={setGoals} /></>}
       {view === 'routines' && <DayRoutines state={state} setState={setState} editTpl={editTpl} setEditTpl={setEditTpl} />}
     </div>
   );
 }
 
-function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, goTab, onEdit }) {
+function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, notes, setNotes, goTab, onEdit }) {
   const isToday = date === today();
   const [log, setLogRaw] = useState(null);
   const [linked, setLinked] = useState({ meals: {}, workout: null, supps: false, suppN: '', sizes: {} });
@@ -19299,6 +19346,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         </div>
         <button onClick={() => setActiveDate(addDays(date, 1))} aria-label="Next day" className="p-1.5 -mr-1.5 text-stone-400 shrink-0"><ChevronRight size={20} /></button>
       </div>
+
+      <DayNotesCard notes={notes} setNotes={setNotes} date={date} />
 
       <StartDayCard date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} />
 
@@ -19735,6 +19784,127 @@ function DayTodos({ todos, setTodos, date, open = true, setOpen }) {
           </>}
         </div>
       )}
+    </div>
+  );
+}
+
+function dayNoteWhen(n) {
+  const t = n.at ? ` · ${routineClock(routineMin(n.at))}` : '';
+  if (n.kind === 'keep') return `Permanent${t}`;
+  if (n.kind === 'today') return `${n.from === today() ? 'Today only' : n.from ? `${fmtDate(n.from)} only` : 'One day'}${t}`;
+  if (n.kind === 'until') return `${n.until ? `Until ${fmtDate(n.until)}` : 'Until a date'}${t}`;
+  return `${n.done ? `Ticked ${fmtDate(n.done)}` : 'Until ticked'}${t}`;
+}
+
+// Top of Today: the temporary notes that are on, then one permanent note (tap for the next).
+function DayNotesCard({ notes, setNotes, date }) {
+  const [turn, setTurn] = useState(0);
+  useEffect(() => { setTurn(0); }, [date]);
+  const { pick, keepN, temp } = routineNotesFor(notes, date, turn);
+  if (!pick && !temp.length) return null;
+  const tick = (id) => setNotes((cur) => cur.map((n) => (n.id === id ? { ...n, done: today() } : n)));
+  return (
+    <div className="rounded-xl border border-stone-800 bg-stone-900 mb-3 overflow-hidden" data-day-notes>
+      {temp.map((n) => (
+        <div key={n.id} className="flex items-start gap-2.5 px-3 py-2 border-b border-stone-800 last:border-b-0" data-day-note={n.id}>
+          {n.kind === 'tick'
+            ? <button onClick={() => tick(n.id)} role="checkbox" aria-checked={false} aria-label={`${n.text}: tick off`} data-day-note-tick className="w-5 h-5 mt-0.5 rounded border border-stone-600 shrink-0" />
+            : <StickyNote size={16} className="text-amber-300 mt-0.5 shrink-0" />}
+          <div className="flex-1 min-w-0">
+            <div className="text-[13px] text-stone-100 whitespace-pre-wrap break-words">{n.text}</div>
+            <div className="text-[11px] text-stone-500">{dayNoteWhen(n)}</div>
+          </div>
+        </div>
+      ))}
+      {pick && (
+        <button onClick={() => setTurn((t) => t + 1)} disabled={keepN < 2} data-day-note-pick className="w-full text-left px-3 py-2.5 flex items-start gap-2.5">
+          <Sparkles size={16} className="text-amber-300 mt-0.5 shrink-0" />
+          <span className="flex-1 min-w-0">
+            <span className="block text-[13px] text-stone-100 italic whitespace-pre-wrap break-words">{pick.text}</span>
+            {keepN > 1 && <span className="block text-[11px] text-stone-500">Tap for another · {keepN} notes</span>}
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Goals & notes tab: write and manage notes.
+function DayNotes({ notes, setNotes }) {
+  const blank = { kind: 'keep', text: '', until: addDays(today(), 7), at: '' };
+  const [draft, setDraft] = useState(blank);
+  const [open, setOpen] = useState(null);
+  const [showEnded, setShowEnded] = useState(false);
+  const now = today();
+  const add = () => {
+    const text = draft.text.trim(); if (!text) return;
+    const n = { id: routineUid('n'), kind: draft.kind, text };
+    if (draft.kind !== 'keep') n.from = now;
+    if (draft.kind === 'until') n.until = draft.until && draft.until >= now ? draft.until : now;
+    if (draft.at) n.at = draft.at;
+    setNotes((cur) => [...cur, n]);
+    setDraft({ ...blank, kind: draft.kind });
+  };
+  const edit = (id, fn) => setNotes((cur) => cur.map((n) => (n.id === id ? fn({ ...n }) : n)));
+  const ended = notes.filter((n) => n.kind !== 'keep' && !routineNoteOn(n, now));
+  const live = notes.filter((n) => !ended.includes(n));
+  const row = (n) => {
+    const isOpen = open === n.id;
+    return (
+      <div key={n.id} className="border-b border-stone-800 last:border-b-0" data-day-notes-row={n.id}>
+        <button onClick={() => setOpen(isOpen ? null : n.id)} aria-expanded={isOpen} className="w-full flex items-center gap-2 px-3 py-2 text-left">
+          <span className="flex-1 min-w-0">
+            <span className="block text-[13px] text-stone-100 truncate">{n.text}</span>
+            <span className="block text-[11px] text-stone-500">{dayNoteWhen(n)}</span>
+          </span>
+          {n.at && <IcBell size={13} className="text-stone-500 shrink-0" />}
+          <ChevronDown size={14} className={`text-stone-600 transition-transform shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {isOpen && (
+          <div className="px-3 pb-3 space-y-2">
+            <textarea value={n.text} onChange={(e) => edit(n.id, (x) => ({ ...x, text: e.target.value }))} rows={2} aria-label="Note" className={`${DAY_FIELD} resize-none`} />
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+              <label className="block"><span className={DAY_LABEL}>Notify at</span><input type="time" value={n.at || ''} onChange={(e) => edit(n.id, (x) => { const c = { ...x }; if (e.target.value) c.at = e.target.value; else delete c.at; return c; })} className={`${DAY_FIELD} text-[13px]`} /></label>
+              {n.kind === 'until'
+                ? <label className="block"><span className={DAY_LABEL}>Until</span><input type="date" value={n.until || ''} onChange={(e) => edit(n.id, (x) => ({ ...x, until: e.target.value || x.until }))} className={`${DAY_FIELD} text-[13px]`} /></label>
+                : n.kind === 'tick' && n.done
+                  ? <button onClick={() => edit(n.id, (x) => { const c = { ...x }; delete c.done; return c; })} className="text-[12px] text-stone-300 border border-stone-800 rounded-md px-3 py-2">Untick</button>
+                  : <span />}
+              <button onClick={() => setNotes((cur) => cur.filter((x) => x.id !== n.id))} data-day-note-del className="text-[12px] text-rose-300 border border-stone-800 rounded-md px-3 py-2">Delete</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="mb-5" data-day-notes-edit>
+      <div className="flex items-center gap-1.5 mb-1.5 text-[11px] uppercase tracking-wider mono text-stone-400"><StickyNote size={13} /> Notes <span className="text-stone-600">{live.length}</span></div>
+      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-2" data-day-note-add>
+        <div className="ios-seg mb-2" role="tablist" aria-label="How long it shows">
+          {ROUTINE_NOTE_KINDS.map(([k, text]) => <button key={k} role="tab" aria-selected={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })} data-day-note-kind={k} className={`ios-seg-item text-[11px] ${draft.kind === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text}</button>)}
+        </div>
+        <textarea value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder={draft.kind === 'keep' ? 'e.g. Nobody regrets the workout.' : 'e.g. Call the pharmacy'} aria-label="Note" data-day-note-text className={`${DAY_FIELD} mb-2 resize-none`} />
+        <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+          <label className="block"><span className={DAY_LABEL}>Notify at (optional)</span><input type="time" value={draft.at} onChange={(e) => setDraft({ ...draft, at: e.target.value })} data-day-note-at className={`${DAY_FIELD} text-[13px]`} /></label>
+          {draft.kind === 'until'
+            ? <label className="block"><span className={DAY_LABEL}>Until</span><input type="date" value={draft.until} min={now} onChange={(e) => setDraft({ ...draft, until: e.target.value })} data-day-note-until className={`${DAY_FIELD} text-[13px]`} /></label>
+            : <span />}
+          <button onClick={add} data-day-note-add-btn className="bg-amber-400 text-stone-950 font-semibold rounded-md px-4 py-2 text-sm">Add</button>
+        </div>
+        <div className="text-[11px] text-stone-500 mt-2 leading-snug">{draft.kind === 'keep' ? 'Permanent notes take turns at the top of Today, one a day.' : 'Shows at the top of Today until it ends, then clears itself.'} A time sends it to your phone then, each day it shows (needs Reminders on).</div>
+      </div>
+      <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden">
+        {!live.length && <div className="text-[12px] text-stone-600 px-3 py-3">No notes yet.</div>}
+        {live.map(row)}
+      </div>
+      {ended.length > 0 && (
+        <div className="mt-2">
+          <button onClick={() => setShowEnded(!showEnded)} className="text-[12px] text-stone-400 underline underline-offset-2">{showEnded ? 'Hide' : 'Show'} {ended.length} ended</button>
+          {showEnded && <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden mt-2 opacity-70">{ended.map(row)}</div>}
+        </div>
+      )}
+      <div className="flex items-center gap-1.5 mt-5 -mb-1 text-[11px] uppercase tracking-wider mono text-stone-400"><Goal size={13} /> Goals</div>
     </div>
   );
 }
