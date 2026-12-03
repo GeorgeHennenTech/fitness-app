@@ -19109,7 +19109,7 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
         ))}
       </div>
       {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} notes={notes} setNotes={setNotes} goTab={goTab} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
-      {view === 'goals' && <><DayNotes notes={notes} setNotes={setNotes} /><DayGoals goals={goals} setGoals={setGoals} /></>}
+      {view === 'goals' && <DayGoalsNotes notes={notes} setNotes={setNotes} goals={goals} setGoals={setGoals} />}
       {view === 'routines' && <DayRoutines state={state} setState={setState} editTpl={editTpl} setEditTpl={setEditTpl} />}
     </div>
   );
@@ -19894,10 +19894,35 @@ function DayNotesCard({ notes, setNotes, date }) {
   );
 }
 
-// Goals & notes tab: write and manage notes.
+// Fields in the add/edit rows share one height, so time, date and buttons line up.
+const DAY_ROW_FIELD = `${DAY_FIELD} h-10 text-[13px]`;
+const DAY_ROW_BTN = 'h-10 rounded-md px-3 text-[12px] border border-stone-800 shrink-0';
+const DAY_ADD_BTN = 'h-10 bg-amber-400 text-stone-950 font-semibold rounded-md px-4 text-sm shrink-0';
+const DayAddOpen = ({ onClick, text, data }) => (
+  <button onClick={onClick} {...{ [data]: true }} className="w-full rounded-xl border border-dashed border-stone-700 text-stone-300 text-[13px] py-2.5 flex items-center justify-center gap-1.5 mb-3"><Plus size={14} /> {text}</button>
+);
+
+// Goals & notes tab: one list at a time.
+function DayGoalsNotes({ notes, setNotes, goals, setGoals }) {
+  const [part, setPart] = useState('notes');
+  const nNotes = notes.filter((n) => n.kind === 'keep' || routineNoteOn(n, today())).length;
+  const nGoals = goals.filter((g) => !g.done).length;
+  return (
+    <div>
+      <div className="ios-seg mb-3" role="tablist" aria-label="Goals or notes">
+        {[['notes', 'Notes', nNotes], ['goals', 'Goals', nGoals]].map(([k, text, n]) => (
+          <button key={k} role="tab" aria-selected={part === k} onClick={() => setPart(k)} data-day-gn={k} className={`ios-seg-item text-[13px] ${part === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text}{n ? ` · ${n}` : ''}</button>
+        ))}
+      </div>
+      {part === 'notes' ? <DayNotes notes={notes} setNotes={setNotes} /> : <DayGoals goals={goals} setGoals={setGoals} />}
+    </div>
+  );
+}
+
 function DayNotes({ notes, setNotes }) {
   const blank = { kind: 'keep', text: '', until: addDays(today(), 7), at: '' };
   const [draft, setDraft] = useState(blank);
+  const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState(null);
   const [showEnded, setShowEnded] = useState(false);
   const now = today();
@@ -19909,6 +19934,7 @@ function DayNotes({ notes, setNotes }) {
     if (draft.at) n.at = draft.at;
     setNotes((cur) => [...cur, n]);
     setDraft({ ...blank, kind: draft.kind });
+    setAdding(false);
   };
   const edit = (id, fn) => setNotes((cur) => cur.map((n) => (n.id === id ? fn({ ...n }) : n)));
   const ended = notes.filter((n) => n.kind !== 'keep' && !routineNoteOn(n, now));
@@ -19929,83 +19955,98 @@ function DayNotes({ notes, setNotes }) {
           <div className="px-3 pb-3 space-y-2">
             <textarea value={n.text} onChange={(e) => edit(n.id, (x) => ({ ...x, text: e.target.value }))} rows={2} aria-label="Note" className={`${DAY_FIELD} resize-none`} />
             <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-              <label className="block"><span className={DAY_LABEL}>Notify at</span><input type="time" value={n.at || ''} onChange={(e) => edit(n.id, (x) => { const c = { ...x }; if (e.target.value) c.at = e.target.value; else delete c.at; return c; })} className={`${DAY_FIELD} text-[13px]`} /></label>
+              <label className="block min-w-0"><span className={DAY_LABEL}>Remind at</span><input type="time" value={n.at || ''} onChange={(e) => edit(n.id, (x) => { const c = { ...x }; if (e.target.value) c.at = e.target.value; else delete c.at; return c; })} className={DAY_ROW_FIELD} /></label>
               {n.kind === 'until'
-                ? <label className="block"><span className={DAY_LABEL}>Until</span><input type="date" value={n.until || ''} onChange={(e) => edit(n.id, (x) => ({ ...x, until: e.target.value || x.until }))} className={`${DAY_FIELD} text-[13px]`} /></label>
+                ? <label className="block min-w-0"><span className={DAY_LABEL}>Until</span><input type="date" value={n.until || ''} onChange={(e) => edit(n.id, (x) => ({ ...x, until: e.target.value || x.until }))} className={DAY_ROW_FIELD} /></label>
                 : n.kind === 'tick' && n.done
-                  ? <button onClick={() => edit(n.id, (x) => { const c = { ...x }; delete c.done; return c; })} className="text-[12px] text-stone-300 border border-stone-800 rounded-md px-3 py-2">Untick</button>
+                  ? <button onClick={() => edit(n.id, (x) => { const c = { ...x }; delete c.done; return c; })} className={`${DAY_ROW_BTN} text-stone-300`}>Untick</button>
                   : <span />}
-              <button onClick={() => setNotes((cur) => cur.filter((x) => x.id !== n.id))} data-day-note-del className="text-[12px] text-rose-300 border border-stone-800 rounded-md px-3 py-2">Delete</button>
+              <button onClick={() => setNotes((cur) => cur.filter((x) => x.id !== n.id))} data-day-note-del className={`${DAY_ROW_BTN} text-rose-300`}>Delete</button>
             </div>
           </div>
         )}
       </div>
     );
   };
+  const typed = draft.text.trim().length > 0;
   return (
     <div className="mb-5" data-day-notes-edit>
-      <div className="flex items-center gap-1.5 mb-1.5 text-[11px] uppercase tracking-wider mono text-stone-400"><StickyNote size={13} /> Notes <span className="text-stone-600">{live.length}</span></div>
-      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-2" data-day-note-add>
-        <div className="ios-seg mb-2" role="tablist" aria-label="How long it shows">
-          {ROUTINE_NOTE_KINDS.map(([k, text]) => <button key={k} role="tab" aria-selected={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })} data-day-note-kind={k} className={`ios-seg-item text-[11px] ${draft.kind === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text}</button>)}
+      {live.length > 0
+        ? <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden mb-3">{live.map(row)}</div>
+        : !adding && <div className="text-[12px] text-stone-500 px-1 mb-3 leading-snug" data-day-notes-empty>No notes yet. They show at the top of Today; permanent ones take turns, one a day.</div>}
+      {!adding ? <DayAddOpen onClick={() => setAdding(true)} text="Add note" data="data-day-note-open" /> : (
+        <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-3" data-day-note-add>
+          <textarea autoFocus value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder={draft.kind === 'keep' ? 'e.g. Nobody regrets the workout.' : 'e.g. Call the pharmacy'} aria-label="Note" data-day-note-text className={`${DAY_FIELD} resize-none`} />
+          {typed && (
+            <>
+              <div className="ios-seg mt-2" role="tablist" aria-label="How long it shows">
+                {ROUTINE_NOTE_KINDS.map(([k, text]) => <button key={k} role="tab" aria-selected={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })} data-day-note-kind={k} className={`ios-seg-item text-[11px] ${draft.kind === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text}</button>)}
+              </div>
+              <div className={`grid ${draft.kind === 'until' ? 'grid-cols-2' : 'grid-cols-1'} gap-2 mt-2`}>
+                <label className="block min-w-0"><span className={DAY_LABEL}>Remind at</span><input type="time" value={draft.at} onChange={(e) => setDraft({ ...draft, at: e.target.value })} data-day-note-at className={DAY_ROW_FIELD} /></label>
+                {draft.kind === 'until' && <label className="block min-w-0"><span className={DAY_LABEL}>Until</span><input type="date" value={draft.until} min={now} onChange={(e) => setDraft({ ...draft, until: e.target.value })} data-day-note-until className={DAY_ROW_FIELD} /></label>}
+              </div>
+            </>
+          )}
+          <div className="flex justify-end gap-2 mt-2">
+            <button onClick={() => { setAdding(false); setDraft({ ...blank, kind: draft.kind }); }} className={`${DAY_ROW_BTN} text-stone-300`}>Cancel</button>
+            <button onClick={add} disabled={!typed} data-day-note-add-btn className={`${DAY_ADD_BTN} disabled:opacity-40`}>Add</button>
+          </div>
         </div>
-        <textarea value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder={draft.kind === 'keep' ? 'e.g. Nobody regrets the workout.' : 'e.g. Call the pharmacy'} aria-label="Note" data-day-note-text className={`${DAY_FIELD} mb-2 resize-none`} />
-        <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-          <label className="block"><span className={DAY_LABEL}>Notify at (optional)</span><input type="time" value={draft.at} onChange={(e) => setDraft({ ...draft, at: e.target.value })} data-day-note-at className={`${DAY_FIELD} text-[13px]`} /></label>
-          {draft.kind === 'until'
-            ? <label className="block"><span className={DAY_LABEL}>Until</span><input type="date" value={draft.until} min={now} onChange={(e) => setDraft({ ...draft, until: e.target.value })} data-day-note-until className={`${DAY_FIELD} text-[13px]`} /></label>
-            : <span />}
-          <button onClick={add} data-day-note-add-btn className="bg-amber-400 text-stone-950 font-semibold rounded-md px-4 py-2 text-sm">Add</button>
-        </div>
-        <div className="text-[11px] text-stone-500 mt-2 leading-snug">{draft.kind === 'keep' ? 'Permanent notes take turns at the top of Today, one a day.' : 'Shows at the top of Today until it ends, then clears itself.'} A time sends it to your phone then, each day it shows (needs Reminders on).</div>
-      </div>
-      <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden">
-        {!live.length && <div className="text-[12px] text-stone-600 px-3 py-3">No notes yet.</div>}
-        {live.map(row)}
-      </div>
+      )}
       {ended.length > 0 && (
-        <div className="mt-2">
+        <div>
           <button onClick={() => setShowEnded(!showEnded)} className="text-[12px] text-stone-400 underline underline-offset-2">{showEnded ? 'Hide' : 'Show'} {ended.length} ended</button>
           {showEnded && <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden mt-2 opacity-70">{ended.map(row)}</div>}
         </div>
       )}
-      <div className="flex items-center gap-1.5 mt-5 -mb-1 text-[11px] uppercase tracking-wider mono text-stone-400"><Goal size={13} /> Goals</div>
     </div>
   );
 }
 
 function DayGoals({ goals, setGoals }) {
   const [draft, setDraft] = useState({ kind: 'short', title: '', mins: '', due: '' });
+  const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState(null);
   const [showDone, setShowDone] = useState(false);
   const add = () => {
     const title = draft.title.trim(); if (!title) return;
     setGoals((cur) => [...cur, { id: routineUid('g'), kind: draft.kind, title, mins: routineMins(draft.mins), ...(draft.due ? { due: draft.due } : {}) }]);
     setDraft({ ...draft, title: '', mins: '', due: '' });
+    setAdding(false);
   };
   const edit = (id, fn) => setGoals((cur) => cur.map((g) => (g.id === id ? fn({ ...g }) : g)));
   const doneList = goals.filter((g) => g.done);
+  const typed = draft.title.trim().length > 0;
+  const addForm = !adding ? <DayAddOpen onClick={() => setAdding(true)} text="Add goal" data="data-day-goal-open" /> : (
+    <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-4" data-day-goal-add>
+      <div className="ios-seg mb-2" role="tablist" aria-label="Kind">
+        {ROUTINE_GOAL_KINDS.map(([k, text]) => <button key={k} role="tab" aria-selected={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })} data-day-goal-kind={k} className={`ios-seg-item text-[12px] ${draft.kind === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text.replace(' goals', '')}</button>)}
+      </div>
+      <input autoFocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder={draft.kind === 'long' ? 'e.g. Reach 200 lb lean' : draft.kind === 'short' ? 'e.g. Finish the resume' : 'e.g. Book the dentist'} aria-label="Goal" data-day-goal-title className={DAY_FIELD} />
+      {typed && (
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <label className="block min-w-0"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={draft.mins} onChange={(e) => setDraft({ ...draft, mins: e.target.value })} placeholder={String(ROUTINE_SUGGEST[draft.kind])} data-day-goal-mins className={DAY_ROW_FIELD} /></label>
+          <label className="block min-w-0"><span className={DAY_LABEL}>Due</span><input type="date" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} data-day-goal-due className={DAY_ROW_FIELD} /></label>
+        </div>
+      )}
+      <div className="flex justify-end gap-2 mt-2">
+        <button onClick={() => { setAdding(false); setDraft({ ...draft, title: '', mins: '', due: '' }); }} className={`${DAY_ROW_BTN} text-stone-300`}>Cancel</button>
+        <button onClick={add} disabled={!typed} data-day-goal-add-btn className={`${DAY_ADD_BTN} disabled:opacity-40`}>Add</button>
+      </div>
+    </div>
+  );
+  const openN = goals.filter((g) => !g.done).length;
   return (
     <div data-day-goals>
-      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-4" data-day-goal-add>
-        <div className="ios-seg mb-2" role="tablist" aria-label="Kind">
-          {ROUTINE_GOAL_KINDS.map(([k, text]) => <button key={k} role="tab" aria-selected={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })} data-day-goal-kind={k} className={`ios-seg-item text-[12px] ${draft.kind === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text.replace(' goals', '')}</button>)}
-        </div>
-        <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder={draft.kind === 'long' ? 'e.g. Reach 200 lb lean' : draft.kind === 'short' ? 'e.g. Finish the resume' : 'e.g. Book the dentist'} aria-label="Goal" data-day-goal-title className={`${DAY_FIELD} mb-2`} />
-        <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-          <label className="block"><span className={DAY_LABEL}>{draft.kind === 'win' ? 'Takes (min)' : 'Each session (min)'}</span><input type="number" inputMode="numeric" value={draft.mins} onChange={(e) => setDraft({ ...draft, mins: e.target.value })} placeholder={String(ROUTINE_SUGGEST[draft.kind])} data-day-goal-mins className={DAY_FIELD} /></label>
-          <label className="block"><span className={DAY_LABEL}>Due (optional)</span><input type="date" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} data-day-goal-due className={`${DAY_FIELD} text-[13px]`} /></label>
-          <button onClick={add} data-day-goal-add-btn className="bg-amber-400 text-stone-950 font-semibold rounded-md px-4 py-2 text-sm">Add</button>
-        </div>
-        <div className="text-[11px] text-stone-500 mt-2 leading-snug">Free-time blocks on the Today list suggest from these and your to-dos: what fits the time, what's due soonest, quick wins first.</div>
-      </div>
+      {!openN && !adding && <div className="text-[12px] text-stone-500 px-1 mb-3 leading-snug" data-day-goals-empty>No goals yet. Free-time blocks on Today suggest from these and your to-dos.</div>}
       {ROUTINE_GOAL_KINDS.map(([k, text]) => {
         const list = goals.filter((g) => g.kind === k && !g.done);
+        if (!list.length) return null;
         return (
           <div key={k} className="mb-4" data-day-goal-section={k}>
             <div className="flex items-center gap-1.5 mb-1.5 text-[11px] uppercase tracking-wider mono text-stone-400">{k === 'long' ? <Flag size={13} /> : k === 'short' ? <Goal size={13} /> : <Trophy size={13} />} {text} <span className="text-stone-600">{list.length}</span></div>
             <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden">
-              {!list.length && <div className="text-[12px] text-stone-600 px-3 py-3">None yet.</div>}
               {list.map((g) => {
                 const isOpen = open === g.id;
                 return (
@@ -20022,9 +20063,9 @@ function DayGoals({ goals, setGoals }) {
                       <div className="px-3 pb-3 space-y-2">
                         <input value={g.title} onChange={(e) => edit(g.id, (x) => ({ ...x, title: e.target.value }))} aria-label="Goal" className={DAY_FIELD} />
                         <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                          <label className="block"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={g.mins || ''} onChange={(e) => edit(g.id, (x) => ({ ...x, mins: routineMins(e.target.value) }))} className={DAY_FIELD} /></label>
-                          <label className="block"><span className={DAY_LABEL}>Due</span><input type="date" value={g.due || ''} onChange={(e) => edit(g.id, (x) => { const n = { ...x }; if (e.target.value) n.due = e.target.value; else delete n.due; return n; })} className={`${DAY_FIELD} text-[13px]`} /></label>
-                          <button onClick={() => setGoals((cur) => cur.filter((x) => x.id !== g.id))} className="text-[12px] text-rose-300 border border-stone-800 rounded-md px-3 py-2">Delete</button>
+                          <label className="block min-w-0"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={g.mins || ''} onChange={(e) => edit(g.id, (x) => ({ ...x, mins: routineMins(e.target.value) }))} className={DAY_ROW_FIELD} /></label>
+                          <label className="block min-w-0"><span className={DAY_LABEL}>Due</span><input type="date" value={g.due || ''} onChange={(e) => edit(g.id, (x) => { const n = { ...x }; if (e.target.value) n.due = e.target.value; else delete n.due; return n; })} className={DAY_ROW_FIELD} /></label>
+                          <button onClick={() => setGoals((cur) => cur.filter((x) => x.id !== g.id))} className={`${DAY_ROW_BTN} text-rose-300`}>Delete</button>
                         </div>
                         <select value={g.kind} onChange={(e) => edit(g.id, (x) => ({ ...x, kind: e.target.value }))} aria-label="Kind" className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_GOAL_KINDS.map(([kk, t]) => <option key={kk} value={kk}>{t}</option>)}</select>
                       </div>
@@ -20036,6 +20077,7 @@ function DayGoals({ goals, setGoals }) {
           </div>
         );
       })}
+      {addForm}
       {doneList.length > 0 && (
         <div className="mb-4">
           <button onClick={() => setShowDone(!showDone)} className="text-[12px] text-stone-400 underline underline-offset-2">{showDone ? 'Hide' : 'Show'} {doneList.length} done</button>
