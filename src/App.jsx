@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2 } from 'lucide-react';
+import { Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2 } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -26674,6 +26674,7 @@ function MealTreeView({ day, activeDate }) {
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
   const [swapFor, setSwapFor] = useState(null);
   const [free, setFree] = useState(null);    // { slot, text, busy, items, unknown, error }
+  const [eyeOpen, setEyeOpen] = useState({}); // `${slot}:${food}` → showing the no-scale guide
   const freeCameraRef = useRef(null); const freeLibraryRef = useRef(null); // photo inputs for "Ate other"
   const [targetSrc, setTargetSrc] = useState('plan'); // 'plan' = targets.json, 'goals' = Settings → Body Goals
   const goals = useGoals();
@@ -26684,7 +26685,8 @@ function MealTreeView({ day, activeDate }) {
   const bodyCompTree = useBodyComp();
   const heightCmTree = useHeightCm();
   const [stepsTree, setStepsTree] = useState(null);
-  useEffect(() => { let on = true; Promise.all([storage.get(`steps:${date}`), storage.get('steps:settings')]).then(([e, st]) => { if (on) setStepsTree({ e, base: Number(st?.baseline) >= 0 && st?.baseline !== '' ? Number(st.baseline) : STEPS.baseline }); }); return () => { on = false; }; }, [date]);
+  const [stepsRev, setStepsRev] = useState(0); // bumps when steps change on the same page (Food)
+  useEffect(() => { let on = true; Promise.all([storage.get(`steps:${date}`), storage.get('steps:settings')]).then(([e, st]) => { if (on) setStepsTree({ e, base: Number(st?.baseline) >= 0 && st?.baseline !== '' ? Number(st.baseline) : STEPS.baseline }); }); return () => { on = false; }; }, [date, stepsRev]);
   const stepsCalcTree = stepsTree?.e && (stepsTree.e.use || 'eat') === 'eat' ? stepsDayCalc(stepsTree.e, bodyCompTree?.weight, heightCmTree, stepsTree.base) : null;
   const baseTreeTargets = usingGoals ? goalTargets : MEAL_TARGETS;
   const [flow, setFlow] = useState(0);       // bumps on every log so the tree re-animates
@@ -26694,6 +26696,7 @@ function MealTreeView({ day, activeDate }) {
       const k = e.detail;
       if (k === `nutrition:${date}`) { const v = await storage.get(k); setEntries(Array.isArray(v) ? v : []); }
       else if (k === `mealtree:${date}`) { const v = await storage.get(k); if (v && typeof v === 'object') setMt({ done: {}, ...v }); }
+      else if (k === `steps:${date}` || k === 'steps:settings') setStepsRev((v) => v + 1);
     };
     window.addEventListener('sft:write', h);
     return () => window.removeEventListener('sft:write', h);
@@ -27225,8 +27228,8 @@ function MealTreeView({ day, activeDate }) {
                         <div className="mt-2.5 mt-node" data-meal-how>
                           <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1">What goes in today{opt.mins ? ` · about ${opt.mins} min` : ''}</div>
                           <ul className="space-y-1">
-                            {opt.items.map((it) => { const eye = mealEyeball(it.food, it.grams, MEAL_IX); const unit = mealUnitText(it.food, it.grams); return (
-                              <li key={it.food} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{unit ? `${unit} (${Math.round(it.grams)} g)` : `${mealRoundGrams(it.grams)} g`}</span>{unit ? '' : ` ${mealShortName(it.food).toLowerCase()}`}{eye && <span className="text-[11px] text-stone-500"> · {eye.text}</span>}</li>
+                            {opt.items.map((it) => { const unit = mealUnitText(it.food, it.grams); return (
+                              <li key={it.food} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{unit ? `${unit} (${Math.round(it.grams)} g)` : `${mealRoundGrams(it.grams)} g`}</span>{unit ? '' : ` ${mealShortName(it.food).toLowerCase()}`}</li>
                             ); })}
                             {(opt.extras || []).map((x, k) => <li key={`x${k}`} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{x.per ? `× ${x.servings}` : `${mealRoundGrams(x.grams)} g`}</span> {(x.per ? x.food : mealShortName(x.food)).toLowerCase()}</li>)}
                           </ul>
@@ -27251,10 +27254,18 @@ function MealTreeView({ day, activeDate }) {
                                 <span className="text-[13px] text-stone-200 min-w-0">{mealShortName(it.food)}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
                                   {recipe.build ? <span className="block mono text-[10px] uppercase tracking-wider text-stone-500">{recipe.slotName[from]}</span>
                                     : from !== it.food && <span className="block text-[10px] text-stone-500">instead of {mealShortName(from).toLowerCase()}</span>}
-                                  {eye && <span className="block text-[11px] text-sky-200/80 leading-snug mt-0.5" data-meal-eye>No scale: {eye.text}. <span className="text-stone-500">{eye.cue}</span></span>}
                                 </span>
                                 <span className="flex items-center gap-2 shrink-0"><span className="mono text-sm text-stone-100 tabular">{unit ? `${unit} · ${Math.round(it.grams)} g` : `${mealRoundGrams(it.grams)} g`}</span><RefreshCw size={12} className={swapFor === key ? 'text-amber-400' : 'text-stone-500'} /></span>
                               </button>
+                              {eye && (
+                                <div data-meal-eye>
+                                  <button onClick={() => setEyeOpen((o) => ({ ...o, [key]: !o[key] }))} aria-expanded={!!eyeOpen[key]} aria-label={`${eyeOpen[key] ? 'Hide' : 'Show'} how much ${mealShortName(it.food).toLowerCase()} is by eye`} data-meal-eye-toggle
+                                    className="flex items-center gap-0.5 -ml-0.5 mt-0.5 p-0.5 text-stone-600 hover:text-stone-400">
+                                    <Eye size={11} /><ChevronDown size={10} className={`transition-transform ${eyeOpen[key] ? 'rotate-180' : ''}`} />
+                                  </button>
+                                  {eyeOpen[key] && <div className="text-[11px] text-stone-400 leading-snug pl-0.5 pb-0.5" data-meal-eye-text>No scale: {eye.text}. <span className="text-stone-500">{eye.cue}</span></div>}
+                                </div>
+                              )}
                               {choices && (
                                 <div className="mt-1 mb-1 pl-2 border-l border-stone-700 mt-node" data-meal-swaps={from}>
                                   <div className="mono text-[10px] uppercase tracking-wider text-stone-500 pt-1">{recipe.build ? `${recipe.slotName[from]}: pick one` : `Instead of ${mealShortName(from).toLowerCase()}`}</div>
