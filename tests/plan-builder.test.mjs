@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate, planWeeksClean, planWeeksAt, planDeloadClean, planPasteParse, planPasteSlots, planPasteApply };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -294,5 +294,146 @@ test('dragging keeps supersets sensible', () => {
   assert.equal(links(bs[0]), 'a+ b c');
   bs = P.planMoveExercise([{ exercises: [ex('a', 1), ex('b'), ex('c', 1), ex('d')] }], 0, 3, 0, 0);
   assert.equal(links(bs[0]), 'd a+ b c', 'the last exercise never keeps a link');
+});
+
+const PUSH_A = `## Monday: Push A
+
+| # | Exercise | Status | Reps | Rest | Wk 1-2 | Wk 3-4 | Wk 5 | Wk 6 (deload) | Wk 7-8 | Wk 9-10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Flat barbell bench press | locked | 4-8 | 3 min | 4 | 4 | 5 | 3 | 5 | 5 |
+| 2 | Upper-chest press (your pick) | open | 8-12 | 2 min | 2 | 3 | 3 | 1 | 3 | 3 |
+| 3 | Chest isolation (your pick) | open | 12-15 | 90 s | 0 | 0 | 0 | 0 | 1 | 2 |
+| 4 | Overhead press (your pick) | open | 6-10 | 2-3 min | 3 | 3 | 3 | 2 | 3 | 3 |
+| 5 | Side delt raise (your pick) | open | 12-20 | 60 s | 3 | 3 | 4 | 2 | 4 | 5 |
+| 6 | Overhead rope extension | your lean | 10-15 | 90 s | 5 | 5 | 5 | 3 | 5 | 5 |
+| 7 | Straight-arm pulldown | suggested | 12-15 | 90 s | 0 | 0 | 0 | 0 | 3 | 3 |
+| | **Total sets** | | | | **17** | **18** | **20** | **11** | **24** | **26** |
+
+Run them in this order. Exercise 7 only appears in weeks 7-10 and sits last.
+
+### Progression for each exercise
+
+**1. Bench press**
+- Do straight sets at one weight, with the last set ending 1-2 reps from failure.
+- When every set hits 8 reps at that effort, add 5 lb (2.5 per side).
+- After a jump, reps drop toward 4-5. Rebuild from there.
+
+**2. Upper-chest press**
+- Every set ends 1-2 reps from failure.
+- When every set hits 12 reps, add the smallest step (one pin or the smallest plate).
+
+**4. Overhead press**
+- Last set ends 1-2 reps from failure.
+- When every set hits 10 reps, add 2.5-5 lb.
+
+**6. Overhead rope extension**
+- Reps first, from 10 up to 15.
+- When every set hits 15, add one pin (about 2.5-5 lb).
+
+### Rules for the whole day
+
+- **Set counts follow the table.** In the first session at a new set count, keep last week's weight.
+- **Week 6 deload:** same exercises and weights as week 5, with the set counts shown.
+
+### Unconfirmed
+
+- The delt ramp (exercise 5) and lat ramp (exercise 7) are proposals you haven't confirmed.
+
+Want Tuesday next, in the same format?`;
+
+test('a pasted day reads the table, week columns, progression and rules', () => {
+  const r = P.planPasteParse(PUSH_A);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.days.length, 1);
+  const d = r.days[0];
+  assert.equal(d.name, 'Push A'); assert.equal(d.slot, 1); assert.equal(d.weeks, 10); assert.equal(d.check, true);
+  assert.deepEqual(r.deload, [6]);
+  assert.deepEqual(r.ignored, ['Unconfirmed']);
+  assert.equal(d.exercises.length, 7);
+  const [bench, upper, iso, ohp, , rope, lat] = d.exercises;
+  assert.equal(bench.name, 'Flat barbell bench press'); assert.equal(bench.reps, '4-8');
+  assert.deepEqual(bench.weeks, [4, 4, 4, 4, 5, 3, 5, 5, 5, 5]); assert.equal(bench.sets, 4);
+  assert.equal(bench.note, 'Rest 3 min'); assert.equal(bench.progression, 5);
+  assert.match(bench.progressNote, /^Do straight sets.*\nWhen every set hits 8 reps.*\nAfter a jump/s);
+  assert.equal(upper.progression, undefined, 'one pin has no pound figure');
+  assert.deepEqual(iso.weeks, [0, 0, 0, 0, 0, 0, 1, 1, 2, 2]); assert.equal(iso.sets, 1); assert.equal(iso.progressNote, undefined);
+  assert.equal(ohp.progression, 2.5); assert.equal(ohp.note, 'Rest 2-3 min');
+  assert.equal(rope.progression, undefined);
+  assert.deepEqual(lat.weeks, [0, 0, 0, 0, 0, 0, 3, 3, 3, 3]);
+  assert.equal(d.rules, "Set counts follow the table. In the first session at a new set count, keep last week's weight.\nWeek 6 deload: same exercises and weights as week 5, with the set counts shown.");
+  assert.equal(d.progressed, 4);
+});
+
+test('a total that does not add up is flagged', () => {
+  const r = P.planPasteParse(PUSH_A.replace('**20**', '**21**'));
+  assert.equal(r.days[0].check, false);
+  assert.equal(r.problems.length, 1); assert.match(r.problems[0], /Wk 5 is 21, but the rows add up to 20/);
+  assert.match(P.planPasteParse('just some words').problems[0], /No table found/);
+  assert.match(P.planPasteParse('## Monday: Push\nnothing here').problems[0], /Push: no exercise table found/);
+  assert.match(P.planPasteParse('').problems[0], /No table found/);
+});
+
+test('a plain table with a Sets column, and several days at once', () => {
+  const two = `## Tuesday: Pull A\n| Exercise | Sets | Reps |\n|---|---|---|\n| Row | 4 | 6-8 |\n| Curl | 3 | 10-12 |\n\n## Thursday - Legs\n| Exercise | Sets | Reps |\n|--|--|--|\n| Squat | 5 | 5 |`;
+  const r = P.planPasteParse(two);
+  assert.deepEqual(r.days.map((d) => [d.name, d.slot, d.exercises.length]), [['Pull A', 2, 2], ['Legs', 4, 1]]);
+  assert.deepEqual(r.days[0].exercises[0], { name: 'Row', reps: '6-8', sets: 4 });
+  assert.deepEqual(P.planPasteSlots(r, 1), [2, 4], 'weekdays decide where they go');
+  const noNames = P.planPasteParse(two.replace('Tuesday: ', '').replace('Thursday - ', ''));
+  assert.deepEqual(P.planPasteSlots(noNames, 6), [6, 7], 'otherwise the days after the open one');
+  assert.deepEqual(P.planPasteSlots(P.planPasteParse(PUSH_A), 3), [3], 'one day goes on the open day');
+});
+
+test('pasting replaces the lifting blocks and keeps the stretches', () => {
+  const data = P.planBlank();
+  data[3] = { name: 'Old', type: 'lift', focus: '', duration: 75, blocks: [{ name: 'Warm-Up Stretches', exercises: [{ name: 'Arm circles' }] }, { name: 'Main Lifts', exercises: [{ name: 'Dip' }] }, { name: 'Accessories', exercises: [{ name: 'Fly' }] }, { name: 'Cool-Down Stretches', exercises: [{ name: 'Pec stretch' }] }] };
+  const next = P.planPasteApply(data, P.planPasteParse(PUSH_A), 3);
+  assert.deepEqual(next[3].blocks.map((b) => b.name), ['Warm-Up Stretches', 'Main Lifts', 'Cool-Down Stretches']);
+  assert.equal(next[3].blocks[1].exercises.length, 7); assert.equal(next[3].name, 'Push A'); assert.equal(next[3].duration, 75);
+  assert.match(next[3].rules, /^Set counts/); assert.deepEqual(next.deload, [6]);
+  assert.equal(data[3].name, 'Old', 'the original is untouched');
+  const named = P.planPasteApply(P.planBlank(), P.planPasteParse(PUSH_A), 1, ['Flat Barbell Bench Press']);
+  assert.equal(named[1].blocks[0].exercises[0].name, 'Flat Barbell Bench Press', 'matched to the app spelling');
+  assert.equal(named[1].blocks[0].exercises[1].name, 'Upper-chest press (your pick)');
+  const rest = P.planPasteApply(P.planBlank(), P.planPasteParse(PUSH_A), 1);
+  assert.equal(rest[1].type, 'lift'); assert.equal(rest[1].duration, 60); assert.deepEqual(rest[1].blocks.map((b) => b.name), ['Main Lifts']);
+});
+
+test('sets by week survive saving and set what Today shows each week', () => {
+  const soft = () => false;
+  const data = P.planPasteApply(P.planBlank(), P.planPasteParse(PUSH_A), 1);
+  data.start = '2026-12-07';
+  const clean = P.planClean(data, soft, '2026-12-02');
+  const ex = clean[1].blocks[0].exercises;
+  assert.deepEqual(ex[0].weeks, [4, 4, 4, 4, 5, 3, 5, 5, 5, 5]); assert.equal(ex[0].sets, 4); assert.equal(ex[0].repMax, 8);
+  assert.deepEqual(clean.deload, [6]); assert.equal(clean.start, '2026-12-07'); assert.match(clean[1].rules, /deload/);
+  const names = (d) => d[1].blocks.flatMap((b) => b.exercises.map((e) => `${e.name.split(' ')[0]}:${e.sets}`));
+  const wk1 = P.planWeekApply(clean, '2026-12-08');
+  assert.deepEqual(names(wk1), ['Flat:4', 'Upper-chest:2', 'Overhead:3', 'Side:3', 'Overhead:5']);
+  assert.deepEqual(wk1[1].upcoming.map((u) => [u.name.split(' ')[0], u.week, u.date]), [['Chest', 7, '2027-01-18'], ['Straight-arm', 7, '2027-01-18']]);
+  assert.equal(wk1[1].deload, undefined);
+  const wk6 = P.planWeekApply(clean, P.planWeekDate('2026-12-07', 6));
+  assert.equal(wk6[1].deload, true); assert.equal(wk6[1].week, 6);
+  assert.deepEqual(names(wk6), ['Flat:3', 'Upper-chest:1', 'Overhead:2', 'Side:2', 'Overhead:3']);
+  assert.equal(wk6[2].deload, undefined, 'rest days are not flagged');
+  const wk10 = P.planWeekApply(clean, P.planWeekDate('2026-12-07', 10));
+  assert.deepEqual(names(wk10), ['Flat:5', 'Upper-chest:3', 'Chest:2', 'Overhead:3', 'Side:5', 'Overhead:5', 'Straight-arm:3']);
+  assert.equal(wk10[1].upcoming, undefined);
+  const after = P.planWeekApply(clean, P.planWeekDate('2026-12-07', 14));
+  assert.equal(names(after).length, 7, 'past the end the last week repeats');
+  // saving an applied week does not keep the flags
+  const resaved = P.planClean(wk6, soft, '2026-12-02');
+  assert.equal(resaved[1].deload, undefined); assert.equal(resaved[1].week, undefined);
+});
+
+test('week lists are tidied, and replace ramps and start weeks', () => {
+  assert.deepEqual(P.planWeeksClean([4, '5', -2, 99, 2.6]), [4, 5, 0, 20, 3]);
+  assert.equal(P.planWeeksClean([0, 0]), null); assert.equal(P.planWeeksClean('4'), null);
+  assert.equal(P.planWeeksAt([4, 5, 3], 2), 5); assert.equal(P.planWeeksAt([4, 5, 3], 9), 3); assert.equal(P.planWeeksAt([4, 5, 3], 0), 4);
+  assert.deepEqual(P.planDeloadClean([6, '4', 6, 0, 99]), [4, 6]); assert.equal(P.planDeloadClean([]), null);
+  const e = P.planExercise({ name: 'Row', sets: 3, reps: '8-10', weeks: [0, 3, 4], startWeek: 3, ramp: { from: 2, to: 4, weeks: 3 }, progressNote: '  add 5 lb  ' }, false, false, '2026-12-02');
+  assert.deepEqual(e.weeks, [0, 3, 4]); assert.equal(e.sets, 3); assert.equal(e.ramp, undefined); assert.equal(e.startWeek, undefined); assert.equal(e.progressNote, 'add 5 lb');
+  assert.equal(P.planExerciseLine(e), '0·3·4 sets × 8-10 · RPE 8');
+  assert.equal(P.planExercise({ name: 'Row', weeks: [], progressNote: ' ' }).weeks, undefined);
 });
 console.log(`\n${n} plan builder tests passed`);

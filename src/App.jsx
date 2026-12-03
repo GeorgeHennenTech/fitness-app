@@ -4066,6 +4066,11 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   if (scheme) { out.scheme = scheme; if (scheme.add > 0) out.progression = scheme.add; } else delete out.scheme;
   const sw = Math.round(Number(raw.startWeek));
   if (sw >= 2 && sw <= 52) out.startWeek = sw; else delete out.startWeek;
+  // Sets written out week by week replace a ramp and a start week (a 0 says "not this week").
+  const weeks = scheme ? null : planWeeksClean(raw.weeks);
+  if (weeks) { out.weeks = weeks; out.sets = weeks.find((n) => n > 0); delete out.ramp; delete out.startWeek; } else delete out.weeks;
+  const how = String(raw.progressNote ?? '').trim();
+  if (how) out.progressNote = how; else delete out.progressNote;
   // "Last set goes until failure" only means something on a lift you log.
   if (raw.toFailure === true && track) out.toFailure = true; else delete out.toFailure;
   if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
@@ -4085,12 +4090,17 @@ function planClean(data, isSoft, todayStr) {
       return { name: String(b?.name ?? '').trim() || 'Block', exercises: list };
     }).filter((b) => b.exercises.length > 0);
     out[i] = { ...d, name: String(d.name ?? '').trim() || (type === 'rest' ? 'Rest' : type === 'cardio' ? 'Cardio' : 'Lift'), type, focus: String(d.focus ?? '').trim(), duration: Math.min(300, Math.max(5, Math.round(Number(d.duration)) || 60)), blocks };
+    const rules = String(d.rules ?? '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+    if (rules) out[i].rules = rules; else delete out[i].rules;
+    delete out[i].deload; delete out[i].week; delete out[i].upcoming;
   }
+  const deload = planDeloadClean(data?.deload);
+  if (deload) out.deload = deload;
   const targets = planTargetsClean(data?.targets);
   if (targets) out.targets = targets;
   // Week 1 of the plan. Kept as given; a plan with later exercises and no date starts today.
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(data?.start || ''))) out.start = data.start;
-  else if (Object.keys(out).some((k) => (out[k]?.blocks || []).some((b) => b.exercises.some((e) => e.startWeek)))) out.start = todayStr || new Date().toISOString().slice(0, 10);
+  else if (out.deload || Object.keys(out).some((k) => (out[k]?.blocks || []).some((b) => b.exercises.some((e) => e.startWeek || e.weeks)))) out.start = todayStr || new Date().toISOString().slice(0, 10);
   return out;
 }
 // "4 lift · 1 cardio · 2 rest · 38 exercises"
@@ -4279,12 +4289,167 @@ function planSupersetLabels(exercises) {
 function planDateAdd(iso, days) { const t = Date.parse(`${iso}T00:00:00Z`); return Number.isFinite(t) ? new Date(t + days * 86400000).toISOString().slice(0, 10) : iso; }
 function planWeekNumber(start, todayStr) { return /^\d{4}-\d{2}-\d{2}$/.test(String(start || '')) ? planRampWeek(start, todayStr) + 1 : 1; }
 function planWeekDate(start, week) { return planDateAdd(start, (Math.max(1, week) - 1) * 7); }
+// Sets for each week of the plan, e.g. [4,4,4,4,5,3,5,5,5,5]; 0 = not done that week.
+// After the last week the last number repeats.
+function planWeeksClean(raw) {
+  if (!Array.isArray(raw)) return null;
+  const a = raw.slice(0, 52).map((n) => Math.min(20, Math.max(0, Math.round(Number(n)) || 0)));
+  return a.some((n) => n > 0) ? a : null;
+}
+function planWeeksAt(weeks, week) { return weeks[Math.min(Math.max(1, week), weeks.length) - 1]; }
+// Deload weeks for the whole plan, e.g. [6].
+function planDeloadClean(raw) {
+  const a = [...new Set((Array.isArray(raw) ? raw : []).map((n) => Math.round(Number(n))).filter((n) => n >= 1 && n <= 52))].sort((x, y) => x - y);
+  return a.length ? a : null;
+}
+
+// Paste a written program: one or more "## Monday: Push A" days, each with a table
+// (| # | Exercise | Reps | Rest | Wk 1-2 | Wk 3-4 | Wk 6 (deload) | ...) and optional
+// "Progression" (bold "1. Bench press" then bullets) and "Rules" sections.
+// Returns { days: [{ title, slot, name, exercises, rules, weeks, check, progressed }], deload, ignored, problems }.
+const PLAN_WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+function planPasteCells(line) { return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.replace(/\*\*|__/g, '').trim()); }
+function planPasteHeader(cells) {
+  const t = { num: -1, ex: -1, reps: -1, rest: -1, sets: -1, weekCols: [] };
+  cells.forEach((c, i) => {
+    const s = c.toLowerCase();
+    const w = /^(?:wks?|weeks?)\.?\s*(\d{1,2})(?:\s*(?:-|–|to)\s*(\d{1,2}))?/.exec(s);
+    if (w) { const from = +w[1], to = w[2] ? +w[2] : from; if (from >= 1 && to >= from && to <= 52) t.weekCols.push({ col: i, from, to, deload: /deload/.test(s), label: c }); }
+    else if (/^(#|no\.?)$/.test(s)) t.num = i;
+    else if (t.ex < 0 && /exercise|movement|^lift/.test(s)) t.ex = i;
+    else if (t.reps < 0 && /^reps?\b|rep range/.test(s)) t.reps = i;
+    else if (t.rest < 0 && /^rest/.test(s)) t.rest = i;
+    else if (t.sets < 0 && /^(?:working )?sets?$/.test(s)) t.sets = i;
+  });
+  if (t.ex < 0) t.ex = t.num === 0 ? 1 : 0;
+  return t;
+}
+function planPasteDayTitle(title) {
+  const t = String(title || '').replace(/\*\*/g, '').trim();
+  const low = t.toLowerCase();
+  let slot = null;
+  const wd = PLAN_WEEKDAYS.findIndex((d) => low.startsWith(d) || low.startsWith(d.slice(0, 3) + ' ') || low.startsWith(d.slice(0, 3) + ':'));
+  if (wd >= 0) slot = wd + 1;
+  const dn = /^day\s*(\d)\b/.exec(low); if (dn && +dn[1] >= 1 && +dn[1] <= 7) slot = +dn[1];
+  const m = /^[^:–—-]+[:–—-]\s*(.+)$/.exec(t);
+  return { slot, name: (m && (wd >= 0 || dn) ? m[1] : t).trim() };
+}
+function planPasteParse(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const days = []; const ignored = []; const deload = new Set();
+  let day = null, section = null, cur = null, table = null;
+  const clean = (x) => String(x).replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim();
+  const newDay = (title) => { day = { title, rows: [], totals: null, prog: {}, rules: [], weekCols: [] }; days.push(day); section = null; cur = null; table = null; return day; };
+  const num = (c) => { const m = /\d+/.exec(String(c ?? '')); return m ? +m[0] : 0; };
+  for (const raw of lines) {
+    const line = raw.trim();
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) {
+      const title = clean(h[2]);
+      const kind = /^progress/i.test(title) ? 'prog' : /^rules?\b/i.test(title) ? 'rules' : null;
+      if (!kind && h[1].length <= 2) newDay(title);
+      else { if (!day) newDay(''); section = kind || 'other'; if (!kind) ignored.push(title); }
+      cur = null; table = null; continue;
+    }
+    if (line.startsWith('|')) {
+      if (!day) newDay('');
+      const cells = planPasteCells(line);
+      if (cells.every((c) => c === '' || /^:?-{2,}:?$/.test(c))) continue;
+      if (!table) { table = planPasteHeader(cells); day.weekCols = table.weekCols; for (const w of table.weekCols) if (w.deload) for (let k = w.from; k <= w.to; k++) deload.add(k); continue; }
+      const name = cells[table.ex] || '';
+      if (cells.some((c) => /^total/i.test(c))) { day.totals = table.weekCols.map((w) => num(cells[w.col])); continue; }
+      if (!name) continue;
+      const per = table.weekCols.map((w) => num(cells[w.col]));
+      day.rows.push({ num: table.num >= 0 ? num(cells[table.num]) || null : null, name, reps: table.reps >= 0 ? cells[table.reps] : '', rest: table.rest >= 0 ? cells[table.rest] : '', sets: table.sets >= 0 ? num(cells[table.sets]) : 0, per });
+      continue;
+    }
+    table = null;
+    if (!line || !day) continue;
+    const bullet = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+    if (section === 'prog') {
+      const head = /^\*\*\s*(\d+)[.)]\s*(.+?)\s*\*\*\s*:?\s*(.*)$/.exec(line);
+      if (head) { cur = +head[1]; day.prog[cur] = day.prog[cur] || []; if (head[3]) day.prog[cur].push(clean(head[3])); continue; }
+      if (bullet && cur != null) day.prog[cur].push(clean(bullet[1]));
+    } else if (section === 'rules') day.rules.push(clean(bullet ? bullet[1] : line));
+  }
+  const problems = [];
+  const out = days.map((d) => {
+    const { slot, name } = planPasteDayTitle(d.title);
+    const nWeeks = d.weekCols.reduce((m, w) => Math.max(m, w.to), 0);
+    const exercises = d.rows.map((r, i) => {
+      let weeks = null;
+      if (d.weekCols.length) {
+        weeks = Array(nWeeks).fill(null);
+        d.weekCols.forEach((w, c) => { for (let k = w.from; k <= w.to; k++) weeks[k - 1] = r.per[c]; });
+        for (let k = 0; k < weeks.length; k++) if (weeks[k] == null) weeks[k] = k ? weeks[k - 1] : 0;
+      }
+      const how = d.prog[r.num ?? i + 1] || [];
+      const e = { name: r.name, reps: r.reps || '10', sets: (weeks && weeks.find((n) => n > 0)) || r.sets || 3 };
+      if (weeks && weeks.some((n) => n !== weeks[0])) e.weeks = weeks;
+      if (weeks && !weeks.some((n) => n > 0)) return null;
+      if (r.rest) e.note = `Rest ${r.rest}`;
+      if (how.length) {
+        e.progressNote = how.join('\n');
+        const add = /\badd\s+(\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\d+(?:\.\d+)?)?\s*(?:lbs?|pounds?)\b/i.exec(how.join(' '));
+        if (add) e.progression = Number(add[1]);
+      }
+      return e;
+    }).filter(Boolean);
+    let check = null;
+    if (d.totals && d.weekCols.length) {
+      check = true;
+      d.weekCols.forEach((w, c) => {
+        const sum = d.rows.reduce((t, r) => t + (r.per[c] || 0), 0);
+        if (d.totals[c] !== sum) { check = false; problems.push(`${name || 'This day'}: the table's total for ${w.label} is ${d.totals[c]}, but the rows add up to ${sum}. Check that column before saving.`); }
+      });
+    }
+    if (!exercises.length) problems.push(`${name || d.title || 'A day'}: no exercise table found. It needs a header row like | # | Exercise | Reps | Rest | Wk 1-2 |.`);
+    return { title: d.title, slot, name, exercises, rules: d.rules.join('\n'), weeks: nWeeks, check, progressed: exercises.filter((e) => e.progressNote).length };
+  });
+  if (!out.length) problems.push('No table found. Paste the day with its | Exercise | … | table.');
+  return { days: out, deload: [...deload].sort((a, b) => a - b), ignored: [...new Set(ignored)], problems };
+}
+// Which builder day each pasted day goes on. One day goes on the day you have open;
+// several go on their weekdays (Monday = D1) or, without weekdays, on the days after it.
+function planPasteSlots(parsed, day) {
+  const days = (parsed?.days || []).filter((d) => d.exercises.length);
+  if (days.length <= 1) return (parsed?.days || []).map((d) => (d.exercises.length ? day : null));
+  const named = days.every((d) => d.slot) && new Set(days.map((d) => d.slot)).size === days.length;
+  let i = 0;
+  return parsed.days.map((d) => (d.exercises.length ? (named ? d.slot : ((day - 1 + i++) % 7) + 1) : null));
+}
+// Put the pasted days into the plan. The lifting blocks on those days are replaced;
+// warm-up, stretch and cardio blocks stay where they were.
+// knownNames: the app's own exercise names, so "flat barbell bench press" is saved as
+// "Flat Barbell Bench Press" and counts toward volume and history.
+function planPasteApply(data, parsed, day, knownNames) {
+  const known = new Map((knownNames || []).map((n) => [String(n).toLowerCase(), n]));
+  const fix = (e) => ({ ...JSON.parse(JSON.stringify(e)), name: known.get(String(e.name).toLowerCase()) || e.name });
+  const next = JSON.parse(JSON.stringify(data || {}));
+  const slots = planPasteSlots(parsed, day);
+  (parsed?.days || []).forEach((d, i) => {
+    const k = slots[i]; if (!k || !d.exercises.length) return;
+    const old = next[k] || planBlankDay('lift');
+    const softRe = /warm|cool|posture|stretch|mobility|reset|cardio/i;
+    const blocks = old.type === 'rest' ? [] : (old.blocks || []);
+    const at = blocks.findIndex((b) => !softRe.test(b?.name || ''));
+    const keep = blocks.filter((b) => softRe.test(b?.name || ''));
+    const pos = at < 0 ? keep.filter((b) => /warm|pre/i.test(b?.name || '')).length : blocks.slice(0, at).filter((b) => softRe.test(b?.name || '')).length;
+    keep.splice(pos, 0, { name: 'Main Lifts', exercises: d.exercises.map(fix) });
+    next[k] = { ...old, type: 'lift', name: d.name || (old.type === 'lift' ? old.name : 'Lift'), duration: old.type === 'lift' ? old.duration : 60, blocks: keep };
+    if (d.rules) next[k].rules = d.rules; else delete next[k].rules;
+  });
+  const dl = planDeloadClean([...(next.deload || []), ...(parsed?.deload || [])]);
+  if (dl) next.deload = dl;
+  return next;
+}
 // The plan as it runs today: later exercises left out, each day's upcoming ones
 // listed, and a ramp on a later exercise counted from the week it joins.
 function planWeekApply(data, todayStr) {
   if (!data || typeof data !== 'object') return data;
   const start = /^\d{4}-\d{2}-\d{2}$/.test(String(data.start || '')) ? data.start : todayStr;
   const wk = planWeekNumber(start, todayStr);
+  const deload = Array.isArray(data.deload) && data.deload.includes(wk);
   let any = false; const out = {};
   for (const k of Object.keys(data)) {
     const d = data[k];
@@ -4292,6 +4457,14 @@ function planWeekApply(data, todayStr) {
     const upcoming = [];
     const blocks = d.blocks.map((b) => {
       const list = (b.exercises || []).flatMap((e) => {
+        if (Array.isArray(e?.weeks) && e.weeks.length) {
+          any = true;
+          const n = planWeeksAt(e.weeks, wk);
+          if (n > 0) { const { ramp, ...rest } = e; return [{ ...rest, sets: n }]; }
+          const next = e.weeks.findIndex((x, i) => i + 1 > wk && x > 0);
+          if (next >= 0) upcoming.push({ name: e.name, week: next + 1, date: planWeekDate(start, next + 1) });
+          return [];
+        }
         const sw = Number(e?.startWeek) || 1;
         if (sw <= 1) return [e];
         any = true;
@@ -4302,14 +4475,15 @@ function planWeekApply(data, todayStr) {
       return { ...b, exercises: list, _had: (b.exercises || []).length };
     }).filter((b) => b.exercises.length || !b._had).map(({ _had, ...b }) => b);
     out[k] = upcoming.length ? { ...d, blocks, upcoming } : { ...d, blocks };
+    if (deload && d.type !== 'rest') { out[k].deload = true; out[k].week = wk; }
   }
-  return any ? out : data;
+  return any || deload ? out : data;
 }
 // One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
 function planExerciseLine(e) {
   const sc = schemeClean(e?.scheme);
   if (sc) return `${schemeSummary(sc)}${e.toFailure ? ' · last set to failure' : ''}${Number(e?.startWeek) > 1 ? ` · from week ${Number(e.startWeek)}` : ''}`;
-  const parts = [`${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
+  const parts = [Array.isArray(e?.weeks) && e.weeks.length ? `${e.weeks.join('·')} sets × ${String(e?.reps ?? '').trim() || '10'}` : `${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
   if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
   if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
   if (e?.toFailure && e.track !== false) parts.push('last set to failure');
@@ -4732,6 +4906,8 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
   const [showVolume, setShowVolume] = useState(false);
   const [stashTargets, setStashTargets] = useState(null); // your targets, kept while you peek at Recommended
   const [volStudies, setVolStudies] = useState(false);
+  const [bulk, setBulk] = useState(null);         // { text } while pasting a written day or week
+  const [volWeek, setVolWeek] = useState(1);      // which plan week the volume check counts
   const d = data[day] || planBlankDay('rest');
   const style = PLAN_TYPE_STYLE[d.type] || PLAN_TYPE_STYLE.rest;
   const edit = (fn) => setData((cur) => planEdit(cur, day, fn));
@@ -4824,6 +5000,57 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
       </div>
       <datalist id="plan-exercise-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
 
+      <div className="px-3 pt-3" data-plan-paste-area>
+        {!bulk ? (
+          <button onClick={() => setBulk({ text: '' })} data-plan-paste-open className="w-full flex items-center justify-center gap-1.5 text-[13px] text-stone-200 border border-dashed border-stone-700 rounded-xl py-2.5">
+            <FileText size={14} className="text-amber-400" /> Paste a day or week from text
+          </button>
+        ) : (() => {
+          const parsed = bulk.text.trim() ? planPasteParse(bulk.text) : null;
+          const slots = parsed ? planPasteSlots(parsed, day) : [];
+          const placed = slots.filter(Boolean);
+          const ok = placed.length > 0;
+          return (
+            <div className="rounded-xl border border-amber-400/40 bg-stone-950 p-3" data-plan-paste>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[13px] font-semibold text-stone-100">Paste a day or week</span>
+                <button onClick={() => setBulk(null)} data-plan-paste-close className="text-[12px] text-stone-400 underline underline-offset-2">Close</button>
+              </div>
+              <textarea value={bulk.text} onChange={(e) => setBulk({ text: e.target.value })} rows={6} data-plan-paste-text
+                placeholder={'## Monday: Push A\n| # | Exercise | Reps | Rest | Wk 1-2 | Wk 3-4 | ...\n|---|---|---|---|---|---|\n| 1 | Bench press | 4-8 | 3 min | 4 | 4 |\n\n### Progression for each exercise\n### Rules for the whole day'}
+                className={`${field} mono text-[11px] leading-snug`} />
+              {!parsed && <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">One day goes on the day picked below (D{day} now). Several days with weekday headings go on their weekdays, Monday = D1. Week columns like Wk 1-2 become sets for each week, and a column marked deload becomes a deload week.</div>}
+              {parsed && (
+                <div className="mt-2.5 space-y-2" data-plan-paste-preview>
+                  {parsed.days.map((x, i) => (
+                    <div key={i} className="rounded-lg border border-stone-800 px-2.5 py-2" data-plan-paste-day>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[13px] text-stone-100 font-medium truncate">{x.name || 'Untitled day'}</span>
+                        <span className="mono text-[11px] text-amber-300 shrink-0">{slots[i] ? `→ D${slots[i]}${data[slots[i]]?.type !== 'rest' && (data[slots[i]]?.blocks || []).length ? ', replaces its lifts' : ''}` : 'skipped'}</span>
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">{x.exercises.length} exercise{x.exercises.length === 1 ? '' : 's'}{x.weeks ? ` · ${x.weeks} weeks` : ''}{x.progressed ? ` · how to progress for ${x.progressed}` : ''}{x.rules ? ` · ${x.rules.split('\n').length} day rule${x.rules.split('\n').length === 1 ? '' : 's'}` : ''}</div>
+                      {x.check === true && <div className="text-[11px] text-emerald-300 mt-0.5" data-plan-paste-check>Set totals match the table</div>}
+                      <ul className="mt-1.5 space-y-0.5">
+                        {x.exercises.map((e, j) => <li key={j} className="text-[12px] text-stone-200 leading-snug"><span className="mono text-stone-500">{j + 1}.</span> {e.name} <span className="block mono text-[10px] text-stone-500 pl-4">{planExerciseLine(e)}{e.note ? ` · ${e.note}` : ''}</span></li>)}
+                      </ul>
+                    </div>
+                  ))}
+                  {parsed.deload.length > 0 && <div className="text-[12px] text-violet-300" data-plan-paste-deload>Deload week{parsed.deload.length > 1 ? 's' : ''}: {parsed.deload.join(', ')}. Today will flag {parsed.deload.length > 1 ? 'them' : 'it'}.</div>}
+                  {parsed.problems.map((pr, i) => <div key={i} className="text-[12px] text-rose-300 flex gap-1.5 leading-snug" data-plan-paste-problem><AlertCircle size={13} className="shrink-0 mt-0.5" />{pr}</div>)}
+                  {parsed.ignored.length > 0 && <div className="text-[11px] text-stone-500">Not imported: {parsed.ignored.join(', ')}</div>}
+                  <button disabled={!ok} data-plan-paste-apply
+                    onClick={() => { setData((cur) => planPasteApply(cur, parsed, day, [...Object.keys(MUSCLE_MAP), ...names])); setBulk(null); setOpenEx(null); setSub(null); setDay(placed[0]); setVolWeek(1); }}
+                    className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm disabled:opacity-40">
+                    {ok ? (placed.length === 1 ? `Put it on D${placed[0]}` : `Put them on ${placed.map((n) => `D${n}`).join(', ')}`) : 'Nothing to add yet'}
+                  </button>
+                  {ok && <div className="text-[11px] text-stone-500 leading-snug">Warm-up and stretch blocks on {placed.length === 1 ? 'that day' : 'those days'} stay. Nothing is saved until you save the plan.</div>}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+
       <div className="grid grid-cols-7 gap-1.5 p-3 pb-0" role="tablist" aria-label="Day">
         {[1, 2, 3, 4, 5, 6, 7].map((i) => {
           const x = data[i] || {}; const st = PLAN_TYPE_STYLE[x.type] || PLAN_TYPE_STYLE.rest;
@@ -4873,12 +5100,15 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
               </div>
             );
           })()}
+          {!dayOpts && d.rules && <button onClick={() => setDayOpts(true)} data-plan-day-rules-chip className="mt-2 text-[11px] text-stone-400 underline underline-offset-2">{d.rules.split('\n').filter(Boolean).length} rule{d.rules.split('\n').filter(Boolean).length === 1 ? '' : 's'} for this day</button>}
           {dayOpts && (
             <div className="mt-3 pt-3 border-t border-stone-800 space-y-2" data-plan-day-tools>
               <div className="grid grid-cols-[1fr_90px] gap-2">
                 <label className="block"><span className={label}>Focus</span><input value={d.focus || ''} onChange={(e) => edit((x) => { x.focus = e.target.value; })} placeholder="e.g. Back width, biceps" className={field} /></label>
                 <label className="block"><span className={label}>Minutes</span><input type="number" inputMode="numeric" value={d.duration ?? ''} onChange={(e) => edit((x) => { x.duration = e.target.value; })} className={field} /></label>
               </div>
+              <label className="block"><span className={label}>Rules for this day, shown on Today</span>
+                <textarea value={d.rules || ''} onChange={(e) => edit((x) => { if (e.target.value) x.rules = e.target.value; else delete x.rules; })} rows={3} placeholder="One per line, e.g. Week 6 deload: stop 3 reps short of failure" data-plan-day-rules className={`${field} text-[12px] leading-snug`} /></label>
               <div className="flex items-center gap-2">
                 <select value="" onChange={(e) => { const to = Number(e.target.value); if (to) setData((cur) => planCopyDay(cur, day, to)); }} aria-label="Copy this day to another day" data-plan-copy-day className={`${field} flex-1 min-w-0 text-[12px]`}>
                   <option value="">Copy this day to…</option>
@@ -4953,11 +5183,13 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                               <span className="text-[13px] text-stone-100">Last set goes until failure</span>
                             </button>
                           )}
+                          {!ex.weeks && (
                           <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5 ${Number(ex.startWeek) > 1 ? 'border-sky-400/50 bg-sky-400/5' : 'border-stone-800 bg-stone-950'}`} data-plan-ex-startweek>
                             <span className="min-w-0"><span className="block text-[13px] text-stone-100">Starts in week</span>
                               <span className="block text-[11px] text-stone-500" data-plan-ex-startweek-note>{Number(ex.startWeek) > 1 ? `Shows on Today from ${fmtDate(planWeekDate(data.start || today(), Number(ex.startWeek)))}` : 'From the start of the plan'}</span></span>
                             <PlanStepper value={Number(ex.startWeek) || 1} max={52} onChange={(v) => set((r) => { const n = Math.round(Number(v)); if (n >= 2) r.startWeek = Math.min(52, n); else delete r.startWeek; })} aria-label="Week this exercise starts" data-plan-ex-startweek-input />
                           </div>
+                          )}
                           {(() => {
                             const cur = sub?.key === key ? sub.id : null;
                             const chip = (id, text, on, tone) => (
@@ -4966,7 +5198,50 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                 {on && <span className={`w-1.5 h-1.5 rounded-full ${tone}`} />}{text}
                               </button>
                             );
-                            return <div className="flex gap-1.5" data-plan-ex-subs>{chip('scheme', 'Set scheme', !!ex.scheme, 'bg-amber-400')}{!ex.scheme && chip('ramp', 'Ramp up', !!ex.ramp, 'bg-emerald-400')}{chip('more', 'More', !!(ex.note || ex.track !== undefined), 'bg-stone-400')}</div>;
+                            return <div className="flex gap-1.5" data-plan-ex-subs>{chip('scheme', 'Set scheme', !!ex.scheme, 'bg-amber-400')}{!ex.scheme && chip('weeks', 'By week', !!ex.weeks, 'bg-sky-400')}{!ex.scheme && !ex.weeks && chip('ramp', 'Ramp up', !!ex.ramp, 'bg-emerald-400')}{chip('more', 'More', !!(ex.note || ex.progressNote || ex.track !== undefined), 'bg-stone-400')}</div>;
+                          })()}
+                          {sub?.key === key && sub.id === 'weeks' && !ex.scheme && (() => {
+                            const wk = Array.isArray(ex.weeks) ? ex.weeks : null;
+                            const planLen = Math.max(0, ...Object.keys(data).filter((k) => /^\d$/.test(k)).flatMap((k) => (data[k]?.blocks || []).flatMap((bb) => (bb.exercises || []).map((e2) => (Array.isArray(e2.weeks) ? e2.weeks.length : 0)))));
+                            const seed = () => { const n = planLen || 8, sw = Number(ex.startWeek) || 1; return Array.from({ length: n }, (_, i) => (i + 1 < sw ? 0 : ex.ramp ? planRampSetsAt(ex.ramp, i + 1 - sw) : Math.max(1, Number(ex.sets) || 3))); };
+                            const dl = data.deload || [];
+                            const setW = (fn) => set((r) => { const a = [...(r.weeks || [])]; fn(a); r.weeks = a; delete r.ramp; delete r.startWeek; const f = a.find((n) => n > 0); if (f) r.sets = f; });
+                            const toggleDl = (w) => setData((cur) => { const st = new Set(cur.deload || []); if (st.has(w)) st.delete(w); else st.add(w); const a = [...st].sort((x, y) => x - y); const next = { ...cur }; if (a.length) next.deload = a; else delete next.deload; return next; });
+                            return (
+                              <div className={`rounded-lg border p-2.5 ${wk ? 'border-sky-400/50 bg-sky-400/5' : 'border-stone-800'}`} data-plan-ex-weeks>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1.5 text-[13px] text-stone-100"><CalendarDays size={14} className={wk ? 'text-sky-300' : 'text-stone-500'} /> Sets each week</span>
+                                  <button onClick={() => set((r) => { if (r.weeks) { const f = r.weeks.find((n) => n > 0); delete r.weeks; if (f) r.sets = f; } else { r.weeks = seed(); delete r.ramp; delete r.startWeek; } })} aria-pressed={!!wk} data-plan-ex-weeks-toggle
+                                    className={`text-[12px] font-semibold px-3 py-1.5 rounded-md ${wk ? 'bg-sky-400 text-stone-950' : 'bg-stone-800 text-stone-300'}`}>{wk ? 'On' : 'Off'}</button>
+                                </div>
+                                {!wk && <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Give each week its own number of sets, like 4, 4, 5, then 3 in a deload week. A 0 means the exercise is skipped that week. This replaces Ramp up and Starts in week.</div>}
+                                {wk && <>
+                                  <div className="grid grid-cols-5 gap-1.5 mt-2.5" data-plan-ex-weeks-grid>
+                                    {wk.map((n, i) => {
+                                      const w = i + 1, isDl = dl.includes(w);
+                                      return (
+                                        <label key={i} className={`rounded-md border px-1 pt-1 text-center ${isDl ? 'border-violet-400/60 bg-violet-400/10' : n ? 'border-stone-700 bg-stone-950' : 'border-stone-800 bg-stone-950/40'}`}>
+                                          <span className={`block mono text-[10px] ${isDl ? 'text-violet-300' : 'text-stone-500'}`}>W{w}{isDl ? ' DL' : ''}</span>
+                                          <input type="number" inputMode="numeric" min="0" max="20" value={n} onFocus={(e) => e.target.select()} onChange={(e) => setW((a) => { a[i] = Math.min(20, Math.max(0, Math.round(Number(e.target.value)) || 0)); })} aria-label={`Sets in week ${w}`} data-plan-ex-week={w}
+                                            className={`w-full bg-transparent text-center mono text-[16px] pb-1 focus:outline-none ${n ? 'text-stone-50' : 'text-stone-600'}`} />
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="flex items-center gap-2 mt-2">
+                                    <button onClick={() => setW((a) => { if (a.length > 1) a.pop(); })} disabled={wk.length <= 1} data-plan-ex-weeks-less className="text-[12px] text-stone-300 border border-stone-800 rounded-md px-2.5 py-1.5 whitespace-nowrap disabled:opacity-30">− Week</button>
+                                    <button onClick={() => setW((a) => { if (a.length < 52) a.push(a[a.length - 1] ?? 3); })} disabled={wk.length >= 52} data-plan-ex-weeks-more className="text-[12px] text-stone-300 border border-stone-800 rounded-md px-2.5 py-1.5 whitespace-nowrap disabled:opacity-30">+ Week</button>
+                                    <span className="text-[11px] text-stone-500 ml-auto text-right leading-tight">{wk.length} weeks; after that week {wk.length} repeats</span>
+                                  </div>
+                                  <div className="mt-2.5 pt-2.5 border-t border-stone-800">
+                                    <div className="text-[11px] text-stone-400 mb-1.5">Deload weeks (whole plan). Today flags them.</div>
+                                    <div className="flex flex-wrap gap-1" data-plan-deload>
+                                      {wk.map((_, i) => { const w = i + 1, on = dl.includes(w); return <button key={w} onClick={() => toggleDl(w)} aria-pressed={on} data-plan-deload-week={w} className={`mono text-[11px] rounded px-2 py-1 border ${on ? 'bg-violet-400 border-violet-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-500'}`}>W{w}</button>; })}
+                                    </div>
+                                  </div>
+                                </>}
+                              </div>
+                            );
                           })()}
                           {sub?.key === key && sub.id === 'scheme' && <div className={`rounded-lg border p-2.5 ${ex.scheme ? 'border-amber-400/50 bg-amber-400/5' : 'border-stone-800'}`} data-plan-ex-scheme>
                             <div className="flex items-center justify-between gap-2">
@@ -5086,7 +5361,9 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             </div>
                           </div>
                           <label className="block"><span className={label}>Note shown on Today</span>
-                            <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label></>}
+                            <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label>
+                          <label className="block"><span className={label}>How to progress, shown on Today</span>
+                            <textarea value={ex.progressNote ?? ''} onChange={(e) => set((r) => { r.progressNote = e.target.value || undefined; })} rows={3} placeholder="One step per line, e.g. When every set hits 12, add 5 lb" data-plan-ex-progress className={`${field} text-[12px] leading-snug`} /></label></>}
                           <div className="flex items-center gap-2 pt-1">
                             <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); }); setOpenEx(`${bi}:${ei - 1}`); }} disabled={ei === 0} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowUp size={13} /> Up</button>
                             <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei + 1); }); setOpenEx(`${bi}:${ei + 1}`); }} disabled={ei === b.exercises.length - 1} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowDown size={13} /> Down</button>
@@ -5119,7 +5396,11 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
         {showVolume && (() => {
           const custom = !!data.targets;
           const tg = planTargetsMerge(data.targets, MUSCLE_TARGETS);
-          const rows = planVolumeRows(plannedVolume(planClean(data, isSoft, today())).total, tg);
+          const cleaned = planClean(data, isSoft, today());
+          const vLen = Math.max(0, ...Object.keys(cleaned).filter((k) => /^\d$/.test(k)).flatMap((k) => (cleaned[k]?.blocks || []).flatMap((bb) => bb.exercises.map((e2) => Math.max(Array.isArray(e2.weeks) ? e2.weeks.length : 0, Number(e2.startWeek) || 0)))), ...(cleaned.deload || []));
+          const vWk = Math.min(Math.max(1, volWeek), Math.max(1, vLen));
+          const counted = vLen > 1 ? planWeekApply(cleaned, planWeekDate(cleaned.start || today(), vWk)) : cleaned;
+          const rows = planVolumeRows(plannedVolume(counted).total, tg);
           const under = rows.filter((r) => r.status === 'under').length, over = rows.filter((r) => r.status === 'over').length;
           const setT = (m, k, v) => setData((cur) => {
             const next = JSON.parse(JSON.stringify(cur)); const t = next.targets || {};
@@ -5137,6 +5418,15 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                     className={`flex-1 text-[12px] py-1.5 rounded-md ${custom === mine ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{text}</button>
                 ))}
               </div>
+              {vLen > 1 && (
+                <div className="flex items-center gap-1 mb-2 overflow-x-auto pb-0.5" data-plan-volume-weeks>
+                  <span className="text-[11px] text-stone-500 shrink-0 mr-1">Week</span>
+                  {Array.from({ length: vLen }, (_, i) => i + 1).map((w) => (
+                    <button key={w} onClick={() => setVolWeek(w)} aria-pressed={vWk === w} data-plan-volume-week={w}
+                      className={`mono text-[11px] rounded px-2 py-1 shrink-0 border ${vWk === w ? 'bg-stone-800 border-stone-600 text-amber-400 font-semibold' : (cleaned.deload || []).includes(w) ? 'border-violet-400/40 text-violet-300' : 'border-stone-800 text-stone-500'}`}>{w}</button>
+                  ))}
+                </div>
+              )}
               <div className="text-[12px] text-stone-300 mb-1.5" data-plan-volume-summary>{under === 0 && over === 0 ? `Every muscle is inside ${custom ? 'your' : 'its'} weekly range.` : `${under ? `${under} under ${custom ? 'your' : 'the'} weekly minimum` : ''}${under && over ? ', ' : ''}${over ? `${over} past the usual range` : ''}.`}</div>
               {custom && <div className="grid grid-cols-[1fr_auto_44px_44px_20px] gap-x-1.5 items-center text-[10px] uppercase tracking-wider text-stone-600 mono mb-0.5"><span>Muscle</span><span>Planned</span><span className="text-center">Min</span><span className="text-center">Max</span><span /></div>}
               {rows.map((r) => {
@@ -18678,6 +18968,19 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
         </div>
       )}
 
+      {session.deload && (
+        <div className="mb-3 rounded-lg border border-violet-400/50 bg-violet-400/10 px-3 py-2" data-deload-week>
+          <span className="mono text-[10px] uppercase tracking-wider text-violet-300 block mb-0.5">Deload · week {session.week}</span>
+          <span className="text-[13px] text-stone-200 leading-snug">Fewer sets this week, as the plan says.{session.rules ? ' Your rules for this day say how to run it.' : ''}</span>
+        </div>
+      )}
+      {session.rules && (
+        <details className="mb-4 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2" open={!!session.deload} data-day-rules>
+          <summary className="text-[12px] text-stone-300 cursor-pointer">Rules for this day</summary>
+          <ul className="mt-1.5 space-y-1 text-[12px] text-stone-400 leading-snug list-disc pl-4">{String(session.rules).split('\n').filter(Boolean).map((r, i) => <li key={i}>{r}</li>)}</ul>
+        </details>
+      )}
+
       {/* Blocks */}
       {session.blocks.map((block) => (
         <div key={block.name} className="mb-6">
@@ -27237,6 +27540,12 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
       {expanded && (
         <div className="px-4 pb-3 pt-1">
           {exercise.note && <div className="text-[12px] text-stone-500 italic mb-2">{exercise.note}</div>}
+          {exercise.progressNote && (
+            <div className="mb-2 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2" data-progress-note>
+              <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1">How to progress</div>
+              <ul className="list-disc pl-4 space-y-0.5 text-[12px] text-stone-300 leading-snug">{String(exercise.progressNote).split('\n').filter(Boolean).map((l, i) => <li key={i}>{l}</li>)}</ul>
+            </div>
+          )}
           <FormGuide exerciseName={exercise.name} />
 
           {/* Last-time / today recommendation panel */}
