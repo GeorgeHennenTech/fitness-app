@@ -6583,7 +6583,7 @@ function StretchCard({ dayType, date }) {
 }
 
 // Fuel: steps walked today, and what they do to today's targets.
-function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets }) {
+function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, nudge = false }) {
   const [open, setOpen] = useState(false);
   const [editBase, setEditBase] = useState(false);
   const e = entry || {};
@@ -6595,20 +6595,20 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
   const eatBack = calc?.ready && baseTargets ? stepsApply(baseTargets, calc, 'eat') : null;
   const moved = eatBack?.fromSteps || 0, movedCarbs = eatBack ? eatBack.carbs - baseTargets.carbs : 0;
   return (
-    <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-5" data-steps-card>
+    <div className={`bg-stone-900 border rounded-xl p-4 mb-5 ${nudge ? 'border-sky-400/60' : 'border-stone-800'}`} data-steps-card data-steps-nudge={nudge ? 'on' : undefined}>
       <div className="flex items-center gap-3">
         <Footprints size={18} className="text-sky-300 shrink-0" />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Steps</div>
+          <div className={`text-[11px] uppercase tracking-wider mono ${nudge ? 'text-sky-300' : 'text-stone-500'}`}>{nudge ? "Today's steps · not logged yet" : 'Steps'}</div>
           <input type="number" inputMode="numeric" value={e.steps ?? ''} onChange={(ev) => set({ steps: ev.target.value })} placeholder="How many steps today?" aria-label="Steps" data-steps-input
             className="w-full bg-transparent border-0 focus:outline-none display text-xl font-semibold text-stone-50 placeholder-stone-600 p-0" />
         </div>
         {calc?.ready && <div className="text-right shrink-0"><div className="mono text-[11px] text-stone-500">{calc.miles} mi</div><div className="mono text-[12px] text-stone-300">{calc.kcal} kcal</div></div>}
       </div>
-      <button onClick={() => set({ incline: !e.incline })} role="checkbox" aria-checked={!!e.incline} data-steps-incline className="mt-3 flex items-center gap-2 text-[13px] text-stone-200">
+      {Number(e.steps) > 0 && <button onClick={() => set({ incline: !e.incline })} role="checkbox" aria-checked={!!e.incline} data-steps-incline className="mt-3 flex items-center gap-2 text-[13px] text-stone-200">
         <span className={`w-5 h-5 rounded border flex items-center justify-center ${e.incline ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
         Some were on an incline
-      </button>
+      </button>}
       {e.incline && (
         <div className="grid grid-cols-2 gap-2 mt-2" data-steps-incline-fields>
           <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Incline %</span>
@@ -18942,7 +18942,7 @@ function DayReminders() {
           </>
         ) : (
           <>
-            <div className="text-[12px] text-stone-400 leading-snug">A notification {ROUTINE_REMIND.lead} minutes before each item on your Day, following moves, running late and what you've ticked. Done and skipped items stay quiet.</div>
+            <div className="text-[12px] text-stone-400 leading-snug">A notification {ROUTINE_REMIND.lead} min before each item. Done and skipped items stay quiet.</div>
             {sup === 'home' && <div className="text-[12px] text-amber-300 leading-snug">{REMIND_MSG.home}</div>}
             {sup === 'denied' && <div className="text-[12px] text-amber-300 leading-snug">{REMIND_MSG.denied}</div>}
             <button onClick={() => run('on', remindOn)} disabled={!!busy || sup !== 'ok'} data-day-reminders-on className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy === 'on' ? 'Turning on…' : 'Turn on reminders'}</button>
@@ -20100,6 +20100,10 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const [arrange, setArrange] = useState(false);
   const [iconFor, setIconFor] = useState(null); // item (or type) whose icon grid is open
   const [typeDraft, setTypeDraft] = useState('');
+  const [addMore, setAddMore] = useState(false);
+  const [ruleAdding, setRuleAdding] = useState(false);
+  const [ruleHelp, setRuleHelp] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const types = state.types || [];
   const look = state.look || routineLookClean(null);
   const setLook = (patch) => setState((cur) => ({ ...cur, look: { ...(cur.look || routineLookClean(null)), ...patch } }));
@@ -20115,24 +20119,10 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const delTpl = () => { if (state.tpls.length < 2) return; const rest = state.tpls.filter((t) => t.id !== tpl.id); setState((cur) => { const week = { ...cur.week }; for (const k of Object.keys(week)) if (week[k] === tpl.id) week[k] = rest[0].id; return { ...cur, tpls: cur.tpls.filter((t) => t.id !== tpl.id), week }; }); setEditTpl(rest[0].id); };
   const addItem = (kind) => { const id = routineUid('i'); editT((t) => { t.items.push(kind === 'free' ? { id, kind: 'free', title: 'Free time', mins: 60 } : kind === 'divider' ? { id, kind: 'divider', title: '', mins: 0 } : { id, kind: 'task', title: '', mins: 30 }); }); setOpen(id); };
   const hasParts = tpl.items.some((it) => it.kind === 'divider');
-  const addRule = () => { const r = routineRuleClean({ ...rule, id: routineUid('u') }); if (!r) return; setState((cur) => ({ ...cur, rules: [...(cur.rules || []), r] })); setRule({ ...rule, target: '', text: '', anchor: '' }); };
+  const addRule = () => { const r = routineRuleClean({ ...rule, id: routineUid('u') }); if (!r) return; setState((cur) => ({ ...cur, rules: [...(cur.rules || []), r] })); setRule({ ...rule, target: '', text: '', anchor: '' }); setRuleAdding(false); };
   const ruleOk = !!routineRuleClean(rule);
   return (
     <div data-day-routines>
-      <div className="mb-4">
-        <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5">Each day of the week uses</div>
-        <div className="rounded-xl border border-stone-800 bg-stone-900 divide-y divide-stone-800" data-day-week>
-          {DAY_WEEKDAYS.map((w, i) => (
-            <label key={w} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="text-[13px] text-stone-200">{w}</span>
-              <select value={state.week[i + 1]} onChange={(e) => setState((cur) => ({ ...cur, week: { ...cur.week, [i + 1]: e.target.value } }))} data-day-week-day={i + 1} className="bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-[13px] text-stone-100 max-w-[60%]">
-                {state.tpls.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      </div>
-
       <div className="flex flex-wrap items-center gap-1.5 mb-2" data-day-tpls>
         {state.tpls.map((t) => <button key={t.id} onClick={() => { setEditTpl(t.id); setOpen(null); }} aria-pressed={t.id === tpl.id} data-day-tpl-pick={t.id} className={`text-[12px] rounded-full px-3 py-1.5 border ${t.id === tpl.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{t.name}</button>)}
         <button onClick={() => newTpl(false)} data-day-tpl-new className="text-[12px] rounded-full px-3 py-1.5 border border-dashed border-stone-700 text-stone-300 flex items-center gap-1"><Plus size={12} /> New</button>
@@ -20140,9 +20130,21 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
       </div>
 
       <div className="rounded-xl border border-amber-400/40 bg-stone-900 overflow-hidden mb-4" data-day-tpl-editor>
-        <div className="p-3 border-b border-stone-800 grid grid-cols-[1fr_auto] gap-2 items-end">
-          <label className="block"><span className={DAY_LABEL}>Routine name</span><input value={tpl.name} onChange={(e) => editT((t) => { t.name = e.target.value; })} data-day-tpl-name className={DAY_FIELD} /></label>
-          <label className="block"><span className={DAY_LABEL}>Day starts</span><input type="time" value={tpl.start} onChange={(e) => editT((t) => { t.start = e.target.value || '06:30'; })} data-day-tpl-start className={`${DAY_FIELD_FIT} w-[112px]`} /></label>
+        <div className="p-3 border-b border-stone-800">
+          <div className="grid grid-cols-[1fr_132px] gap-2 items-end">
+            <label className="block min-w-0"><span className={DAY_LABEL}>Routine name</span><input value={tpl.name} onChange={(e) => editT((t) => { t.name = e.target.value; })} data-day-tpl-name className={DAY_ROW_FIELD} /></label>
+            <label className="block min-w-0"><span className={DAY_LABEL}>Day starts</span><input type="time" value={tpl.start} onChange={(e) => editT((t) => { t.start = e.target.value || '06:30'; })} data-day-tpl-start className={DAY_ROW_FIELD} /></label>
+          </div>
+          <div className={`${DAY_LABEL} mt-2.5`}>Used on</div>
+          <div className="grid grid-cols-7 gap-1" data-day-week>
+            {DAY_WEEKDAYS.map((w, i) => {
+              const on = state.week[i + 1] === tpl.id;
+              const other = on ? null : state.tpls.find((t) => t.id === state.week[i + 1]);
+              return <button key={w} onClick={() => { if (!on) setState((cur) => ({ ...cur, week: { ...cur.week, [i + 1]: tpl.id } })); }} aria-pressed={on} aria-label={`${w}: ${on ? tpl.name : other?.name || ''}`} data-day-week-day={i + 1}
+                className={`h-9 rounded-md text-[12px] border ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-400'}`}>{w.slice(0, 2)}</button>;
+            })}
+          </div>
+          {state.tpls.length > 1 && <div className="text-[11px] text-stone-500 mt-1.5">{DAY_WEEKDAYS.every((w, i) => state.week[i + 1] === tpl.id) ? 'Every day.' : 'Tap a day to use this routine on it.'}</div>}
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stone-800">
           <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Tap Arrange to move rows'}</span>
@@ -20289,20 +20291,82 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
         </div>
         <div className="flex">
           <button onClick={() => addItem('task')} data-day-add-item className="flex-1 py-3 text-[13px] font-semibold text-amber-300 flex items-center justify-center gap-1.5"><Plus size={14} /> Add item</button>
-          <button onClick={() => addItem('free')} data-day-add-free className="flex-1 py-3 text-[13px] font-semibold text-violet-300 border-l border-stone-800 flex items-center justify-center gap-1.5"><Sparkles size={14} /> Add free time</button>
+          <button onClick={() => setAddMore(!addMore)} aria-expanded={addMore} data-day-add-more className="px-4 py-3 text-[13px] text-stone-300 border-l border-stone-800 flex items-center gap-1">More <ChevronDown size={13} className={`transition-transform ${addMore ? 'rotate-180' : ''}`} /></button>
         </div>
-        <div className="flex border-t border-stone-800 text-[12px]">
-          <button onClick={() => addItem('divider')} data-day-add-divider className="flex-1 py-2.5 text-stone-300 flex items-center justify-center gap-1.5"><Minus size={13} /> Add divider</button>
-          {!hasParts
-            ? <button onClick={() => editT((t) => { t.items = routineAddParts(t.items, t.start); })} data-day-add-parts className="flex-1 py-2.5 text-stone-300 border-l border-stone-800">Add Morning / Afternoon / Evening</button>
-            : <button onClick={() => editT((t) => { t.items = t.items.filter((y) => y.kind !== 'divider'); })} data-day-remove-parts className="flex-1 py-2.5 text-stone-500 border-l border-stone-800">Remove all dividers</button>}
-        </div>
+        {addMore && (
+          <div className="border-t border-stone-800 divide-y divide-stone-800 text-[13px]" data-day-add-menu>
+            <button onClick={() => { addItem('free'); setAddMore(false); }} data-day-add-free className="w-full px-3 py-2.5 text-violet-300 flex items-center gap-2"><Sparkles size={14} /> Free time block</button>
+            <button onClick={() => { addItem('divider'); setAddMore(false); }} data-day-add-divider className="w-full px-3 py-2.5 text-stone-300 flex items-center gap-2"><Minus size={14} /> Divider</button>
+            {!hasParts
+              ? <button onClick={() => { editT((t) => { t.items = routineAddParts(t.items, t.start); }); setAddMore(false); }} data-day-add-parts className="w-full px-3 py-2.5 text-stone-300 flex items-center gap-2"><Sunrise size={14} /> Morning, Afternoon and Evening dividers</button>
+              : <button onClick={() => { editT((t) => { t.items = t.items.filter((y) => y.kind !== 'divider'); }); setAddMore(false); }} data-day-remove-parts className="w-full px-3 py-2.5 text-stone-500 flex items-center gap-2"><Trash2 size={14} /> Remove all dividers</button>}
+          </div>
+        )}
         <div className="px-3 py-2 border-t border-stone-800 flex items-center justify-between text-[11px] text-stone-500">
           <span>Ends about {timed.length ? routineClock(Math.max(...timed.map((y) => y.end))) : routineClock(routineMin(tpl.start))} · {routineSpan(tpl.items.reduce((t, it) => t + (it.mins || 0), 0))} planned</span>
           {state.tpls.length > 1 && <button onClick={delTpl} data-day-tpl-delete className="text-rose-300 underline underline-offset-2">Delete routine</button>}
         </div>
       </div>
 
+      <div className="mb-4" data-day-rules>
+        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><Wand2 size={13} /> If-then rules <span className="normal-case tracking-normal text-stone-600">· every routine</span></div>
+        {(state.rules || []).length > 0
+          ? <div className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-1 mb-3" data-day-rules-list>{(state.rules || []).map((r) => (
+            <div key={r.id} className="flex items-start gap-2 py-1.5 border-b border-stone-800 last:border-b-0" data-day-rule={r.id}>
+              <span className="flex-1 text-[13px] text-stone-200 leading-snug">{routineRuleText(r)}</span>
+              <button onClick={() => setState((cur) => ({ ...cur, rules: cur.rules.filter((y) => y.id !== r.id) }))} aria-label="Delete rule" className="text-stone-500 shrink-0"><Trash2 size={13} /></button>
+            </div>
+          ))}</div>
+          : !ruleAdding && <div className="text-[12px] text-stone-500 px-1 mb-3 leading-snug" data-day-rules-empty>No rules yet. e.g. If the workout is moved later → show Pre-workout snack.</div>}
+        {!ruleAdding ? <DayAddOpen onClick={() => setRuleAdding(true)} text="Add rule" data="data-day-rule-open" /> : (
+        <div className="rounded-xl border border-stone-800 bg-stone-900 p-3">
+          <div className="space-y-2" data-day-rule-new>
+            <label className="block"><span className={DAY_LABEL}>If</span>
+              <select value={rule.when} onChange={(e) => setRule({ ...rule, when: e.target.value })} data-day-rule-when className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_CONDS.map(([c, t]) => <option key={c} value={c}>{t}</option>)}</select></label>
+            {rule.when === 'woke-after' && <label className="flex items-center gap-2 text-[13px] text-stone-300">After
+              <input type="time" value={rule.at} onChange={(e) => setRule({ ...rule, at: e.target.value })} data-day-rule-at className={`${DAY_FIELD_FIT} w-[132px] text-[13px]`} />
+              <span className="text-[11px] text-stone-500">from Start my day</span></label>}
+            {rule.when === 'weekday' && <div className="grid grid-cols-7 gap-1" data-day-rule-days>{ROUTINE_DAYS.map((d, di) => {
+              const on = rule.days.includes(di + 1);
+              return <button key={d} onClick={() => setRule({ ...rule, days: on ? rule.days.filter((x) => x !== di + 1) : [...rule.days, di + 1] })} aria-pressed={on} className={`text-[12px] py-1.5 rounded-md border ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-400'}`}>{d}</button>;
+            })}</div>}
+            <div className="grid grid-cols-[auto_1fr] gap-2 items-end">
+              <label className="block"><span className={DAY_LABEL}>Then</span>
+                <select value={rule.do} onChange={(e) => setRule({ ...rule, do: e.target.value, target: '' })} data-day-rule-do className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_DO.map(([d, t]) => <option key={d} value={d}>{t}</option>)}</select></label>
+              {rule.do === 'note' ? (
+                <input value={rule.text} onChange={(e) => setRule({ ...rule, text: e.target.value })} placeholder="e.g. Eat a banana 30 min before training" data-day-rule-text className={`${DAY_FIELD} text-[13px]`} />
+              ) : rule.do === 'bigger' || rule.do === 'smaller' ? (
+                <div className="grid grid-cols-[1fr_76px] gap-2">
+                  <select value={rule.target} onChange={(e) => setRule({ ...rule, target: e.target.value })} data-day-rule-target className={`${DAY_FIELD} text-[13px]`}><option value="">Which meal?</option>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+                  <select value={rule.pct} onChange={(e) => setRule({ ...rule, pct: Number(e.target.value) })} data-day-rule-pct className={`${DAY_FIELD} text-[13px]`}>{[10, 15, 20, 25, 30, 40, 50].map((n2) => <option key={n2} value={n2}>{n2}%</option>)}</select>
+                </div>
+              ) : (
+                <select value={rule.target} onChange={(e) => setRule({ ...rule, target: e.target.value })} data-day-rule-target className={`${DAY_FIELD} text-[13px]`}><option value="">Which item?</option>{titles.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+              )}
+            </div>
+            {(rule.do === 'before' || rule.do === 'after') && (
+              <label className="block"><span className={DAY_LABEL}>Right {rule.do}</span>
+                <select value={rule.anchor} onChange={(e) => setRule({ ...rule, anchor: e.target.value })} data-day-rule-anchor className={`${DAY_FIELD} text-[13px]`}><option value="">Which item?</option>{titles.filter((t) => routineKey(t) !== routineKey(rule.target)).map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button onClick={() => setRuleHelp(!ruleHelp)} data-day-rule-help className="mr-auto text-[11px] text-stone-500 flex items-center gap-1"><Info size={12} /> How rules work</button>
+              <button onClick={() => setRuleAdding(false)} className={`${DAY_ROW_BTN} text-stone-300`}>Cancel</button>
+              <button onClick={addRule} disabled={!ruleOk} data-day-rule-add className={`${DAY_ADD_BTN} disabled:opacity-40`}>Add rule</button>
+            </div>
+            {ruleHelp && <div className="text-[11px] text-stone-500 leading-snug" data-day-rule-help-text>Show: an item with a Show rule only appears when its rule is true, so add it to the routine first (e.g. "Pre-workout snack", kept together with the workout). Put first / right before / right after move an item for the day. Bigger or smaller resizes that meal on the Food tab and the rest of the day's meals make up the difference. The workout's state is set on Today: open the workout and pick Usual time, Later today or Can't today.</div>}
+          </div>
+        </div>
+        )}
+      </div>
+
+      <div className="mb-4" data-day-settings>
+        <button onClick={() => setSettingsOpen(!settingsOpen)} aria-expanded={settingsOpen} data-day-settings-toggle className="w-full flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 text-left">
+          <Settings size={15} className="text-stone-400 shrink-0" />
+          <span className="flex-1 min-w-0"><span className="block text-[13px] text-stone-100">Settings</span><span className="block text-[11px] text-stone-500 truncate">Reminders · how Today looks · your types</span></span>
+          <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${settingsOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {settingsOpen && (
+          <div className="mt-3">
       <DayReminders />
 
       <div className="mb-4" data-day-look>
@@ -20338,51 +20402,12 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             <input value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addType(); }} placeholder="New type, e.g. Mobility or Commute" aria-label="New type" data-day-type-new className={`${DAY_FIELD_FIT} flex-1 text-[13px] py-1.5`} />
             <button onClick={addType} disabled={!typeDraft.trim()} data-day-type-add className="shrink-0 px-3 rounded-md bg-amber-400 text-stone-950 text-[13px] font-semibold disabled:opacity-40">Add</button>
           </div>
-          <div className="text-[11px] text-stone-500 leading-snug">Pick a type for an item in its Kind menu. It works like a task, with this icon and colour. An item can still have its own icon.</div>
+          <div className="text-[11px] text-stone-500 leading-snug">Types show in each item's Kind menu.</div>
         </div>
       </div>
 
-      <div className="mb-4" data-day-rules>
-        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><Wand2 size={13} /> If-then rules (every routine)</div>
-        <div className="rounded-xl border border-stone-800 bg-stone-900 p-3">
-          {(state.rules || []).map((r) => (
-            <div key={r.id} className="flex items-start gap-2 py-1.5 border-b border-stone-800 last:border-b-0" data-day-rule={r.id}>
-              <span className="flex-1 text-[13px] text-stone-200 leading-snug">{routineRuleText(r)}</span>
-              <button onClick={() => setState((cur) => ({ ...cur, rules: cur.rules.filter((y) => y.id !== r.id) }))} aria-label="Delete rule" className="text-stone-500 shrink-0"><Trash2 size={13} /></button>
-            </div>
-          ))}
-          <div className={`space-y-2 ${(state.rules || []).length ? 'mt-3 pt-3 border-t border-stone-800' : ''}`} data-day-rule-new>
-            <label className="block"><span className={DAY_LABEL}>If</span>
-              <select value={rule.when} onChange={(e) => setRule({ ...rule, when: e.target.value })} data-day-rule-when className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_CONDS.map(([c, t]) => <option key={c} value={c}>{t}</option>)}</select></label>
-            {rule.when === 'woke-after' && <label className="flex items-center gap-2 text-[13px] text-stone-300">After
-              <input type="time" value={rule.at} onChange={(e) => setRule({ ...rule, at: e.target.value })} data-day-rule-at className={`${DAY_FIELD_FIT} w-[132px] text-[13px]`} />
-              <span className="text-[11px] text-stone-500">from Start my day</span></label>}
-            {rule.when === 'weekday' && <div className="grid grid-cols-7 gap-1" data-day-rule-days>{ROUTINE_DAYS.map((d, di) => {
-              const on = rule.days.includes(di + 1);
-              return <button key={d} onClick={() => setRule({ ...rule, days: on ? rule.days.filter((x) => x !== di + 1) : [...rule.days, di + 1] })} aria-pressed={on} className={`text-[12px] py-1.5 rounded-md border ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-400'}`}>{d}</button>;
-            })}</div>}
-            <div className="grid grid-cols-[auto_1fr] gap-2 items-end">
-              <label className="block"><span className={DAY_LABEL}>Then</span>
-                <select value={rule.do} onChange={(e) => setRule({ ...rule, do: e.target.value, target: '' })} data-day-rule-do className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_DO.map(([d, t]) => <option key={d} value={d}>{t}</option>)}</select></label>
-              {rule.do === 'note' ? (
-                <input value={rule.text} onChange={(e) => setRule({ ...rule, text: e.target.value })} placeholder="e.g. Eat a banana 30 min before training" data-day-rule-text className={`${DAY_FIELD} text-[13px]`} />
-              ) : rule.do === 'bigger' || rule.do === 'smaller' ? (
-                <div className="grid grid-cols-[1fr_76px] gap-2">
-                  <select value={rule.target} onChange={(e) => setRule({ ...rule, target: e.target.value })} data-day-rule-target className={`${DAY_FIELD} text-[13px]`}><option value="">Which meal?</option>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-                  <select value={rule.pct} onChange={(e) => setRule({ ...rule, pct: Number(e.target.value) })} data-day-rule-pct className={`${DAY_FIELD} text-[13px]`}>{[10, 15, 20, 25, 30, 40, 50].map((n2) => <option key={n2} value={n2}>{n2}%</option>)}</select>
-                </div>
-              ) : (
-                <select value={rule.target} onChange={(e) => setRule({ ...rule, target: e.target.value })} data-day-rule-target className={`${DAY_FIELD} text-[13px]`}><option value="">Which item?</option>{titles.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-              )}
-            </div>
-            {(rule.do === 'before' || rule.do === 'after') && (
-              <label className="block"><span className={DAY_LABEL}>Right {rule.do}</span>
-                <select value={rule.anchor} onChange={(e) => setRule({ ...rule, anchor: e.target.value })} data-day-rule-anchor className={`${DAY_FIELD} text-[13px]`}><option value="">Which item?</option>{titles.filter((t) => routineKey(t) !== routineKey(rule.target)).map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
-            )}
-            <button onClick={addRule} disabled={!ruleOk} data-day-rule-add className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">Add rule</button>
-            <div className="text-[11px] text-stone-500 leading-snug">Show: an item with a Show rule only appears when its rule is true, so add it to the routine first (e.g. "Pre-workout snack", kept together with the workout). Put first / right before / right after move an item for the day. Bigger or smaller resizes that meal on the Food tab and the rest of the day's meals make up the difference. The workout's state is set on Today: open the workout and pick Usual time, Later today or Can't today.</div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -32922,7 +32947,21 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
     );
   };
 
-  const header = (label) => (
+  // Daily panel, closed: the targets furthest from done, so the card says something without opening.
+  const glance = useMemo(() => {
+    if (!personal || !any) return null;
+    const list = MICRONUTRIENTS.map((m0) => ({ ...m0, ...resolved[m0.key] })).filter((m) => m.rdv > 0 && m.type !== 'limit');
+    const rows = list.map((m) => ({ m, pct: Math.min(100, ((totals[m.key] || 0) / m.rdv) * 100) }));
+    return { hit: rows.filter((r) => r.pct >= 100).length, total: rows.length, low: rows.filter((r) => r.pct > 0 && r.pct < 100).sort((a, b) => a.pct - b.pct).slice(0, 4) };
+  }, [personal, any, resolved, totals]);
+  const header = (label) => personal ? (
+    <button onClick={() => setOpen((v) => !v)} aria-expanded={open} data-micro-toggle className="w-full flex items-center gap-2 px-4 py-3 text-left">
+      <Activity size={15} className="text-emerald-300 shrink-0" />
+      <span className="flex-1 min-w-0"><span className="block text-sm font-semibold text-stone-100">{title}</span><span className="block text-[11px] text-stone-500">{glance ? `${glance.hit} of ${glance.total} targets hit today` : label}</span></span>
+      <span className="text-[12px] text-emerald-300 shrink-0">{open ? 'Hide' : 'See all'}</span>
+      <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`} />
+    </button>
+  ) : (
     <button
       onClick={() => setOpen((v) => !v)}
       className="w-full flex items-center justify-between px-3 py-2.5"
@@ -32941,8 +32980,8 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
   // entries carry macros only.
   if (!any) {
     return (
-      <div className={`${className} bg-stone-900 border border-stone-900 rounded-lg overflow-hidden`}>
-        {header('none yet')}
+      <div className={personal ? 'mt-5 bg-stone-900 border border-stone-800 rounded-xl overflow-hidden' : `${className} bg-stone-900 border border-stone-900 rounded-lg overflow-hidden`} data-micro-panel>
+        {header('Nothing logged yet')}
         {open && (
           <div className="px-3 pb-3 border-t border-stone-900">
             {emptyText || (
@@ -32962,8 +33001,18 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
   }
 
   return (
-    <div className={`${className} bg-stone-900 border border-stone-900 rounded-lg overflow-hidden`}>
+    <div className={personal ? 'mt-5 bg-stone-900 border border-stone-800 rounded-xl overflow-hidden' : `${className} bg-stone-900 border border-stone-900 rounded-lg overflow-hidden`} data-micro-panel>
       {header(`${trackedCount} tracked`)}
+      {!open && glance && glance.low.length > 0 && (
+        <button onClick={() => setOpen(true)} className="w-full grid grid-cols-2 gap-x-4 gap-y-2 px-4 pb-3.5 text-left" data-micro-glance>
+          {glance.low.map(({ m, pct }) => (
+            <span key={m.key} className="block min-w-0">
+              <span className="flex items-baseline justify-between gap-1 text-[12px]"><span className="text-stone-300 truncate">{m.label}</span><span className="mono tabular text-[11px] text-stone-500 shrink-0">{Math.round(pct)}%</span></span>
+              <span className="block h-1.5 bg-stone-950 rounded-full overflow-hidden mt-0.5"><span className="block h-full rounded-full bg-sky-400/70" style={{ width: `${Math.max(2, pct)}%` }} /></span>
+            </span>
+          ))}
+        </button>
+      )}
       {open && (
         <div className="border-t border-stone-900">
           <div className="flex justify-end px-3 pt-2">
@@ -33299,6 +33348,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
     fat: Math.round((targets.fat || 0) - totals.fat),
   };
   const worthIt = left.protein >= 15 || (left.cal >= 300 && (left.carbs >= 30 || left.fat >= 10));
+  const anyFood = totals.cal > 0;
   useEffect(() => {
     if (!open || ctx) return;
     let cancelled = false;
@@ -33312,7 +33362,9 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [open, worthIt, ctx, left.cal, left.protein, left.carbs, left.fat, foods, meals]
   );
-  if (!worthIt) return null;
+  const cells = [['Cal', left.cal, ''], ['Protein', left.protein, 'g'], ['Carbs', left.carbs, 'g'], ['Fat', left.fat, 'g']];
+  if (!anyFood) return null; // the rings already say what's left before you've eaten
+  const allHit = totals.cal > 0 && left.cal <= 100 && left.protein <= 10 && left.carbs <= 15 && left.fat <= 8;
 
   const parts = [];
   if (left.protein >= 5) parts.push(`${left.protein}g protein`);
@@ -33364,18 +33416,26 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
   const empty = picks && picks.combos.length === 0 && picks.mine.length === 0 && picks.ideas.length === 0;
 
   return (
-    <div className="bg-stone-900 border border-stone-800 rounded-xl mb-5 overflow-hidden" data-macro-gap>
-      <button onClick={() => setOpen((o) => !o)} className="w-full p-4 flex items-center gap-3 text-left" aria-expanded={open}>
-        <Target size={16} className="text-amber-400 shrink-0" />
-        <div className="flex-1 min-w-0">
-          <div className="text-sm text-stone-100 font-semibold">Still to hit today</div>
-          <div className="text-xs text-stone-400 mono tabular truncate">
-            {parts.join(' · ')}{left.cal > 0 ? ` · ${left.cal} cal` : ''}
-          </div>
+    <div className="bg-stone-900 border border-stone-800 rounded-xl mb-3 overflow-hidden" data-macro-gap>
+      <div className="px-4 pt-3 pb-3">
+        <div className="flex items-center gap-2 mb-2">
+          <Target size={14} className="text-amber-400 shrink-0" />
+          <span className="flex-1 text-[11px] uppercase tracking-wider mono text-stone-400">{allHit ? 'Targets hit today' : 'Still to hit today'}</span>
         </div>
-        <span className="text-[12px] mono text-amber-400 shrink-0">{open ? 'Hide' : 'What to eat'}</span>
-        <ChevronDown size={14} className={`text-stone-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+        <div className="grid grid-cols-4 gap-2" data-macro-left>
+          {cells.map(([k, v, u]) => (
+            <div key={k} className="rounded-lg bg-stone-950 px-2 py-1.5 text-center" data-macro-left-cell={k}>
+              <div className={`mono tabular text-[15px] font-semibold ${v < 0 ? 'text-rose-300' : v === 0 ? 'text-emerald-300' : 'text-stone-100'}`}>{v < 0 ? `+${-v}` : v}<span className="text-[11px] text-stone-500 font-normal">{u}</span></div>
+              <div className="text-[10px] text-stone-500">{v < 0 ? `${k} over` : k}</div>
+            </div>
+          ))}
+        </div>
+        {worthIt && (
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} data-macro-gap-open className="mt-2.5 w-full h-10 rounded-lg border border-amber-400/40 text-amber-300 text-[13px] font-semibold flex items-center justify-center gap-1.5">
+            {open ? 'Hide ideas' : 'What should I eat?'} <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+          </button>
+        )}
+      </div>
       {open && (
         <div className="px-4 pb-4">
           {left.cal <= 0 && (
@@ -34043,7 +34103,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         </div>
       )}
 
-      <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-5">
+      <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3">
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
           {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
           {refeed.active && <span className="text-amber-400" data-refeed-label> · Refeed day</span>}
@@ -34077,6 +34137,22 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           )}
         </div>
       </div>
+
+      <MacroSuggestionCard />
+      {isToday && (
+        <MacroGapCard
+          totals={totals}
+          targets={targets}
+          foods={foods}
+          meals={meals}
+          onLog={(items) => {
+            // Chain through one array so logging a combo doesn't drop its first item.
+            let cur = entries;
+            for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
+          }}
+        />
+      )}
+      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
 
       {plan && <div className="mb-5" data-food-plan>{plan}</div>}
 
@@ -34778,61 +34854,17 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         );
       })}
 
-      <details className="mt-6 rounded-xl border border-stone-800 bg-stone-900/60 px-3 py-2.5" data-food-more>
-        <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><SlidersHorizontal size={14} className="text-stone-400" /><span className="flex-1">Steps, macro gaps, micronutrients, targets</span><ChevronDown size={14} className="text-stone-600" /></summary>
-        <div className="mt-3">
-      <MacroSuggestionCard />
-      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} />
+      {/* Micronutrients: their own card, with the ones furthest from target showing. */}
+      <MicronutrientPanel entries={entries} personal calTarget={targets.cal} date={dateForKey} filling={microFilling} weekBust={microWeekBust} calEaten={totals.cal} />
 
-      {isToday && (
-        <MacroGapCard
-          totals={totals}
-          targets={targets}
-          foods={foods}
-          meals={meals}
-          onLog={(items) => {
-            // Chain through one array so logging a combo doesn't drop its first item.
-            let cur = entries;
-            for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
-          }}
-        />
-      )}
-
-      {/* Meal protein guide */}
-      <div className="bg-stone-900 border border-stone-800 rounded-lg p-3 mb-5">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Meal Targets · 42g+ per meal</div>
-        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400">
+      <details className="mt-4 rounded-xl border border-stone-800 bg-stone-900/60 px-3 py-2.5" data-food-more>
+        <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><Target size={14} className="text-stone-400" /><span className="flex-1">Protein per meal guide</span><ChevronDown size={14} className="text-stone-600" /></summary>
+        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400 mt-3 mb-1">
           <div className="text-center"><div className="text-stone-500">B'fast</div><div>45-55g</div></div>
           <div className="text-center"><div className="text-stone-500">Lunch</div><div>40-50g</div></div>
           <div className="text-center"><div className="text-stone-500">Post-WO</div><div>30-40g</div></div>
           <div className="text-center"><div className="text-stone-500">Dinner</div><div>45-55g</div></div>
           <div className="text-center"><div className="text-stone-500">Snack</div><div>20-30g</div></div>
-        </div>
-      </div>
-
-      {/* Micronutrient daily summary — grouped, collapsible, hides empty rows
-          by default. Populated from USDA/OFF data on logged foods. */}
-      <MicronutrientPanel entries={entries} personal calTarget={targets.cal} date={dateForKey} filling={microFilling} weekBust={microWeekBust} calEaten={totals.cal} />
-
-      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mt-6 mb-2" data-your-targets>
-        Your targets{bodyCompNow?.weight && goalsNow.target ? ` · ${Math.round(bodyCompNow.weight)} → ${Math.round(goalsNow.target)} lb` : ''}
-      </div>
-      <div className="space-y-1.5">
-        {[['lift', 'Lift day'], ['cardio', 'Cardio day'], ['rest', 'Rest day']].map(([k, label]) => {
-          const m = goalsNow.macros?.[k];
-          if (!m) return null;
-          return (
-            <div key={k} className="bg-stone-900 border border-stone-900 rounded px-3 py-2 flex items-center justify-between">
-              <div>
-                <div className="text-sm mono">{label}</div>
-                <div className="text-[12px] text-stone-500">{m.protein}g protein · {m.carbs}g carbs · {m.fat}g fat</div>
-              </div>
-              <div className="text-xs mono text-stone-400 tabular">{Number(m.cal).toLocaleString()} cal</div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="text-[11px] mono text-stone-600 mt-1.5">Change these in Settings → Body Goals.</div>
         </div>
       </details>
     </div>
