@@ -1,10 +1,14 @@
 // Drop this at /api/weekly-review.js in your Vercel project.
 // Add ANTHROPIC_API_KEY to your Vercel environment variables.
 
+import { remindersHandler } from './_reminders.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+  // Day-tab reminders ride on this function (the Hobby plan allows 12): see _reminders.js.
+  if (req.body?.reminders) return remindersHandler(req, res);
 
   const { weekStart, goals, workouts, nutrition, weights } = req.body || {};
 

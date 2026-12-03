@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -844,6 +844,15 @@ function routineAddParts(items, start) {
     out.splice(i, 0, { id: routineUid('i'), kind: 'divider', title, mins: 0 });
   }
   return out;
+}
+// Reminders: one for each item still to do, `lead` minutes before it starts. The key changes when
+// the item's time does, so a moved item gets a fresh reminder and the old one is never sent.
+const ROUTINE_REMIND = { lead: 15, days: 3, max: 100 };
+function routineReminders(timed, date, done, lead = ROUTINE_REMIND.lead) {
+  return (timed || []).filter((x) => x.kind !== 'divider' && !x.skipped && !done?.[x.id]).map((x) => ({
+    k: `${date}:${x.id}:${x.start}`, min: x.start - lead, start: x.start, title: x.title,
+    body: `Starts at ${routineClock(x.start)}, in ${lead} minutes.${x.steps?.length ? ` ${x.steps.map((st) => st.text).join(', ')}.` : ''}`,
+  }));
 }
 // <<< DAY ROUTINE
 // >>> OVERLOAD
@@ -18772,6 +18781,124 @@ const DAY_ICONS = { task: Check, meal: Utensils, coffee: IcCoffee, drink: IcCupS
   workout: Dumbbell, bike: IcBike, walk: Footprints, stretch: IcPersonStanding, wake: Sunrise, night: Moon, sleep: IcBed, shower: IcShowerHead, mind: IcBrain,
   work: IcBriefcase, read: IcBookOpen, computer: IcLaptop, call: IcPhone, people: IcUsers, home: IcHome, shop: IcShoppingCart, drive: IcCar, pet: IcDog,
   music: IcMusic, tv: IcTv, game: IcGamepad2, free: Sparkles };
+// ---- Reminders: phone notifications 15 minutes before each item ----
+// The phone saves the next few days of reminders on the server (POST /api/weekly-review with
+// { reminders }, see api/_reminders.js); a GitHub Actions timer sends what's due every 5 minutes.
+const REMIND_VAPID = 'BCNLKxQoF4h7l4GwDrNY3bgROkrn1zDfw9-gQtydh-ChVCiBzY_xmBgPnqxi22JWNG-6g2B3pQeXo91BUWYJMM4';
+const REMIND_MSG = {
+  home: 'On iPhone, notifications only work in the Home Screen app. In Safari tap Share, then Add to Home Screen, and open Tracker from that icon.',
+  denied: 'Notifications are blocked for this app. Turn them on in iPhone Settings → Notifications → Tracker, then try again.',
+};
+function remindKey(b64) { const s = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
+function remindSupport() {
+  try { if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'home'; } catch { return 'home'; }
+  return Notification.permission === 'denied' ? 'denied' : 'ok';
+}
+// The next few days, worked out the way Today does: your routine, rules, check-in, moves and ticks.
+async function remindPlan() {
+  const [raw, anchor, goal] = await Promise.all([storage.get('routine:state'), storage.get('cycle:anchor'), loadSleepGoal()]);
+  const state = routineStateClean(raw);
+  const now = Date.now(); const out = [];
+  for (let i = 0; i < ROUTINE_REMIND.days; i++) {
+    const date = addDays(today(), i);
+    const [l, ci] = await Promise.all([storage.get(`routine:day:${date}`), storage.get(`checkin:${date}`)]);
+    const L = l && typeof l === 'object' ? l : {};
+    const tpl = routineTplFor(state, date, L);
+    const dayType = SCHEDULE[cycleDayFor(date, anchor)]?.type || 'rest';
+    const conds = routineConds(dayType, L.workout || 'on', { done: tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]), rough: checkinRough(ci, goal), wake: ci?.wake ? routineMin(ci.wake) : null, weekday: routineWeekday(date) });
+    const start = ci?.wake || tpl.start;
+    const timed = routineTimes(routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), start, L.delays), start, L.delays);
+    const [y, m, d] = date.split('-').map(Number);
+    for (const r of routineReminders(timed, date, L.done)) {
+      const st = new Date(y, m - 1, d, 0, r.start).getTime();
+      if (st > now) out.push({ k: r.k, at: new Date(y, m - 1, d, 0, r.min).getTime(), start: st, title: r.title, body: r.body });
+    }
+  }
+  return out.slice(0, ROUTINE_REMIND.max);
+}
+async function remindSub() { try { const reg = await navigator.serviceWorker.getRegistration('/'); return reg ? await reg.pushManager.getSubscription() : null; } catch { return null; } }
+async function remindSync(extra = []) {
+  const cfg = await storage.get('reminders:settings');
+  if (!cfg?.on || remindSupport() !== 'ok') return null;
+  const sub = await remindSub(); if (!sub) return null;
+  const items = [...(await remindPlan()), ...extra];
+  const r = await apiJson('/api/weekly-review', { reminders: { sub: sub.toJSON(), items } });
+  await storage.set('reminders:settings', { on: true, synced: Date.now(), n: r?.n ?? items.length, next: r?.next || null });
+  return r;
+}
+let remindTimer = null;
+function remindSoon(ms = 2500) {
+  clearTimeout(remindTimer);
+  remindTimer = setTimeout(() => { remindSync().catch(async (e) => { const cfg = await storage.get('reminders:settings'); if (cfg?.on) await storage.set('reminders:settings', { ...cfg, err: e.message }); }); }, ms);
+}
+async function remindOn() {
+  if (remindSupport() === 'home') throw new Error('home');
+  // Asked straight from the tap: iPhone only shows the prompt for a direct tap.
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('denied');
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  if (!(await reg.pushManager.getSubscription())) await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: remindKey(REMIND_VAPID) });
+  await storage.set('reminders:settings', { on: true });
+  return remindSync();
+}
+async function remindOff() {
+  const sub = await remindSub();
+  if (sub) { try { await apiJson('/api/weekly-review', { reminders: { sub: sub.toJSON(), off: true } }); } catch { /* the server forgets it in 4 days anyway */ } try { await sub.unsubscribe(); } catch {} }
+  await storage.set('reminders:settings', { on: false });
+}
+function remindTest() { const now = Date.now(); return remindSync([{ k: `test:${now}`, at: now, start: now + ROUTINE_REMIND.lead * 60000, title: 'Test reminder', body: `Reminders work. Real ones come ${ROUTINE_REMIND.lead} minutes before each item.` }]); }
+const remindClock = (ms) => { const d = new Date(ms); return routineClock(d.getHours() * 60 + d.getMinutes()); };
+function DayReminders() {
+  const [cfg, setCfg] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    let on = true;
+    const load = async () => { const c = await storage.get('reminders:settings'); if (on) setCfg(c || { on: false }); };
+    load();
+    const h = (ev) => { if (ev.detail === 'reminders:settings') load(); };
+    window.addEventListener('sft:write', h);
+    return () => { on = false; window.removeEventListener('sft:write', h); };
+  }, []);
+  const sup = remindSupport();
+  const run = async (what, fn) => {
+    setBusy(what); setMsg('');
+    try { await fn(); if (what === 'test') setMsg('Test saved. It should arrive within about 5 minutes (the timer runs every 5).'); }
+    catch (e) { setMsg(REMIND_MSG[e.message] || e.message); }
+    setBusy('');
+  };
+  if (!cfg) return null;
+  return (
+    <div className="mb-4" data-day-reminders>
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><IcBell size={13} /> Reminders</div>
+      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
+        {cfg.on ? (
+          <>
+            <div className="text-[13px] text-stone-100" data-day-reminders-state="on">On · a notification {ROUTINE_REMIND.lead} minutes before each item</div>
+            <div className="text-[12px] text-stone-400 leading-snug">
+              {cfg.next ? <>Next: {cfg.next.title}, sent about {remindClock(cfg.next.at)}.</> : 'Nothing left to remind you about in the next few days.'}
+              {cfg.synced ? <span className="text-stone-500"> Updated {remindClock(cfg.synced)}.</span> : null}
+            </div>
+            {cfg.err && <div className="text-[12px] text-rose-300 leading-snug" data-day-reminders-err>{cfg.err}</div>}
+            <div className="flex gap-2">
+              <button onClick={() => run('test', remindTest)} disabled={!!busy} data-day-reminders-test className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-stone-100 disabled:opacity-50">{busy === 'test' ? 'Saving…' : 'Send a test'}</button>
+              <button onClick={() => run('off', remindOff)} disabled={!!busy} data-day-reminders-off className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'off' ? 'Turning off…' : 'Turn off'}</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="text-[12px] text-stone-400 leading-snug">A notification {ROUTINE_REMIND.lead} minutes before each item on your Day, following moves, running late and what you've ticked. Done and skipped items stay quiet.</div>
+            {sup === 'home' && <div className="text-[12px] text-amber-300 leading-snug">{REMIND_MSG.home}</div>}
+            {sup === 'denied' && <div className="text-[12px] text-amber-300 leading-snug">{REMIND_MSG.denied}</div>}
+            <button onClick={() => run('on', remindOn)} disabled={!!busy || sup !== 'ok'} data-day-reminders-on className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy === 'on' ? 'Turning on…' : 'Turn on reminders'}</button>
+          </>
+        )}
+        {msg && <div className="text-[12px] text-stone-300 leading-snug" data-day-reminders-msg>{msg}</div>}
+      </div>
+    </div>
+  );
+}
 function DayIconGrid({ value, tone, onPick, dflt }) {
   return (
     <div className="grid grid-cols-6 gap-1.5" data-day-icon-grid>
@@ -19899,6 +20026,8 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
         </div>
       </div>
 
+      <DayReminders />
+
       <div className="mb-4" data-day-look>
         <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><Palette size={13} /> How Today looks</div>
         <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
@@ -19983,6 +20112,16 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
 }
 
 export default function FitnessTracker() {
+  // Reminders: the notification worker, and a fresh copy of the next few days on the server
+  // whenever the app opens or the Day changes (no-op until reminders are turned on).
+  useEffect(() => {
+    try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch {}
+    remindSoon(1500);
+    const h = (ev) => { const k = String(ev.detail || ''); if (k.startsWith('routine:') || k.startsWith('checkin:') || k === 'cycle:anchor') remindSoon(); };
+    const v = () => { if (document.visibilityState === 'visible') remindSoon(1000); };
+    window.addEventListener('sft:write', h); document.addEventListener('visibilitychange', v);
+    return () => { window.removeEventListener('sft:write', h); document.removeEventListener('visibilitychange', v); };
+  }, []);
   const [tab, setTab] = useState(SHARE_INBOX ? 'food' : 'day'); // a shared recipe link opens Food with Library → Recipes open
   // Each tab opens at its top, as on iOS.
   useEffect(() => { try { window.scrollTo(0, 0); } catch {} }, [tab]);

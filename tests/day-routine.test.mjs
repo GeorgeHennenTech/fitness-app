@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -329,6 +329,17 @@ test('fixed blocks: the day flows around them', () => {
   const plain = [x('gym', 60), x('bfast', 30), x('read', 45), { ...work, block: undefined }];
   assert.deepEqual(R.routineFlow(plain, '07:00', []).map((y) => y.id), ['gym', 'bfast', 'read', 'work']);
   assert.equal(R.routineItemClean({ kind: 'task', title: 'w', mins: 60, block: true }).block, undefined); // needs a set time
+});
+
+test('reminders: 15 minutes early, only for what is still to do', () => {
+  const t = (id, kind, start, mins, more = {}) => ({ id, kind, title: id, start, end: start + mins, mins, ...more });
+  const day = [t('Morning', 'divider', 420, 0), t('Breakfast', 'meal', 420, 20), t('Gym', 'workout', 440, 60), t('Walk', 'task', 500, 30, { skipped: true }), t('Shake', 'meal', 530, 5, { steps: [{ id: 'a', text: 'Whey' }, { id: 'b', text: 'Creatine' }] })];
+  const r = R.routineReminders(day, '2026-12-02', { Gym: { at: 1 } });
+  assert.deepEqual(r.map((x) => [x.k, x.min, x.title]), [['2026-12-02:Breakfast:420', 405, 'Breakfast'], ['2026-12-02:Shake:530', 515, 'Shake']]);
+  assert.equal(r[0].body, 'Starts at 7:00am, in 15 minutes.');
+  assert.equal(r[1].body, 'Starts at 8:50am, in 15 minutes. Whey, Creatine.');
+  // moved later: a new key, so it is reminded again at the new time
+  assert.notEqual(R.routineReminders([t('Breakfast', 'meal', 450, 20)], '2026-12-02', {})[0].k, r[0].k);
 });
 
 console.log(`\n${n} day routine tests passed`);
