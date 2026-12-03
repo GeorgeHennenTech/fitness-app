@@ -48,7 +48,7 @@ test('items, routines and rules are tidied', () => {
   assert.deepEqual(R.routineRuleClean({ id: 'r', when: 'workout-moved', do: 'bigger', target: 'breakfast', pct: 300 }), { id: 'r', when: 'workout-moved', do: 'bigger', target: 'breakfast', pct: 60 });
   const st = R.routineStateClean(null);
   assert.equal(st.tpls.length, 1); assert.equal(st.tpls[0].name, 'Weekday'); assert.equal(st.week[3], 'weekday'); assert.deepEqual(st.rules, []);
-  const st2 = R.routineStateClean({ tpls: [tpl, { id: 'w2', name: 'Weekend', items: [] }], week: { 6: 'w2', 7: 'w2', 1: 'gone' } });
+  const st2 = R.routineStateClean({ wakeRow: true, tpls: [tpl, { id: 'w2', name: 'Weekend', items: [] }], week: { 6: 'w2', 7: 'w2', 1: 'gone' } });
   assert.equal(st2.week[6], 'w2'); assert.equal(st2.week[1], 't');
   assert.equal(R.routineTplFor(st2, '2026-12-05', null).id, 'w2', 'Saturday');
   assert.equal(R.routineTplFor(st2, '2026-12-05', { tpl: 't' }).id, 't', 'picked for that day');
@@ -163,7 +163,7 @@ test('the end-of-day review', () => {
 
 
 test('every-day items: supplements start as one, and sit in every routine', () => {
-  const st = R.routineStateClean({ tpls: [
+  const st = R.routineStateClean({ wakeRow: true, tpls: [
     { id: 'a', name: 'Weekday', start: '06:00', items: [it('w', 'Wake', 15), { id: 's', kind: 'supps', title: 'Supplements', mins: 5 }, it('b', 'Breakfast', 20)] },
     { id: 'b', name: 'Weekend', start: '08:00', items: [it('w2', 'Sleep in', 60), it('b2', 'Brunch', 45)] },
   ] });
@@ -174,7 +174,7 @@ test('every-day items: supplements start as one, and sit in every routine', () =
 });
 
 test('every-day items: locked time places it, edits follow, turning it off takes it out', () => {
-  const base = { week: {}, rules: [], tpls: [
+  const base = { wakeRow: true, week: {}, rules: [], tpls: [
     { id: 'a', name: 'A', start: '06:00', items: [it('w', 'Wake', 60), it('x', 'Vitamins', 5, { daily: true, lock: true, at: '09:00' }), it('b', 'Work', 120)] },
     { id: 'b', name: 'B', start: '07:00', items: [it('p', 'Coffee', 60), it('q', 'Read', 60), it('r', 'Walk', 60)] },
   ] };
@@ -375,6 +375,18 @@ test('notes: clean, which show on a day, daily turn, timed, prune', () => {
   // Ended over 30 days ago: dropped. Permanent notes stay.
   assert.deepEqual(R.routineNotesPrune(N, '2027-01-02').map((n) => n.id), ['k1', 'k2', 'k3', 'd', 'u', 't']);
   assert.deepEqual(R.routineNotesPrune(N, '2027-01-03').map((n) => n.id), ['k1', 'k2', 'k3', 'u', 't']);
+});
+
+
+test('wake up is its own row: an old wake-up item becomes Water and Daylight, once', () => {
+  const old = { tpls: [{ id: 'a', name: 'A', start: '06:30', items: [it('start1', 'Wake up, water, daylight', 15), it('wk', 'Wake up', 5), it('b', 'Breakfast', 20)] }] };
+  const st = R.routineStateClean(old);
+  assert.equal(st.wakeRow, true);
+  assert.deepEqual(st.tpls[0].items.map((x) => [x.id, x.title, x.mins, x.icon]), [['start1w', 'Water', 2, 'water'], ['start1d', 'Daylight', 10, 'sun'], ['b', 'Breakfast', 20, undefined]]);
+  // Already converted: a task you add later with "wake" in it stays.
+  const again = R.routineStateClean({ ...st, tpls: [{ ...st.tpls[0], items: [...st.tpls[0].items, it('z', 'Wake Sam up', 5)] }] });
+  assert.ok(again.tpls[0].items.some((x) => x.id === 'z'));
+  assert.deepEqual(R.routineStarter().items.slice(0, 2).map((x) => x.title), ['Water', 'Daylight']);
 });
 
 console.log(`\n${n} day routine tests passed`);

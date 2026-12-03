@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -448,7 +448,7 @@ const ROUTINE_MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner'
 // Icons to pick from: one for each kind of thing, no look-alikes. The UI maps each key to a drawing.
 const ROUTINE_ICONS = [['task', 'Task'], ['meal', 'Meal'], ['coffee', 'Coffee'], ['drink', 'Shake or drink'], ['fruit', 'Fruit'], ['water', 'Water'],
   ['supps', 'Supplements'], ['health', 'Health'], ['workout', 'Weights'], ['bike', 'Bike'], ['walk', 'Walk'], ['stretch', 'Stretch'],
-  ['wake', 'Wake up'], ['night', 'Wind down'], ['sleep', 'Sleep'], ['shower', 'Shower'], ['mind', 'Meditate'], ['work', 'Work'],
+  ['wake', 'Wake up'], ['sun', 'Daylight'], ['night', 'Wind down'], ['sleep', 'Sleep'], ['shower', 'Shower'], ['mind', 'Meditate'], ['work', 'Work'],
   ['read', 'Read or study'], ['computer', 'Computer'], ['call', 'Call'], ['people', 'Friends or family'], ['home', 'Chores'],
   ['shop', 'Shopping'], ['drive', 'Drive'], ['pet', 'Pet'], ['music', 'Music'], ['tv', 'TV'], ['game', 'Games'], ['free', 'Free time']];
 // Colours for your own types, as 'r g b'. No yellow: it can't be read on the light theme.
@@ -526,13 +526,24 @@ function routineRuleClean(raw) {
 function routineStarter() {
   const i = (n, kind, title, mins, more) => ({ id: `start${n}`, kind, title, mins, ...more });
   return { id: 'weekday', name: 'Weekday', start: '06:30', items: [
-    i(1, 'task', 'Wake up, water, daylight', 15), i(2, 'supps', 'Supplements', 5, { daily: true }), i(3, 'meal', 'Breakfast', 20, { slot: 'breakfast' }),
+    i('1w', 'task', 'Water', 2, { icon: 'water' }), i('1d', 'task', 'Daylight', 10, { icon: 'sun' }), i(2, 'supps', 'Supplements', 5, { daily: true }), i(3, 'meal', 'Breakfast', 20, { slot: 'breakfast' }),
     i(4, 'workout', 'Workout', 75), i(5, 'meal', 'Lunch', 30, { slot: 'lunch' }), i(6, 'task', 'Focused work', 120),
     i(7, 'meal', 'Snack', 10, { slot: 'snack_1' }), i(8, 'free', 'Free time', 90), i(9, 'meal', 'Dinner', 40, { slot: 'dinner' }),
     i(10, 'task', 'Wind down, screens off', 30, { lock: true, at: '22:00' })] };
 }
+// Wake up is its own row at the top of Today now (it is the check-in), so an old item like
+// "Wake up, water, daylight" becomes its other parts: Water and Daylight, each its own item.
+function routineWakeSplit(it) {
+  if (it.kind !== 'task' || !/\bwak(e|ing)\b/i.test(it.title)) return [it];
+  const keep = { kind: 'task', ...(it.daily ? { daily: true } : {}), ...(it.days ? { days: it.days } : {}) };
+  const out = [];
+  if (/\bwater\b/i.test(it.title)) out.push({ ...keep, id: `${it.id}w`, title: 'Water', mins: 2, icon: 'water' });
+  if (/\b(daylight|sunlight|sun)\b/i.test(it.title)) out.push({ ...keep, id: `${it.id}d`, title: 'Daylight', mins: 10, icon: 'sun' });
+  return out;
+}
 function routineStateClean(raw) {
-  const tpls = (Array.isArray(raw?.tpls) ? raw.tpls : []).map(routineTplClean);
+  let tpls = (Array.isArray(raw?.tpls) ? raw.tpls : []).map(routineTplClean);
+  if (!raw?.wakeRow) tpls = tpls.map((t) => ({ ...t, items: t.items.flatMap(routineWakeSplit) }));
   if (!tpls.length) tpls.push(routineTplClean(routineStarter()));
   const ids = new Set(tpls.map((t) => t.id));
   const week = {}; for (let d = 1; d <= 7; d++) week[d] = ids.has(raw?.week?.[d]) ? raw.week[d] : tpls[0].id;
@@ -541,7 +552,7 @@ function routineStateClean(raw) {
     const t = tpls.find((x) => x.items.some((it) => it.kind === 'supps'));
     if (t) t.items.find((it) => it.kind === 'supps').daily = true;
   }
-  let out = { tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
+  let out = { wakeRow: true, tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
     types: (Array.isArray(raw?.types) ? raw.types : []).map(routineTypeClean).filter(Boolean), look: routineLookClean(raw?.look) };
   for (const t of tpls) if (t.items.some((it) => it.daily)) out = routineDailySync(null, out, t.id);
   return out;
@@ -18820,7 +18831,7 @@ const DAY_LABEL = 'block text-[10px] uppercase tracking-wider text-stone-500 mon
 const DAY_KIND_ICON = { task: Check, meal: Utensils, workout: Dumbbell, supps: PillBottle, free: Sparkles };
 // The drawing for each ROUTINE_ICONS key.
 const DAY_ICONS = { task: Check, meal: Utensils, coffee: IcCoffee, drink: IcCupSoda, fruit: Apple, water: IcDroplet, supps: PillBottle, health: IcHeartPulse,
-  workout: Dumbbell, bike: IcBike, walk: Footprints, stretch: IcPersonStanding, wake: Sunrise, night: Moon, sleep: IcBed, shower: IcShowerHead, mind: IcBrain,
+  workout: Dumbbell, bike: IcBike, walk: Footprints, stretch: IcPersonStanding, wake: Sunrise, sun: IcSun, night: Moon, sleep: IcBed, shower: IcShowerHead, mind: IcBrain,
   work: IcBriefcase, read: IcBookOpen, computer: IcLaptop, call: IcPhone, people: IcUsers, home: IcHome, shop: IcShoppingCart, drive: IcCar, pet: IcDog,
   music: IcMusic, tv: IcTv, game: IcGamepad2, free: Sparkles };
 // ---- Reminders: phone notifications 15 minutes before each item ----
@@ -19076,7 +19087,7 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
       const [st, g, t, nt] = await Promise.all([storage.get('routine:state'), storage.get('routine:goals'), storage.get('routine:todos'), storage.get('routine:notes')]);
       if (!on) return;
       const clean = routineStateClean(st);
-      setStateRaw(clean); if (!st) await storage.set('routine:state', clean);
+      setStateRaw(clean); if (!st || !st.wakeRow) await storage.set('routine:state', clean);
       setGoalsRaw(routineGoalsClean(g)); setTodosRaw(routineTodosClean(t));
       const ns = routineNotesPrune(routineNotesClean(nt), today());
       setNotesRaw(ns); if (Array.isArray(nt) && ns.length !== nt.length) await storage.set('routine:notes', ns);
@@ -19175,6 +19186,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const look = state.look || routineLookClean(null);
   const compact = look.rows === 'compact';
   const dotY = compact ? 20 : DAY_RAIL.dotY;
+  const wakeRow = true; // Wake up: always the first row, and the morning check-in
   // The day starts when you said you woke up; locked items keep their time.
   const timed = routineTimes(items, ci?.wake || tpl.start, L.delays);
   const linkedDone = (x) => !!((x.kind === 'meal' && x.slot && linked.meals[x.slot]) || (x.kind === 'workout' && linked.workout === 'done') || (x.kind === 'supps' && linked.supps));
@@ -19310,11 +19322,6 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const startDay = async (vals) => {
     const c = checkinClean({ ...vals, at: ci?.at || Date.now() }); if (!c) return;
     await storage.set(`checkin:${date}`, c);
-    // The first time: tick the wake-up item, since you just did it.
-    if (!ci) {
-      const wake = timed.filter((x) => x.kind === 'task' && /\bwak(e|ing)\b/i.test(x.title) && !done[x.id]);
-      if (wake.length) saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of wake) d[x.id] = { at: Date.now(), title: x.title }; return { ...cur, done: d }; });
-    }
   };
   const cmp = checkinCompare(ck.map || {}, Object.fromEntries(Object.entries({ ...past, [date]: L }).map(([d, l]) => [d, l?.score]).filter(([, v]) => v)), ck.goal);
   // Done items fold into one "n done" row (the one just ticked stays a moment, so you see it land).
@@ -19348,8 +19355,6 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
       </div>
 
       <DayNotesCard notes={notes} setNotes={setNotes} date={date} />
-
-      <StartDayCard date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} />
 
       {isToday && (() => {
         const head = nw.cur || nw.next;
@@ -19412,7 +19417,44 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         <DayArrange on={arrange} set={setArrange} />
       </div>
       <div ref={dnd.box} className="rounded-xl border border-stone-800 bg-stone-900 mb-3" data-day-list>
-        {timed.length === 0 && <div className="text-[13px] text-stone-500 text-center py-6">Nothing in this routine yet. Tap Edit to add things.</div>}
+        {wakeRow && (() => {
+          const isOpen = open === 'wake';
+          const railX = DAY_RAIL.x + (arrange ? DAY_RAIL.grip : 0);
+          const wakeAt = ci?.wake ? routineMin(ci.wake) : routineMin(tpl.start);
+          const can = isToday || !!ci;
+          const dot = ci ? 'done' : isToday ? 'now' : 'later';
+          const tone = '249 115 22';
+          return (
+            <div className="relative border-b border-stone-800/70" data-day-wake={ci ? 'done' : 'open'}>
+              {timed.length > 0 && <span className="absolute w-0.5 pointer-events-none" aria-hidden="true" style={{ background: 'rgb(142 142 147 / 0.3)', left: railX - 1, top: dotY, bottom: 0 }} />}
+              <div className={`relative flex items-start gap-2 pr-2.5 ${arrange ? '' : 'pl-2'}`}>
+                {arrange && <span className={`w-8 ${compact ? 'h-10' : 'h-14'} shrink-0 flex items-center justify-center text-stone-500`} title="Always first" data-day-locked><Lock size={13} /></span>}
+                <span className={`relative w-5 ${compact ? 'h-10' : 'h-14'} shrink-0 flex items-center justify-center`} data-day-dot={dot} aria-hidden="true">
+                  <span className={`relative rounded-full ${dot === 'now' ? 'w-3.5 h-3.5 border-[3px] bg-stone-900' : dot === 'done' ? 'w-2.5 h-2.5 bg-stone-500' : 'w-2.5 h-2.5 border-2 border-stone-600 bg-stone-900'}`} style={dot === 'now' ? { borderColor: 'rgb(var(--accent))' } : undefined} />
+                </span>
+                <button onClick={() => { if (can) setOpen(isOpen ? null : 'wake'); }} disabled={!can} role="checkbox" aria-checked={!!ci} aria-label={ci ? 'Woke up: edit check-in' : 'Wake up: check in'} data-day-wake-check
+                  className={`${compact ? 'w-7 h-7 mt-1.5 rounded-[9px]' : 'w-9 h-9 mt-2.5 rounded-[11px]'} flex items-center justify-center shrink-0 ${ci ? 'bg-emerald-400 text-stone-950' : ''} disabled:opacity-30`}
+                  style={ci ? undefined : { background: `rgb(${tone} / 0.16)`, color: `rgb(${tone})` }}>
+                  {ci ? <Check size={compact ? 14 : 17} strokeWidth={3} /> : <Sunrise size={compact ? 14 : 17} />}
+                </button>
+                <button onClick={() => { if (can) setOpen(isOpen ? null : 'wake'); }} disabled={!can} aria-expanded={isOpen} data-day-wake-open className={`flex-1 min-w-0 text-left py-2.5 pl-1 ${ci && !isOpen ? 'opacity-60' : ''}`}>
+                  <span className="flex items-baseline gap-2 min-w-0">
+                    <span className={`flex-1 min-w-0 text-[15px] leading-tight truncate ${ci ? 'text-stone-500 line-through' : 'text-stone-50 font-semibold'}`}>Wake up</span>
+                    {look.times && wakeAt != null && <span className="mono text-[11px] text-stone-500 shrink-0">{routineClock(wakeAt)}</span>}
+                  </span>
+                  {!compact && <span className="block text-[12px] text-stone-500 mt-0.5 truncate" data-day-sub>{ci ? [ci.sleep != null ? `slept ${ci.sleep} h` : null, ci.energy ? `energy ${ci.energy}/5` : null].filter(Boolean).join(' · ') || 'checked in' : isToday ? "Tap when you're up: starts your day from then" : 'Your day starts here'}</span>}
+                </button>
+                {can && <ChevronDown size={15} className={`text-stone-600 shrink-0 ${compact ? 'mt-[13px]' : 'mt-[20px]'} transition-transform ${isOpen ? 'rotate-180' : ''}`} />}
+              </div>
+              {isOpen && (
+                <div className="pr-3 pb-3" style={{ paddingLeft: railX + 19 }} data-day-panel>
+                  <StartDayCard embedded date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} onClose={() => setOpen(null)} />
+                </div>
+              )}
+            </div>
+          );
+        })()}
+        {timed.length === 0 && <div className="text-[13px] text-stone-500 text-center py-6">Nothing else in this routine yet. Tap Edit to add things.</div>}
         {doneN > 0 && (
           <button onClick={() => setShowDone(!showDone)} aria-expanded={showDone} data-day-done-stack
             className="w-full flex items-center gap-2.5 px-3 py-2 text-left border-b border-stone-800/70">
@@ -19430,7 +19472,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const isNow = isToday && nw.cur?.id === x.id;
           const stacked = stackedIds.has(x.id);
           const railX = DAY_RAIL.x + (arrange ? DAY_RAIL.grip : 0);
-          const isFirst = x.id === visIds[0], isLast = x.id === visIds[visIds.length - 1];
+          const isFirst = !wakeRow && x.id === visIds[0], isLast = x.id === visIds[visIds.length - 1];
           const rail = !(isFirst && isLast) && (
             <span className="absolute w-0.5 pointer-events-none" aria-hidden="true"
               style={{ background: 'rgb(142 142 147 / 0.3)', left: railX - 1, top: isFirst ? dotY : 0, ...(isLast ? { height: dotY } : { bottom: 0 }) }} />
@@ -19647,23 +19689,25 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
 }
 
 // Start my day: a quick check-in (when you woke, how you slept, energy), then the day at a glance.
-function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab, onSave }) {
+function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab, onSave, embedded, onClose }) {
   const bodyGoals = useGoals();
-  const [draft, setDraft] = useState(null); // the form, while it is open
+  const nowHHMM = () => { const d = new Date(); return routineHHMM(Math.min(23 * 60 + 55, Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5)); };
+  // Opened from the Wake up row with no check-in yet: the form, straight away.
+  const [draft, setDraft] = useState(() => (embedded && !ci ? { wake: nowHHMM(), sleep: goal, energy: 3 } : null)); // the form, while it is open
   const [open, setOpen] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [streaks, setStreaks] = useState(null);
-  useEffect(() => { setDraft(null); }, [date]);
+  const shownDate = useRef(date);
+  useEffect(() => { if (shownDate.current !== date) { shownDate.current = date; setDraft(null); } }, [date]);
   useEffect(() => { if (!ci || !isToday) return undefined; let on = true; computeAllStreaks().then((r) => { if (on) setStreaks(r); }); return () => { on = false; }; }, [ci?.at, ci?.sleep, isToday]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!isToday && !ci) return null;
-  const nowHHMM = () => { const d = new Date(); return routineHHMM(Math.min(23 * 60 + 55, Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5)); };
   const begin = () => setDraft({ wake: ci?.wake || nowHHMM(), sleep: ci?.sleep ?? goal, energy: ci?.energy ?? 3 });
   const save = async () => { await onSave(draft); setDraft(null); setOpen(true); };
 
   if (draft) {
     return (
-      <div className="mb-3 rounded-xl border border-stone-800 bg-stone-900 px-3.5 py-3" data-day-checkin>
-        <div className="flex items-center gap-2 mb-2.5"><Sunrise size={16} className="text-amber-300" /><span className="text-[14px] font-semibold text-stone-50">{ci ? 'Edit your check-in' : 'Good morning'}</span></div>
+      <div className={embedded ? 'pt-0.5' : 'mb-3 rounded-xl border border-stone-800 bg-stone-900 px-3.5 py-3'} data-day-checkin>
+        {!embedded && <div className="flex items-center gap-2 mb-2.5"><Sunrise size={16} className="text-amber-300" /><span className="text-[14px] font-semibold text-stone-50">{ci ? 'Edit your check-in' : 'Good morning'}</span></div>}
         <div className="flex flex-wrap items-end gap-3">
           <label className="block"><span className={DAY_LABEL}>Woke up at</span>
             <input type="time" value={draft.wake} onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, wake: v })); }} data-checkin-wake className={`${DAY_FIELD_FIT} w-[132px]`} /></label>
@@ -19682,7 +19726,7 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
           <div className="flex justify-between text-[10px] text-stone-500 mt-1"><span>Drained</span><span>Great</span></div></div>
         <div className="flex gap-2 mt-3">
           <button onClick={save} data-checkin-save className="flex-1 bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">{ci ? 'Save' : 'Start my day'}</button>
-          <button onClick={() => setDraft(null)} className="px-4 text-[13px] text-stone-400">Cancel</button>
+          <button onClick={() => { setDraft(null); if (embedded && !ci) onClose?.(); }} className="px-4 text-[13px] text-stone-400">Cancel</button>
         </div>
       </div>
     );
@@ -19710,6 +19754,27 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
     </div>
   );
   const go = (tab, label) => <button onClick={() => goTab(tab)} className="shrink-0 text-[12px] text-amber-300 underline underline-offset-2">{label}</button>;
+  if (embedded) {
+    return (
+      <div data-day-morning-plan>
+        <div className="flex items-center gap-2 text-[12px] text-stone-400 mb-1">
+          <span className="flex-1 min-w-0 truncate" data-day-morning-summary>{ci.wake ? `Up at ${routineClock(routineMin(ci.wake))}` : 'Checked in'}{ci.sleep != null ? ` · slept ${ci.sleep} h` : ''}{ci.energy ? ` · energy ${ci.energy}/5` : ''}</span>
+          <button onClick={begin} data-day-morning-edit className="shrink-0 flex items-center gap-1 text-amber-300"><Pencil size={12} /> Edit</button>
+        </div>
+        {isToday && <>
+          {rough && <div className="my-1.5 rounded-lg border border-sky-400/40 bg-sky-400/5 px-2.5 py-2 text-[12px] text-stone-200 leading-snug" data-day-morning-rough><Moon size={12} className="inline text-sky-300 mr-1 -mt-0.5" />Rough morning. {session?.type === 'lift' ? 'On Workout, hold the weights you used last time instead of chasing a new best.' : 'Go easy where you can today.'}</div>}
+          {line(Dumbbell, DAY_KIND_TONE.workout, session?.type === 'rest' || !session ? 'Rest day' : `${session.name}${nEx ? ` · ${nEx} exercises` : ''}`, session?.type !== 'rest' && session ? go('today', 'Open') : null)}
+          {m && line(Utensils, DAY_KIND_TONE.meal, `${Math.round(parseFloat(m.cal) || 0)} kcal · ${Math.round(parseFloat(m.protein) || 0)} g protein`, go('food', 'Food'))}
+          {line(ListTodo, DAY_KIND_TONE.task, openTodos.length ? `${openTodos.length} to-do${openTodos.length === 1 ? '' : 's'}: ${openTodos.map((t) => t.text).join(', ')}` : 'No to-dos left', null)}
+          <div className="flex items-center gap-1.5 flex-wrap mt-1" data-day-morning-streaks>
+            {top.map((r) => <span key={r.id} className="flex items-center gap-1 text-[11px] rounded-full border border-amber-400/30 bg-amber-400/5 px-2 py-0.5 text-stone-200"><Flame size={11} className="text-amber-400" fill="currentColor" strokeWidth={1.5} />{r.label} <span className="mono text-amber-300">{r.n}</span></span>)}
+            <button onClick={() => setSheet(true)} data-day-morning-all-streaks className="text-[12px] text-amber-300 underline underline-offset-2 ml-auto">All streaks</button>
+          </div>
+        </>}
+        {sheet && <StreaksSheet onClose={() => setSheet(false)} />}
+      </div>
+    );
+  }
   return (
     <div className="mb-3 rounded-xl border border-stone-800 bg-stone-900" data-day-morning>
       <div className="flex items-center gap-2 pl-3.5 pr-1.5 py-2">
