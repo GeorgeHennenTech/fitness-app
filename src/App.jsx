@@ -19408,7 +19408,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
       )}
 
       <div className="flex items-center justify-between mb-1.5 px-0.5">
-        <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Hold a row to move it'}</span>
+        <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Tap Arrange to move rows'}</span>
         <DayArrange on={arrange} set={setArrange} />
       </div>
       <div ref={dnd.box} className="rounded-xl border border-stone-800 bg-stone-900 mb-3" data-day-list>
@@ -19439,9 +19439,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const nowLine = isToday && now < x.start && (!prevItem || prevItem.end <= now) && !nw.cur && x.kind !== 'divider' && !stacked;
           if (x.kind === 'divider') {
             return (
-              <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind="divider" {...dnd.hold(i)}
+              <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind="divider" {...(arrange ? dnd.hold(i) : {})}
                 className={`relative z-20 flex items-center gap-2 pr-3 pt-3 pb-1.5 bg-stone-900 ${dnd.drag?.from === i ? 'opacity-40' : ''}`}
-                style={{ ...dnd.hold(i).style, position: 'sticky', top: 'calc(env(safe-area-inset-top, 0px) + var(--day-sticky-top, 64px))', paddingLeft: railX + 19 }}>
+                style={{ ...(arrange ? dnd.hold(i).style : {}), position: 'sticky', top: 'calc(env(safe-area-inset-top, 0px) + var(--day-sticky-top, 64px))', paddingLeft: railX + 19 }}>
                 {rail}
                 {dnd.lineAt === i && <DayDropLine />}
                 {dnd.lineAt === timed.length && i === timed.length - 1 && <DayDropLine bottom />}
@@ -19474,7 +19474,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const isFree = (x.kind === 'free' || look.rows === 'cards') && !x.skipped;
           const freeH = x.kind === 'free' ? Math.round(Math.min(120, Math.max(44, x.mins * 0.6))) : 52;
           return (
-            <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind={x.kind} data-day-state={isNow ? 'now' : isDone ? 'done' : overdue ? 'overdue' : undefined} data-day-stacked={stacked ? '1' : undefined} {...dnd.hold(i)}
+            <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind={x.kind} data-day-state={isNow ? 'now' : isDone ? 'done' : overdue ? 'overdue' : undefined} data-day-stacked={stacked ? '1' : undefined} {...(arrange ? dnd.hold(i) : {})}
               className={`relative grid transition-[grid-template-rows,opacity] duration-300 ${stacked ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr]'} ${isNow ? 'bg-amber-400/[0.06]' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}
               aria-hidden={stacked || undefined}>
               {dnd.lineAt === i && <DayDropLine />}
@@ -20038,7 +20038,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           <label className="block"><span className={DAY_LABEL}>Day starts</span><input type="time" value={tpl.start} onChange={(e) => editT((t) => { t.start = e.target.value || '06:30'; })} data-day-tpl-start className={`${DAY_FIELD_FIT} w-[112px]`} /></label>
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stone-800">
-          <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Hold a row to move it'}</span>
+          <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Tap Arrange to move rows'}</span>
           <DayArrange on={arrange} set={setArrange} />
         </div>
         <div ref={dnd.box} data-day-tpl-items>
@@ -20046,7 +20046,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             const x = timed[i]; const isOpen = open === it.id; const lk = routineLook(it, types); const Icon = DAY_ICONS[lk.icon] || Check;
             const isDiv = it.kind === 'divider';
             return (
-              <div key={it.id} data-drag-row data-day-tpl-item={it.id} data-day-tpl-kind={it.kind} {...dnd.hold(i)} className={`relative border-b border-stone-800 ${isDiv ? 'bg-stone-950/40' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
+              <div key={it.id} data-drag-row data-day-tpl-item={it.id} data-day-tpl-kind={it.kind} {...(arrange ? dnd.hold(i) : {})} className={`relative border-b border-stone-800 ${isDiv ? 'bg-stone-950/40' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
                 {dnd.lineAt === i && <DayDropLine />}
                 {dnd.lineAt === tpl.items.length && i === tpl.items.length - 1 && <DayDropLine bottom />}
                 <div className={`flex items-center gap-1.5 pr-2.5 ${arrange ? '' : 'pl-3'}`}>
