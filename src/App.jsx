@@ -5255,7 +5255,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                       </ul>
                     </div>
                   ))}
-                  {parsed.deload.length > 0 && <div className="text-[12px] text-violet-300" data-plan-paste-deload>Deload week{parsed.deload.length > 1 ? 's' : ''}: {parsed.deload.join(', ')}. Today will flag {parsed.deload.length > 1 ? 'them' : 'it'}.</div>}
+                  {parsed.deload.length > 0 && <div className="text-[12px] text-violet-300" data-plan-paste-deload>Deload week{parsed.deload.length > 1 ? 's' : ''}: {parsed.deload.join(', ')}. The Workout tab will flag {parsed.deload.length > 1 ? 'them' : 'it'}.</div>}
                   {parsed.problems.map((pr, i) => <div key={i} className="text-[12px] text-rose-300 flex gap-1.5 leading-snug" data-plan-paste-problem><AlertCircle size={13} className="shrink-0 mt-0.5" />{pr}</div>)}
                   {parsed.ignored.length > 0 && <div className="text-[11px] text-stone-500">Not imported: {parsed.ignored.join(', ')}</div>}
                   <button disabled={!ok} data-plan-paste-apply
@@ -5327,7 +5327,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                 <label className="block"><span className={label}>Focus</span><input value={d.focus || ''} onChange={(e) => edit((x) => { x.focus = e.target.value; })} placeholder="e.g. Back width, biceps" className={field} /></label>
                 <label className="block"><span className={label}>Minutes</span><input type="number" inputMode="numeric" value={d.duration ?? ''} onChange={(e) => edit((x) => { x.duration = e.target.value; })} className={field} /></label>
               </div>
-              <label className="block"><span className={label}>Rules for this day, shown on Today</span>
+              <label className="block"><span className={label}>Rules for this day, shown on Workout</span>
                 <textarea value={d.rules || ''} onChange={(e) => edit((x) => { if (e.target.value) x.rules = e.target.value; else delete x.rules; })} rows={3} placeholder="One per line, e.g. Week 6 deload: stop 3 reps short of failure" data-plan-day-rules className={`${field} text-[12px] leading-snug`} /></label>
               <div className="flex items-center gap-2">
                 <select value="" onChange={(e) => { const to = Number(e.target.value); if (to) setData((cur) => planCopyDay(cur, day, to)); }} aria-label="Copy this day to another day" data-plan-copy-day className={`${field} flex-1 min-w-0 text-[12px]`}>
@@ -5406,7 +5406,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                           {!ex.weeks && (
                           <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5 ${Number(ex.startWeek) > 1 ? 'border-sky-400/50 bg-sky-400/5' : 'border-stone-800 bg-stone-950'}`} data-plan-ex-startweek>
                             <span className="min-w-0"><span className="block text-[13px] text-stone-100">Starts in week</span>
-                              <span className="block text-[11px] text-stone-500" data-plan-ex-startweek-note>{Number(ex.startWeek) > 1 ? `Shows on Today from ${fmtDate(planWeekDate(data.start || today(), Number(ex.startWeek)))}` : 'From the start of the plan'}</span></span>
+                              <span className="block text-[11px] text-stone-500" data-plan-ex-startweek-note>{Number(ex.startWeek) > 1 ? `Shows on Workout from ${fmtDate(planWeekDate(data.start || today(), Number(ex.startWeek)))}` : 'From the start of the plan'}</span></span>
                             <PlanStepper value={Number(ex.startWeek) || 1} max={52} onChange={(v) => set((r) => { const n = Math.round(Number(v)); if (n >= 2) r.startWeek = Math.min(52, n); else delete r.startWeek; })} aria-label="Week this exercise starts" data-plan-ex-startweek-input />
                           </div>
                           )}
@@ -5454,7 +5454,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                     <span className="text-[11px] text-stone-500 ml-auto text-right leading-tight">{wk.length} weeks; after that week {wk.length} repeats</span>
                                   </div>
                                   <div className="mt-2.5 pt-2.5 border-t border-stone-800">
-                                    <div className="text-[11px] text-stone-400 mb-1.5">Deload weeks (whole plan). Today flags them.</div>
+                                    <div className="text-[11px] text-stone-400 mb-1.5">Deload weeks (whole plan). Workout flags them.</div>
                                     <div className="flex flex-wrap gap-1" data-plan-deload>
                                       {wk.map((_, i) => { const w = i + 1, on = dl.includes(w); return <button key={w} onClick={() => toggleDl(w)} aria-pressed={on} data-plan-deload-week={w} className={`mono text-[11px] rounded px-2 py-1 border ${on ? 'bg-violet-400 border-violet-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-500'}`}>W{w}</button>; })}
                                     </div>
@@ -5563,7 +5563,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                 {ramp
                                   ? <div className="flex flex-wrap gap-1 mt-2.5" data-plan-ex-ramp-steps>{planRampSteps(ramp).map((st) => <span key={st.week} className="mono text-[11px] px-2 py-1 rounded bg-stone-950 border border-stone-800 text-stone-300">Wk {st.week} <span className="text-emerald-300">{st.sets}</span></span>)}</div>
                                   : <div className="text-[12px] text-amber-300 mt-2">Build to more sets than you start with, over at least 1 week.</div>}
-                                <div className="text-[11px] text-stone-500 mt-2 leading-snug">Today shows the sets for the current week on its own. Sets above is where the ramp starts.</div>
+                                <div className="text-[11px] text-stone-500 mt-2 leading-snug">Workout shows the sets for the current week on its own. Sets above is where the ramp starts.</div>
                               </>
                             ) : <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Start at the sets above and add more on a schedule, for example 3 sets building to 5 over 6 weeks.</div>}
                           </div>}
@@ -5580,9 +5580,9 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                               </div>
                             </div>
                           </div>
-                          <label className="block"><span className={label}>Note shown on Today</span>
+                          <label className="block"><span className={label}>Note shown on Workout</span>
                             <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label>
-                          <label className="block"><span className={label}>How to progress, shown on Today</span>
+                          <label className="block"><span className={label}>How to progress, shown on Workout</span>
                             <textarea value={ex.progressNote ?? ''} onChange={(e) => set((r) => { r.progressNote = e.target.value || undefined; })} rows={3} placeholder="One step per line, e.g. When every set hits 12, add 5 lb" data-plan-ex-progress className={`${field} text-[12px] leading-snug`} /></label></>}
                           <div className="flex items-center gap-2 pt-1">
                             <button onClick={() => { edit((x) => { x.blocks[bi].exercises = planMove(x.blocks[bi].exercises, ei, ei - 1); }); setOpenEx(`${bi}:${ei - 1}`); }} disabled={ei === 0} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 disabled:opacity-30 flex items-center justify-center gap-1"><ArrowUp size={13} /> Up</button>
@@ -5693,7 +5693,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
           <button onClick={() => save(false)} data-plan-save className={`bg-stone-800 text-stone-100 font-semibold rounded-xl py-3 text-sm ${isActive ? 'col-span-2' : ''}`}>{isActive ? 'Save changes' : 'Save for later'}</button>
           {!isActive && <button onClick={() => save(true)} data-plan-save-activate className="bg-amber-400 text-stone-950 font-semibold rounded-xl py-3 text-sm">Save and activate</button>}
         </div>
-        <div className="text-[11px] text-stone-500 mt-2 leading-snug">{isActive ? 'This is your active plan, so saving changes Today straight away.' : '"Save for later" keeps it here without changing what Today shows.'}</div>
+        <div className="text-[11px] text-stone-500 mt-2 leading-snug">{isActive ? 'This is your active plan, so saving changes Workout straight away.' : '"Save for later" keeps it here without changing what Workout shows.'}</div>
       </div>
       {pickFor !== null && d.blocks?.[pickFor] && (
         <ExercisePicker title={`D${day} ${d.name || ''} · ${d.blocks[pickFor].name || 'block'}`.trim()} addedNames={d.blocks.flatMap((b) => (b.exercises || []).map((e) => e.name))}
@@ -5731,7 +5731,7 @@ function PlanLibrary({ schedules, activeId, onActivate, onDelete, reload, onEdit
     if (activate) await onActivate(id);
     else if (activeId === id) { setActiveSchedule(full.data); bustStreak(); }
     setEditing(null);
-    setMsg(activate ? `"${full.name}" saved and activated.` : activeId === id ? `"${full.name}" saved. Today now uses the changes.` : `"${full.name}" saved for later. Your active plan has not changed.`);
+    setMsg(activate ? `"${full.name}" saved and activated.` : activeId === id ? `"${full.name}" saved. Workout now uses the changes.` : `"${full.name}" saved for later. Your active plan has not changed.`);
     await reload();
   };
   const move = async (id, folder) => { const e = await storage.get(`schedule:saved:${id}`); if (e) { await storage.set(`schedule:saved:${id}`, { ...e, folder }); await reload(); } };
@@ -5923,7 +5923,7 @@ function StretchBuilder({ entry, isActive, onSave, onCancel }) {
             <button onClick={() => save(false)} data-stretch-save className="bg-stone-800 text-stone-100 font-semibold rounded-lg py-2.5 text-sm">{isActive ? 'Save changes' : 'Save for later'}</button>
             {!isActive && <button onClick={() => save(true)} data-stretch-save-on className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">Save and turn on</button>}
           </div>
-          <div className="text-[11px] text-stone-500 mt-2 leading-snug">The program that is turned on shows on Today: the before and after lists on lift days, the other list on rest and cardio days.</div>
+          <div className="text-[11px] text-stone-500 mt-2 leading-snug">The program that is turned on shows on Workout: the before and after lists on lift days, the other list on rest and cardio days.</div>
         </div>
       )}
     </div>
@@ -5951,7 +5951,7 @@ function StretchPrograms() {
     await storage.set(`stretch:saved:${id}`, full);
     if (activate) await turnOn(id); else if (active?.id === id) await loadStretchProgram();
     setEditing(null);
-    setMsg(activate ? `"${full.name}" saved and turned on. It now shows on Today.` : active?.id === id ? `"${full.name}" saved. Today now uses the changes.` : `"${full.name}" saved for later.`);
+    setMsg(activate ? `"${full.name}" saved and turned on. It now shows on Workout.` : active?.id === id ? `"${full.name}" saved. Workout now uses the changes.` : `"${full.name}" saved for later.`);
     await reload();
   };
   const remove = async (id) => { await storage.delete(`stretch:saved:${id}`); if (active?.id === id) await turnOn(null); setConfirm(null); await reload(); };
@@ -5962,7 +5962,7 @@ function StretchPrograms() {
         <ChevronDown size={15} className={`text-stone-500 shrink-0 transition-transform ${shown || active || editing ? 'rotate-180' : ''}`} />
       </button>
       {(shown || active || editing) && (<div className="mt-2">
-      <p className="text-sm text-stone-400 mt-2">Answer a few questions and the app suggests stretches for before lifting, after lifting and rest days. Edit the lists, save as many programs as you like, and turn one on to see it on Today.</p>
+      <p className="text-sm text-stone-400 mt-2">Answer a few questions and the app suggests stretches for before lifting, after lifting and rest days. Edit the lists, save as many programs as you like, and turn one on to see it on Workout.</p>
       <div className="space-y-2 mt-3">
         {saved.map((sp) => {
           const on = active?.id === sp.id;
@@ -6261,7 +6261,7 @@ function SkipCard({ activeDate, session, day, logged, skipRec, onSkip, onUndo })
 }
 
 // Today: supplements to tick off, kept per date.
-function SupplementsCard({ date }) {
+function SupplementsCard({ date, onChange }) {
   const [list, setList] = useState(null);
   const [done, setDone] = useState({});
   const [editing, setEditing] = useState(false);
@@ -6269,8 +6269,8 @@ function SupplementsCard({ date }) {
   useEffect(() => { storage.get('supplements:list').then((v) => setList(Array.isArray(v) ? suppClean(v) : SUPP_DEFAULT)); }, []);
   useEffect(() => { let on = true; setDone({}); storage.get(`supplements:log:${date}`).then((v) => { if (on) setDone(v?.done || {}); }); return () => { on = false; }; }, [date]);
   if (!list) return null;
-  const saveList = async (next) => { const c = suppClean(next); setList(c); await storage.set('supplements:list', c); };
-  const tick = async (id) => { const next = { ...done }; if (next[id]) delete next[id]; else next[id] = true; setDone(next); await storage.set(`supplements:log:${date}`, { done: next }); };
+  const saveList = async (next) => { const c = suppClean(next); setList(c); onChange?.(suppProgress(c, done).all); await storage.set('supplements:list', c); };
+  const tick = async (id) => { const next = { ...done }; if (next[id]) delete next[id]; else next[id] = true; setDone(next); onChange?.(suppProgress(list, next).all); await storage.set(`supplements:log:${date}`, { done: next }); };
   const add = () => { const name = draft.name.trim(); if (!name) return; saveList([...list, { id: `s_${Date.now()}`, name, dose: draft.dose.trim() }]); setDraft({ name: '', dose: '' }); };
   const pr = suppProgress(list, done);
   return (
@@ -6529,7 +6529,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
         <div>
         {!planEditing && <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Your plans</div>}
         <p className="text-sm text-stone-400 mt-2" style={planEditing ? { display: 'none' } : undefined}>
-          The active plan drives Today, your Fuel targets and the Calendar. Build one, save others for later, and switch between them here.
+          The active plan drives Workout, your Fuel targets and the Calendar. Build one, save others for later, and switch between them here.
         </p>
 
         {!loaded ? (
@@ -18586,7 +18586,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                     </div>
                   )}
                   {x.kind === 'supps' && (
-                    <div className="flex items-center justify-between gap-2 text-[12px]"><span className="text-stone-400">{linked.supps ? 'All taken' : 'Ticks itself when every supplement is ticked on Today'}</span><button onClick={() => goTab('today')} className="shrink-0 text-amber-300 underline underline-offset-2">Open Today</button></div>
+                    <div className="flex items-center justify-between gap-2 text-[12px]"><span className="text-stone-400">{linked.supps ? 'All taken' : 'Ticks itself when every supplement is ticked'}</span><button onClick={() => document.querySelector('[data-supplements]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="shrink-0 text-amber-300 underline underline-offset-2">Tick them below</button></div>
                   )}
 
                   {sug && (
@@ -18641,6 +18641,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         })}
       </div>
 
+      <SupplementsCard date={date} onChange={(all) => setLinked((cur) => ({ ...cur, supps: all }))} />
       <DayTodos todos={todos} setTodos={setTodos} date={date} />
 
       {showReview && (
@@ -19024,7 +19025,7 @@ export default function FitnessTracker() {
 
   const tabs = [
     { id: 'day', label: 'Day', icon: ListChecks },
-    { id: 'today', label: 'Today', icon: Dumbbell },
+    { id: 'today', label: 'Workout', icon: Dumbbell },
     { id: 'progress', label: 'Body', icon: TrendingUp },
     { id: 'nutrition', label: 'Fuel', icon: Apple },
     { id: 'meals', label: 'Meals', icon: GitBranch },
@@ -19686,7 +19687,6 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       <SkipCard activeDate={activeDate} session={session} day={effectiveDay} skipRec={skipRec} onSkip={onSkip} onUndo={onUndoSkip}
         logged={Object.values(completed || {}).some(Boolean) || Object.values(log || {}).some((v) => Array.isArray(v) && v.some((x) => x?.weight || x?.reps))} />
-      <SupplementsCard date={activeDate} />
       <OverloadCard history={history} phase={phase} todayNames={(session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))} />
 
       <div style={skipRec ? { display: 'none' } : undefined} data-skip-hides>
