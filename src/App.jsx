@@ -1665,7 +1665,10 @@ const storage = {
       this.lastError = e?.message || 'Could not serialize value';
       return false;
     }
-    return this.setRaw(key, serialized);
+    const ok = await this.setRaw(key, serialized);
+    // Food shows Fuel's log and the Meals plan side by side: each reloads when the other writes.
+    try { window.dispatchEvent(new CustomEvent('sft:write', { detail: key })); } catch { /* no window in tests */ }
+    return ok;
   },
 
   async list(prefix) {
@@ -3571,7 +3574,7 @@ function GoalsEditor() {
     <div className="mt-8 border-t border-stone-900 pt-5">
       <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Body Goals & Macros</div>
       <p className="text-sm text-stone-400 mt-2 mb-4">
-        Drives the progress bar on the Body tab and the macro targets on Fuel. Update these when your phase changes.
+        Drives the progress bar on the Progress tab and the macro targets on Food. Update these when your phase changes.
       </p>
 
       {/* Paste-text auto-fill */}
@@ -6152,7 +6155,7 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
             <input type="number" inputMode="numeric" value={e.inclineSteps ?? ''} onChange={(ev) => set({ inclineSteps: ev.target.value })} placeholder={e.steps ? `all ${e.steps}` : 'all'} data-steps-incline-steps className={`${field} w-full`} /></label>
         </div>
       )}
-      {calc && !calc.ready && <div className="text-[12px] text-amber-300 mt-3">Log a weight on the Body tab and the steps will be turned into calories.</div>}
+      {calc && !calc.ready && <div className="text-[12px] text-amber-300 mt-3">Log a weight on the Progress tab and the steps will be turned into calories.</div>}
       {calc?.ready && (
         <div className="mt-3 pt-3 border-t border-stone-800" data-steps-result>
           <div className="text-[13px] text-stone-200 leading-snug" data-steps-extra>
@@ -7009,7 +7012,7 @@ function BmrCalculator() {
           {calc.best ? (
             <div className="text-[11px] text-stone-500 leading-relaxed">
               Best fit is {calc.best.label}{calc.best.id === 'katch' ? ' because you gave a body fat %' : ' because there is no body fat % to work from'}. These are estimates: formulas like these are commonly off by 10% or more for one person.
-              <span className="block mt-1.5 text-stone-400">The app uses {calc.best.kcal} kcal as your BMR: the floor on Fuel, and the maintenance estimate (BMR × 1.5) until your weight trend can give a real one.</span>
+              <span className="block mt-1.5 text-stone-400">The app uses {calc.best.kcal} kcal as your BMR: the floor on Food, and the maintenance estimate (BMR × 1.5) until your weight trend can give a real one.</span>
             </div>
           ) : (
             <div className="text-[11px] text-stone-500">{anyTyped ? 'Not enough yet. Add the items listed above for any one formula.' : 'Nothing entered yet.'}</div>
@@ -9987,7 +9990,7 @@ function ReceiptsInsights({ receipts }) {
               No cost-tracked meals logged yet this month. To see daily food spend:
               <div className="mt-1.5 text-stone-600">
                 <div>· Open a recipe → tap <span className="text-stone-400">Cook &amp; Stock</span> to meal prep (creates a Saved Meal with $/serving)</div>
-                <div>· Or tap <span className="text-stone-400">Log to Fuel</span> on a recipe to log it directly with cost</div>
+                <div>· Or tap <span className="text-stone-400">Log to Food</span> on a recipe to log it directly with cost</div>
               </div>
             </div>
           )}
@@ -12118,7 +12121,7 @@ function PantryView() {
               ))}
             </div>
             <div className="mono text-[11px] text-stone-600 mt-2 leading-snug">
-              Log a serving from <span className="text-stone-400">Fuel</span> to draw one down · adjust or restock in <span className="text-stone-400">Library</span>.
+              Log a serving from <span className="text-stone-400">Food</span> to draw one down · adjust or restock in <span className="text-stone-400">Library</span>.
             </div>
           </div>
         );
@@ -16648,7 +16651,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
             {logged ? (
               <>
                 <Check size={14} strokeWidth={3} />
-                Logged to Fuel
+                Logged to Food
               </>
             ) : (
               <>
@@ -18726,8 +18729,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                   )}
                   {x.kind === 'meal' && x.slot && (
                     <div className="flex items-center justify-between gap-2 text-[12px]" data-day-meal>
-                      <span className="text-stone-400">{linked.meals[x.slot] ? `Logged: ${linked.meals[x.slot]}` : sizes[x.slot] && sizes[x.slot] !== 1 ? `Your rules make it ${Math.round(Math.abs(sizes[x.slot] - 1) * 100)}% ${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : 'Ticks itself when you log it on Meals'}</span>
-                      <button onClick={() => goTab('meals')} className="shrink-0 text-amber-300 underline underline-offset-2">Open Meals</button>
+                      <span className="text-stone-400">{linked.meals[x.slot] ? `Logged: ${linked.meals[x.slot]}` : sizes[x.slot] && sizes[x.slot] !== 1 ? `Your rules make it ${Math.round(Math.abs(sizes[x.slot] - 1) * 100)}% ${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : 'Ticks itself when you log it on Food'}</span>
+                      <button onClick={() => goTab('food')} className="shrink-0 text-amber-300 underline underline-offset-2">Open Food</button>
                     </div>
                   )}
 
@@ -19017,7 +19020,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                       <label className="block"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={it.mins ?? ''} onChange={(e) => editItem(it.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-item-mins className={DAY_FIELD} /></label>
                     </div>
                     {it.kind === 'meal' && (
-                      <label className="block"><span className={DAY_LABEL}>Which meal on the Meals tab</span>
+                      <label className="block"><span className={DAY_LABEL}>Which meal on the Food tab</span>
                         <select value={it.slot || ''} onChange={(e) => editItem(it.id, (r) => { r.slot = e.target.value; })} data-day-item-slot className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
                     )}
                     <div className="flex items-center gap-2">
@@ -19105,7 +19108,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
               )}
             </div>
             <button onClick={addRule} disabled={!ruleOk} data-day-rule-add className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">Add rule</button>
-            <div className="text-[11px] text-stone-500 leading-snug">Show: an item with a Show rule only appears when its rule is true, so add it to the routine first (e.g. "Pre-workout snack", set to move with the workout). Bigger or smaller resizes that meal on the Meals tab and the rest of the day's meals make up the difference. The workout's state is set on Today: open the workout and pick Usual time, Later today or Can't today.</div>
+            <div className="text-[11px] text-stone-500 leading-snug">Show: an item with a Show rule only appears when its rule is true, so add it to the routine first (e.g. "Pre-workout snack", set to move with the workout). Bigger or smaller resizes that meal on the Food tab and the rest of the day's meals make up the difference. The workout's state is set on Today: open the workout and pick Usual time, Later today or Can't today.</div>
           </div>
         </div>
       </div>
@@ -19114,7 +19117,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
 }
 
 export default function FitnessTracker() {
-  const [tab, setTab] = useState(SHARE_INBOX ? 'library' : 'day'); // a shared recipe link opens Library → Recipes
+  const [tab, setTab] = useState(SHARE_INBOX ? 'food' : 'day'); // a shared recipe link opens Food with Library → Recipes open
   // Each tab opens at its top, as on iOS.
   useEffect(() => { try { window.scrollTo(0, 0); } catch {} }, [tab]);
   const [activeDate, setActiveDate] = useState(today());
@@ -19209,11 +19212,9 @@ export default function FitnessTracker() {
   const tabs = [
     { id: 'day', label: 'Day', icon: ListChecks },
     { id: 'today', label: 'Workout', icon: Dumbbell },
-    { id: 'progress', label: 'Body', icon: TrendingUp },
-    { id: 'nutrition', label: 'Fuel', icon: Apple },
-    { id: 'meals', label: 'Meals', icon: GitBranch },
+    { id: 'food', label: 'Food', icon: Apple },
+    { id: 'progress', label: 'Progress', icon: TrendingUp },
     { id: 'receipts', label: 'Spend', icon: Receipt },
-    { id: 'library', label: 'Library', icon: BookMarked },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   ];
 
@@ -19239,10 +19240,8 @@ export default function FitnessTracker() {
           />
         )}
         {tab === 'progress' && <BodyView />}
-        {tab === 'nutrition' && <NutritionView day={currentDay} activeDate={activeDate} setActiveDate={setActiveDate} />}
-        {tab === 'meals' && <MealTreeView day={currentDay} activeDate={activeDate} />}
+        {tab === 'food' && <FoodView day={currentDay} activeDate={activeDate} setActiveDate={setActiveDate} />}
         {tab === 'receipts' && <ReceiptsView />}
-        {tab === 'library' && <LibraryView />}
         {tab === 'calendar' && (
           <CalendarView
             onPickDate={(d) => { setActiveDate(d); setTab('today'); }}
@@ -19255,7 +19254,7 @@ export default function FitnessTracker() {
         className="fixed left-0 right-0 z-30 px-3 pointer-events-none"
         style={{ bottom: 'max(10px, env(safe-area-inset-bottom, 0px))' }}
       >
-        <div className="glass pointer-events-auto max-w-md mx-auto rounded-[30px] p-1.5 grid grid-cols-8">
+        <div className="glass pointer-events-auto max-w-md mx-auto rounded-[30px] p-1.5 grid grid-cols-6">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -19267,7 +19266,7 @@ export default function FitnessTracker() {
                 className={`flex flex-col items-center gap-0.5 py-1.5 rounded-[24px] ${active ? 'tab-active text-amber-400' : 'text-stone-400'}`}
               >
                 <Icon size={21} strokeWidth={active ? 2.3 : 1.8} />
-                <span className={`text-[9.5px] leading-tight tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
+                <span className={`text-[10.5px] leading-tight ${active ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
               </button>
             );
           })}
@@ -20093,7 +20092,23 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       </div>
 
+      <MuscleMapCard />
       <ProgramCoach />
+    </div>
+  );
+}
+
+// The muscle map, folded up at the bottom of Workout: sets per muscle this week.
+function MuscleMapCard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-4 mb-3 rounded-xl border border-stone-800 bg-stone-900" data-muscle-map>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-2 px-3 py-3 text-left">
+        <Activity size={15} className="text-amber-400 shrink-0" />
+        <span className="flex-1"><span className="block text-[13px] text-stone-100">Muscle map</span><span className="block text-[11px] text-stone-500">Sets per muscle in the last 7 days against your weekly targets</span></span>
+        <ChevronDown size={15} className={`text-stone-600 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="px-2 pb-3"><BodyMapView /></div>}
     </div>
   );
 }
@@ -26660,6 +26675,15 @@ function MealTreeView({ day, activeDate }) {
   const baseTreeTargets = usingGoals ? goalTargets : MEAL_TARGETS;
   const [flow, setFlow] = useState(0);       // bumps on every log so the tree re-animates
   const nodeRefs = useRef({});
+  useEffect(() => {
+    const h = async (e) => {
+      const k = e.detail;
+      if (k === `nutrition:${date}`) { const v = await storage.get(k); setEntries(Array.isArray(v) ? v : []); }
+      else if (k === `mealtree:${date}`) { const v = await storage.get(k); if (v && typeof v === 'object') setMt({ done: {}, ...v }); }
+    };
+    window.addEventListener('sft:write', h);
+    return () => window.removeEventListener('sft:write', h);
+  }, [date]);
 
   useEffect(() => {
     let cancelled = false;
@@ -27012,7 +27036,7 @@ function MealTreeView({ day, activeDate }) {
         );
       })()}
 
-      {stepsKcalTree !== 0 && <div className={`text-[11px] -mt-1 mb-3 ${stepsKcalTree > 0 ? 'text-emerald-300' : 'text-amber-300'}`} data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it on Fuel.</div>}
+      {stepsKcalTree !== 0 && <div className={`text-[11px] -mt-1 mb-3 ${stepsKcalTree > 0 ? 'text-emerald-300' : 'text-amber-300'}`} data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it under Steps on Food.</div>}
       {mt.sizes && Object.keys(mt.sizes).some((k) => mt.sizes[k] !== 1) && <div className="text-[11px] -mt-1 mb-3 text-sky-300" data-meal-day-sizes>Your Day rules resized today: {Object.entries(mt.sizes).filter(([, f]) => f !== 1).map(([k, f]) => `${MEAL_SLOT_LABELS[k] || k} ${f > 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%`).join(', ')}. The day's total stays the same.</div>}
 
       {/* Budget */}
@@ -27464,7 +27488,7 @@ function MealTreeView({ day, activeDate }) {
           })()}
         </span>
       </label>
-      <div className="text-[11px] text-stone-600 leading-relaxed mb-2">Meals you log here also appear in Fuel. A "check" badge marks foods whose numbers were typed from memory.</div>
+      <div className="text-[11px] text-stone-600 leading-relaxed mb-2">Meals you log here also appear in the log below. A "check" badge marks foods whose numbers were typed from memory.</div>
     </div>
   );
 }
@@ -29392,15 +29416,14 @@ function TapeTrend({ entries }) {
 }
 
 function BodyView() {
-  const [subtab, setSubtab] = useState('map');
+  const [subtab, setSubtab] = useState('scans');
 
   return (
     <div>
       <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1">
         {[
-          { id: 'map', label: 'Map' },
-          { id: 'measurements', label: 'Measure' },
-          { id: 'scans', label: 'Scans' },
+          { id: 'scans', label: 'InBody scans' },
+          { id: 'measurements', label: 'Weight & tape' },
           { id: 'photos', label: 'Photos' },
         ].map((s) => (
           <button
@@ -29414,7 +29437,6 @@ function BodyView() {
           </button>
         ))}
       </div>
-      {subtab === 'map' && <BodyMapView />}
       {subtab === 'measurements' && <MeasurementsView />}
       {subtab === 'scans' && <ScansView />}
       {subtab === 'photos' && <PhotosView />}
@@ -32102,7 +32124,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
   );
 }
 
-function NutritionView({ day, activeDate, setActiveDate }) {
+function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   useSchedule(); // subscribe to schedule swaps
   const goals = useGoals();
   const session = SCHEDULE[day];
@@ -32306,6 +32328,11 @@ function NutritionView({ day, activeDate, setActiveDate }) {
   const [amountInput, setAmountInput] = useState({}); // { [itemId]: amountStr }
   const [receipts, setReceipts] = useState([]); // for receipt-based food cost (servings-per-package)
   const key = `nutrition:${dateForKey}`;
+  useEffect(() => {
+    const h = async (e) => { if (e.detail === key) { const v = await storage.get(key); setEntries(Array.isArray(v) ? v : []); } };
+    window.addEventListener('sft:write', h);
+    return () => window.removeEventListener('sft:write', h);
+  }, [key]);
 
   useEffect(() => {
     (async () => {
@@ -32678,7 +32705,6 @@ function NutritionView({ day, activeDate, setActiveDate }) {
 
   return (
     <div>
-      <MacroSuggestionCard />
       {/* Date navigation — mirrors TodayView so past nutrition is reachable from here */}
       {setActiveDate && (
         <div className="flex items-center gap-2 mb-3">
@@ -32707,6 +32733,11 @@ function NutritionView({ day, activeDate, setActiveDate }) {
               className="bg-stone-900 border border-stone-800 rounded-md px-2.5 py-1.5 text-[11px] mono text-amber-400 hover:border-amber-400/50"
             >
               Today
+            </button>
+          )}
+          {onBrowse && (
+            <button onClick={onBrowse} data-food-browse className="bg-stone-900 border border-stone-800 rounded-md px-2.5 py-1.5 text-[12px] text-stone-200 flex items-center gap-1.5 hover:border-stone-700">
+              <BookMarked size={13} className="text-amber-400" /> Browse
             </button>
           )}
         </div>
@@ -32747,33 +32778,7 @@ function NutritionView({ day, activeDate, setActiveDate }) {
         </div>
       </div>
 
-      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} />
-
-      {isToday && (
-        <MacroGapCard
-          totals={totals}
-          targets={targets}
-          foods={foods}
-          meals={meals}
-          onLog={(items) => {
-            // Chain through one array so logging a combo doesn't drop its first item.
-            let cur = entries;
-            for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
-          }}
-        />
-      )}
-
-      {/* Meal protein guide */}
-      <div className="bg-stone-900 border border-stone-800 rounded-lg p-3 mb-5">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Meal Targets · 42g+ per meal</div>
-        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400">
-          <div className="text-center"><div className="text-stone-500">B'fast</div><div>45-55g</div></div>
-          <div className="text-center"><div className="text-stone-500">Lunch</div><div>40-50g</div></div>
-          <div className="text-center"><div className="text-stone-500">Post-WO</div><div>30-40g</div></div>
-          <div className="text-center"><div className="text-stone-500">Dinner</div><div>45-55g</div></div>
-          <div className="text-center"><div className="text-stone-500">Snack</div><div>20-30g</div></div>
-        </div>
-      </div>
+      {plan && <div className="mb-5" data-food-plan>{plan}</div>}
 
       {/* Add food — one entry point for every logging method. */}
       {!addOpen && (
@@ -33473,6 +33478,38 @@ function NutritionView({ day, activeDate, setActiveDate }) {
         );
       })}
 
+      <details className="mt-6 rounded-xl border border-stone-800 bg-stone-900/60 px-3 py-2.5" data-food-more>
+        <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><SlidersHorizontal size={14} className="text-stone-400" /><span className="flex-1">Steps, macro gaps, micronutrients, targets</span><ChevronDown size={14} className="text-stone-600" /></summary>
+        <div className="mt-3">
+      <MacroSuggestionCard />
+      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} />
+
+      {isToday && (
+        <MacroGapCard
+          totals={totals}
+          targets={targets}
+          foods={foods}
+          meals={meals}
+          onLog={(items) => {
+            // Chain through one array so logging a combo doesn't drop its first item.
+            let cur = entries;
+            for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
+          }}
+        />
+      )}
+
+      {/* Meal protein guide */}
+      <div className="bg-stone-900 border border-stone-800 rounded-lg p-3 mb-5">
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Meal Targets · 42g+ per meal</div>
+        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400">
+          <div className="text-center"><div className="text-stone-500">B'fast</div><div>45-55g</div></div>
+          <div className="text-center"><div className="text-stone-500">Lunch</div><div>40-50g</div></div>
+          <div className="text-center"><div className="text-stone-500">Post-WO</div><div>30-40g</div></div>
+          <div className="text-center"><div className="text-stone-500">Dinner</div><div>45-55g</div></div>
+          <div className="text-center"><div className="text-stone-500">Snack</div><div>20-30g</div></div>
+        </div>
+      </div>
+
       {/* Micronutrient daily summary — grouped, collapsible, hides empty rows
           by default. Populated from USDA/OFF data on logged foods. */}
       <MicronutrientPanel entries={entries} personal calTarget={targets.cal} date={dateForKey} filling={microFilling} weekBust={microWeekBust} calEaten={totals.cal} />
@@ -33496,6 +33533,33 @@ function NutritionView({ day, activeDate, setActiveDate }) {
         })}
       </div>
       <div className="text-[11px] mono text-stone-600 mt-1.5">Change these in Settings → Body Goals.</div>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+// Food: the day's plan from the meal tree, the log and totals from Fuel, one page.
+// Library opens over it from Browse.
+function FoodView({ day, activeDate, setActiveDate }) {
+  const [browse, setBrowse] = useState(SHARE_INBOX);
+  useEffect(() => { document.body.style.overflow = browse ? 'hidden' : ''; return () => { document.body.style.overflow = ''; }; }, [browse]);
+  return (
+    <div data-food-view>
+      <NutritionView day={day} activeDate={activeDate} setActiveDate={setActiveDate} onBrowse={() => setBrowse(true)}
+        plan={<MealTreeView day={day} activeDate={activeDate} />} />
+      {browse && (
+        <div className="fixed inset-0 z-50 bg-stone-950 overflow-y-auto" data-library-sheet>
+          <div className="sticky top-0 z-10 bg-stone-950/95 backdrop-blur border-b border-stone-800" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
+            <div className="max-w-md mx-auto flex items-center gap-2 px-4 py-3">
+              <BookMarked size={16} className="text-amber-400" />
+              <span className="flex-1 display text-lg font-semibold text-stone-50">Library</span>
+              <button onClick={() => setBrowse(false)} aria-label="Close library" data-library-close className="w-9 h-9 rounded-full bg-stone-800 text-stone-200 flex items-center justify-center"><X size={17} /></button>
+            </div>
+          </div>
+          <div className="max-w-md mx-auto px-4 pt-3 pb-24"><LibraryView /></div>
+        </div>
+      )}
     </div>
   );
 }
@@ -33699,7 +33763,7 @@ function PrepRecipes({ perDay }) {
                   <button onClick={() => add(r)} data-prep-recipe-add className={`mt-2.5 w-full text-sm font-semibold rounded-md py-2.5 ${saved[r.id] ? 'bg-stone-800 text-stone-300' : 'bg-amber-500 text-stone-950'}`}>
                     {saved[r.id] ? `In your recipes · save again as a batch of ${batch}` : 'Add to my recipes'}
                   </button>
-                  <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Adding it puts it in Library → Recipes and in the Meals tree, where the portions resize to your targets like the built-in recipes.</div>
+                  <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Adding it puts it in Library → Recipes (Browse on Food) and in your meal plan, where the portions resize to your targets like the built-in recipes.</div>
                 </div>
               )}
             </div>
@@ -33775,18 +33839,20 @@ function LibraryView() {
   return (
     <div>
       {/* Type filter */}
-      <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1">
+      <div className="flex gap-1.5 mb-3 overflow-x-auto pb-0.5" data-library-chips>
         {[
           { id: 'recipes', label: 'Recipes' },
-          { id: 'meals', label: 'Meals' },
+          { id: 'meals', label: 'Saved meals' },
           { id: 'foods', label: 'Foods' },
           { id: 'prep', label: 'Prep guide' },
         ].map((s) => (
           <button
             key={s.id}
             onClick={() => setTypeFilter(s.id)}
-            className={`flex-1 mono text-[11px] py-2 rounded-md transition-colors ${
-              typeFilter === s.id ? 'bg-stone-800 text-amber-400' : 'text-stone-500 hover:text-stone-300'
+            aria-pressed={typeFilter === s.id}
+            data-library-chip={s.id}
+            className={`shrink-0 text-[13px] px-3.5 py-1.5 rounded-full border transition-colors ${
+              typeFilter === s.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'
             }`}
           >
             {s.label}
@@ -34904,7 +34970,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
             <span className="text-amber-400 font-medium">Saved Meals</span> are macro-only entries for one-tap logging — things like protein shakes, restaurant meals, or pre-packaged foods you eat regularly. Compose them from Foods or enter macros directly.
           </div>
           <div className="mono text-[11px] text-stone-600 leading-relaxed">
-            Want a full cooking recipe with ingredients + instructions? Use <span className="text-stone-400">Library → Recipes</span> instead.
+            Want a full cooking recipe with ingredients + instructions? Use <span className="text-stone-400">Recipes</span> instead.
           </div>
         </div>
       )}
