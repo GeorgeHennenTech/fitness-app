@@ -6379,9 +6379,6 @@ function SupplementsCard({ date, onChange, inline, editable }) {
 // Settings → Preferences. Every control saves as you change it.
 function PreferencesPanel() {
   const prefs = usePrefs();
-  const [targetSrc, setTargetSrc] = useState('plan');
-  useEffect(() => { storage.get('mealtree:settings').then((st) => setTargetSrc(st?.targetSrc === 'goals' ? 'goals' : 'plan')); }, []);
-  const saveTargetSrc = async (src) => { setTargetSrc(src); const cur = (await storage.get('mealtree:settings')) || {}; await storage.set('mealtree:settings', { ...cur, targetSrc: src }); };
   const Seg = ({ value, options, onPick, name }) => (
     <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1" role="tablist" data-pref={name}>
       {options.map(([v, label]) => (
@@ -6424,9 +6421,8 @@ function PreferencesPanel() {
         <Row label="Food mark: protein at least" hint="Share of the day's protein target you need to reach."><Num k="foodProtein" unit="%" /></Row>
       </Group>
       <Group title="Meals">
-        <Row label="Targets come from" hint="The built-in lean-bulk plan, or the numbers in Body and goals." stack><Seg name="targetSrc" value={targetSrc} options={[['plan', 'Built-in plan'], ['goals', 'My goals']]} onPick={saveTargetSrc} /></Row>
         <Row label="Extra snacks every day" hint="Added to the three meals and two snacks. You can still add or remove one on any day."><Num k="extraSnacks" unit="" step={1} /></Row>
-        <Row label="Fuel logs fill the tree" hint="Food logged in Fuel marks the matching open meal done." stack><Seg name="treeMatch" value={prefs.treeMatch} options={[[true, 'On'], [false, 'Off']]} onPick={(v) => savePrefs({ treeMatch: v })} /></Row>
+        <Row label="Logged food fills the plan" hint="Food you log on Food marks the matching open meal done." stack><Seg name="treeMatch" value={prefs.treeMatch} options={[[true, 'On'], [false, 'Off']]} onPick={(v) => savePrefs({ treeMatch: v })} /></Row>
         {prefs.treeMatch && <Row label="Smallest that counts" hint="As a share of what the meal was aiming for."><Num k="matchLow" unit="%" /></Row>}
         {prefs.treeMatch && <Row label="Largest that counts"><Num k="matchHigh" unit="%" step={25} /></Row>}
       </Group>
@@ -18569,6 +18565,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const rv = routineReview(timed, done, todos);
   const pct = nw.total ? Math.round((nw.done / nw.total) * 100) : 0;
   const workoutTargets = timed.filter((x) => x.kind !== 'workout' && x.kind !== 'divider' && !x.stick);
+  // Change an item in this day's routine (and every routine, for an every-day item).
+  const editTplItem = (id, fn) => setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => (t.id !== tpl.id ? t : { ...t, items: t.items.map((it) => { if (it.id !== id) return it; const c = { ...it }; fn(c); return c; }) })) }, tpl.id));
   const suppSet = (all, pr) => setLinked((cur) => ({ ...cur, supps: all, suppN: pr ? `${pr.n}/${pr.total}` : cur.suppN }));
 
   return (
@@ -18705,7 +18703,19 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
               {x.kind === 'supps' && !x.skipped && <SupplementsCard inline editable={isOpen} date={date} onChange={suppSet} />}
               {isOpen && (
                 <div className="px-3 pb-3 space-y-2.5" data-day-panel>
-                  <div className="text-[11px] text-stone-500 mono">{routineClock(x.start)} – {routineClock(x.end)}{x.lock ? ' · locked' : ''}{x.stick ? ` · stays ${x.stick} the workout` : ''}</div>
+                  <div className="text-[11px] text-stone-500 mono">{routineClock(x.start)} – {routineClock(x.end)}{x.lock ? ' · fixed time' : ''}{x.stick ? ` · stays ${x.stick} the workout` : ''}</div>
+                  {orig && (
+                    <div data-day-time-edit>
+                      <div className="flex items-end gap-2">
+                        <label className="block"><span className={DAY_LABEL}>Starts</span>
+                          <input type="time" value={routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editTplItem(orig.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} data-day-time-start className={`${DAY_FIELD} w-[118px]`} /></label>
+                        <label className="block"><span className={DAY_LABEL}>Minutes</span>
+                          <input type="number" inputMode="numeric" value={orig.mins ?? ''} onChange={(e) => editTplItem(orig.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-time-mins className={`${DAY_FIELD} w-20`} /></label>
+                        {orig.lock && <button onClick={() => editTplItem(orig.id, (r) => { delete r.lock; delete r.at; })} data-day-time-flow className="mb-0.5 text-[12px] text-stone-400 underline underline-offset-2">Let it follow</button>}
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-1 leading-snug">Saves to your {tpl.name} routine{orig.daily ? ' (and every routine)' : ''}. A set start time stays put; what comes after follows it.</div>
+                    </div>
+                  )}
                   {x.note && <div className="text-[12px] text-stone-400 italic">{x.note}</div>}
 
                   {x.kind === 'workout' && dayType !== 'rest' && (
@@ -19023,13 +19033,14 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                       <label className="block"><span className={DAY_LABEL}>Which meal on the Food tab</span>
                         <select value={it.slot || ''} onChange={(e) => editItem(it.id, (r) => { r.slot = e.target.value; })} data-day-item-slot className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
                     )}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-end gap-2">
+                      <label className="block"><span className={DAY_LABEL}>Starts</span>
+                        <input type="time" value={it.lock && it.at ? it.at : routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editItem(it.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} aria-label="Start time" data-day-item-at className={`${DAY_FIELD} w-[118px]`} /></label>
                       <button onClick={() => editItem(it.id, (r) => { if (r.lock) { delete r.lock; delete r.at; } else { r.lock = true; r.at = routineHHMM(x.start); } })} role="checkbox" aria-checked={!!it.lock} data-day-item-lock
                         className="flex-1 flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
                         {it.lock ? <Lock size={14} className="text-amber-400" /> : <LockOpen size={14} className="text-stone-500" />}
-                        <span className="text-[13px] text-stone-100">{it.lock ? 'Locked to' : 'Lock to its time'}</span>
+                        <span className="text-[12px] text-stone-100 leading-tight">{it.lock ? 'Fixed at this time' : 'Follows the one before'}</span>
                       </button>
-                      {it.lock && <input type="time" value={it.at || ''} onChange={(e) => editItem(it.id, (r) => { r.at = e.target.value || r.at; })} aria-label="Locked time" data-day-item-at className={`${DAY_FIELD} w-[112px]`} />}
                     </div>
                     <button onClick={() => editItem(it.id, (r) => { if (r.daily) delete r.daily; else r.daily = true; })} role="checkbox" aria-checked={!!it.daily} data-day-item-daily
                       className="w-full flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
@@ -19869,7 +19880,6 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       <SkipCard activeDate={activeDate} session={session} day={effectiveDay} skipRec={skipRec} onSkip={onSkip} onUndo={onUndoSkip}
         logged={Object.values(completed || {}).some(Boolean) || Object.values(log || {}).some((v) => Array.isArray(v) && v.some((x) => x?.weight || x?.reps))} />
-      <OverloadCard history={history} phase={phase} todayNames={(session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))} />
 
       <div style={skipRec ? { display: 'none' } : undefined} data-skip-hides>
       {/* Volume ramp: which week of it today is */}
@@ -19923,6 +19933,9 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
           </div>
         );
       })()}
+
+      {/* Progressive overload notes, right under the day's title */}
+      <OverloadCard history={history} phase={phase} todayNames={(session?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))} />
 
       {/* Save indicator */}
       {saved && (
@@ -26503,8 +26516,8 @@ async function mealTreeClaim(date, scheduleType, before, added) {
   const now = Date.now();
   const sitting = mealClaimSitting(mt.done, now);
   if (sitting && slotList.includes(sitting)) return { slot: sitting, joined: true, open: openAfter(sitting) };
-  const targets = (st?.targetSrc === 'goals' && mealTargetsFromGoals(GOALS?.macros)) || MEAL_TARGETS;
-  const wants = mealSlotWants({ tree: MEAL_TREE_1, targets, dayType: mt.dayType || scheduleType, stall: !!st?.stall, eaten: sum(before), doneSlots: slotList.filter((s) => mt.done?.[s]), ix: MEAL_IX, slotList, sizes: mt.sizes });
+  const targets = mealTargetsFromGoals(GOALS?.macros) || MEAL_TARGETS;
+  const wants = mealSlotWants({ tree: MEAL_TREE_1, targets, dayType: scheduleType, stall: !!st?.stall, eaten: sum(before), doneSlots: slotList.filter((s) => mt.done?.[s]), ix: MEAL_IX, slotList, sizes: mt.sizes });
   const c = mealClaimSlot(sum(added), wants, { low: PREFS.matchLow / 100, high: PREFS.matchHigh / 100 });
   if (!c) return null;
   const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Fuel';
@@ -26665,7 +26678,8 @@ function MealTreeView({ day, activeDate }) {
   const [targetSrc, setTargetSrc] = useState('plan'); // 'plan' = targets.json, 'goals' = Settings → Body Goals
   const goals = useGoals();
   const goalTargets = useMemo(() => mealTargetsFromGoals(goals?.macros), [goals]);
-  const usingGoals = targetSrc === 'goals' && !!goalTargets;
+  // Portions are sized to your macros from Settings (worked out from your BMR, or typed in there).
+  const usingGoals = !!goalTargets;
   // Steps logged on Fuel: when you chose to eat them back, the tree is sized for it too.
   const bodyCompTree = useBodyComp();
   const heightCmTree = useHeightCm();
@@ -26717,7 +26731,7 @@ function MealTreeView({ day, activeDate }) {
     return () => { cancelled = true; };
   }, [date]);
 
-  const dayType = mt.dayType || scheduleType;
+  const dayType = scheduleType; // from the workout schedule; not changed here
   const [targets, stepsKcalTree] = useMemo(() => mealTargetsShift(baseTreeTargets, dayType, stepsCalcTree?.ready ? stepsCalcTree.extra : 0), [baseTreeTargets, dayType, stepsCalcTree?.extra, stepsCalcTree?.ready]);
   const eaten = useMemo(() => {
     const t = mealZero();
@@ -26984,20 +26998,6 @@ function MealTreeView({ day, activeDate }) {
 
   return (
     <div data-meal-tree>
-      {/* Day type */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="ios-seg flex-1" role="tablist" aria-label="Day type">
-          {['lift', 'cardio', 'rest'].map((t) => (
-            <button key={t} role="tab" aria-selected={dayType === t} data-meal-daytype={t}
-              onClick={() => { saveMt({ ...mt, dayType: t === scheduleType ? undefined : t }); setEdits({}); setFlow((f) => f + 1); }}
-              className={`ios-seg-item capitalize ${dayType === t ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>
-              {t}{t === scheduleType ? ' ·' : ''}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="text-[11px] text-stone-500 -mt-1 mb-3">Your schedule says {scheduleType} day (marked ·). Tap another to override for today.</div>
-
       {/* Only show meals built on one protein */}
       {(() => {
         const counts = mainCounts.filter((c) => c.n > 0 || c.id === mainF);
@@ -27059,16 +27059,8 @@ function MealTreeView({ day, activeDate }) {
             : <>Food cost: <span className="mono text-stone-200">{fmtMoney(spent)}</span> logged{tree.open.length > 0 && <> · about <span className="mono text-stone-200">{fmtMoney(toCome.total)}</span> still to come</>}
               {toCome.missing > 0 && <span className="text-stone-600"> · {toCome.missing} {toCome.missing === 1 ? 'food has' : 'foods have'} no price</span>}</>}
         </div>
-        <div className="flex items-center justify-between gap-3 pt-2 border-t border-stone-800" data-meal-targets={usingGoals ? 'goals' : 'plan'}>
-          <span className="text-[11px] text-stone-400 min-w-0">
-            {usingGoals ? 'Targets: your goals from Settings.' : 'Targets: the lean-bulk plan.'}
-            {!usingGoals && !goalTargets && <span className="block text-stone-600">Fill in Settings → Body Goals to use your own.</span>}
-          </span>
-          {usingGoals ? (
-            <button onClick={() => chooseTargets('plan')} data-meal-targets-switch className="shrink-0 mono text-[11px] px-2.5 py-1 rounded border border-stone-700 text-stone-300">Use lean-bulk plan</button>
-          ) : goalTargets ? (
-            <button onClick={() => chooseTargets('goals')} data-meal-targets-switch className="shrink-0 mono text-[11px] px-2.5 py-1 rounded border border-stone-700 text-stone-300">Use my goals ({mealFmt((goalTargets[dayType] || goalTargets.rest).kcal.aim)} kcal)</button>
-          ) : null}
+        <div className="pt-2 border-t border-stone-800 text-[11px] text-stone-400" data-meal-targets={usingGoals ? 'goals' : 'plan'}>
+          {usingGoals ? 'Sized to your macros from Settings → Body Goals.' : <span className="text-amber-300">Set your macros in Settings → Body Goals; until then this uses a starter plan.</span>}
         </div>
       </div>
 
