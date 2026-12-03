@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -159,6 +159,36 @@ test('the end-of-day review', () => {
   const r = R.routineReview(t, { wake: 1, bfast: 1, gym: 1 }, [{ id: 'x', text: 'a' }, { id: 'y', text: 'b', done: 'd' }]);
   assert.equal(r.did, 3); assert.equal(r.total, 8, 'the skipped lunch is not counted'); assert.equal(r.pct, 38); assert.equal(r.mins, 95);
   assert.deepEqual(r.missed, ['Pre-workout snack', 'Protein shake', 'Work', 'Free time', 'Wind down']); assert.equal(r.todosLeft, 1);
+});
+
+
+test('every-day items: supplements start as one, and sit in every routine', () => {
+  const st = R.routineStateClean({ tpls: [
+    { id: 'a', name: 'Weekday', start: '06:00', items: [it('w', 'Wake', 15), { id: 's', kind: 'supps', title: 'Supplements', mins: 5 }, it('b', 'Breakfast', 20)] },
+    { id: 'b', name: 'Weekend', start: '08:00', items: [it('w2', 'Sleep in', 60), it('b2', 'Brunch', 45)] },
+  ] });
+  assert.equal(st.tpls[0].items[1].daily, true);
+  // Weekend gets it at the time it has on Weekday (6:15), which is the start of that day.
+  assert.deepEqual(names(st.tpls[1].items), ['s', 'w2', 'b2']);
+  assert.equal(R.routineStarter().items.find((x) => x.kind === 'supps').daily, true);
+});
+
+test('every-day items: locked time places it, edits follow, turning it off takes it out', () => {
+  const base = { week: {}, rules: [], tpls: [
+    { id: 'a', name: 'A', start: '06:00', items: [it('w', 'Wake', 60), it('x', 'Vitamins', 5, { daily: true, lock: true, at: '09:00' }), it('b', 'Work', 120)] },
+    { id: 'b', name: 'B', start: '07:00', items: [it('p', 'Coffee', 60), it('q', 'Read', 60), it('r', 'Walk', 60)] },
+  ] };
+  const s1 = R.routineDailySync(null, base, 'a');
+  assert.deepEqual(names(s1.tpls[1].items), ['p', 'q', 'x', 'r'], 'goes in where 9:00 falls');
+  const edited = { ...s1, tpls: s1.tpls.map((t) => (t.id === 'a' ? { ...t, items: t.items.map((y) => (y.id === 'x' ? { ...y, title: 'Vitamins + fish oil', mins: 10 } : y)) } : t)) };
+  const s2 = R.routineDailySync(s1, edited, 'a');
+  const xb = s2.tpls[1].items.find((y) => y.id === 'x');
+  assert.equal(xb.title, 'Vitamins + fish oil'); assert.equal(xb.mins, 10);
+  assert.deepEqual(names(s2.tpls[1].items), ['p', 'q', 'x', 'r'], 'an edit keeps its place');
+  const off = { ...s2, tpls: s2.tpls.map((t) => (t.id === 'a' ? { ...t, items: t.items.map((y) => (y.id === 'x' ? { ...y, daily: undefined } : y)) } : t)) };
+  const s3 = R.routineDailySync(s2, off, 'a');
+  assert.deepEqual(names(s3.tpls[1].items), ['p', 'q', 'r']);
+  assert.deepEqual(names(s3.tpls[0].items), ['w', 'x', 'b'], 'stays in the routine it was turned off in');
 });
 
 console.log(`\n${n} day routine tests passed`);
