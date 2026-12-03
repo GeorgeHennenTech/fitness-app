@@ -425,15 +425,21 @@ function skipMissed(rows) {
 // routine: { id, name, start: 'HH:MM', items: [item] }
 // item: { id, kind: task|meal|workout|supps|free|divider (a heading, no time), title, mins, lock?, at? ('HH:MM' when locked),
 //         slot? (meal), stick? ('before'|'after': moves with the workout), alts?: [{ id, title, mins }], note?,
-//         daily? (in every routine: the same item, same id, kept in step by routineDailySync) }
+//         daily? (in every routine: the same item, same id, kept in step by routineDailySync),
+//         pair? ({ id, side: 'before'|'after' }: always sits right next to that item and moves with it),
+//         lateAt? ('HH:MM', workout only: not started by then → it moves later on its own) }
 // state: { tpls: [routine], week: { 1..7 (Mon..Sun): routine id }, rules: [rule] }
-// rule: { id, when (a ROUTINE_CONDS id), do (a ROUTINE_DO id), target (item name, or meal slot for sizes), pct?, text? }
+// rule: { id, when (a ROUTINE_CONDS id), do (a ROUTINE_DO id), target (item name, or meal slot for sizes), pct?, text?,
+//         at? ('HH:MM' for woke-after), days? ([1..7] for weekday), anchor? (item name for before/after) }
 // one day (routine:day:{date}): { tpl?, done: { id: { at, title } }, swap: { id: altId }, skip: { id: true }, order: [ids],
 //         workout: 'on'|'moved'|'off', after: id, delays: [{ from: id, mins }], picks: { id: [ids] }, review: { note, at } }
 const ROUTINE_KINDS = [['task', 'Task'], ['meal', 'Meal'], ['workout', 'Workout'], ['supps', 'Supplements'], ['free', 'Free time'], ['divider', 'Divider (a heading)']];
 const ROUTINE_PARTS = [['Morning', 0], ['Afternoon', 720], ['Evening', 1020]];
-const ROUTINE_CONDS = [['workout-on', 'the workout is at its usual time'], ['workout-moved', 'the workout is moved later'], ['workout-off', "I can't work out today"], ['lift-day', "it's a lift day"], ['cardio-day', "it's a cardio day"], ['rest-day', "it's a rest day"]];
-const ROUTINE_DO = [['show', 'show'], ['hide', 'hide'], ['bigger', 'make bigger'], ['smaller', 'make smaller'], ['note', 'remind me']];
+const ROUTINE_CONDS = [['workout-on', 'the workout is at its usual time'], ['workout-moved', 'the workout is moved later'], ['workout-off', "I can't work out today"], ['workout-done', 'the workout is done'], ['lift-day', "it's a lift day"], ['cardio-day', "it's a cardio day"], ['rest-day', "it's a rest day"], ['rough-morning', 'my morning check-in was rough'], ['woke-after', 'I woke up after…'], ['weekday', "it's one of these days…"]];
+const ROUTINE_DO = [['show', 'show'], ['hide', 'hide'], ['first', 'put first'], ['before', 'put right before'], ['after', 'put right after'], ['bigger', 'make bigger'], ['smaller', 'make smaller'], ['note', 'remind me']];
+const ROUTINE_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// Warnings on the Day tab: the workout pushed past the morning, or two meals too close together.
+const ROUTINE_GUARD = { morningEnd: 720, mealGap: 90 };
 const ROUTINE_MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack_1', 'Snack 1'], ['snack_2', 'Snack 2'], ['snack_3', 'Snack 3'], ['snack_4', 'Snack 4']];
 const ROUTINE_GOAL_KINDS = [['long', 'Long-term goals'], ['short', 'Short-term goals'], ['win', 'Small wins']];
 const ROUTINE_SUGGEST = { todo: 15, win: 15, short: 30, long: 45, minUse: 5, lookBack: 120 };
@@ -459,6 +465,8 @@ function routineItemClean(raw) {
   if (alts.length) out.alts = alts;
   const note = String(raw?.note ?? '').trim(); if (note) out.note = note;
   if (raw?.daily) out.daily = true;
+  if (raw?.pair?.id && String(raw.pair.id) !== out.id && (raw.pair.side === 'before' || raw.pair.side === 'after')) out.pair = { id: String(raw.pair.id), side: raw.pair.side };
+  if (kind === 'workout' && routineMin(raw?.lateAt) != null) out.lateAt = routineHHMM(routineMin(raw.lateAt));
   return out;
 }
 function routineTplClean(raw) {
@@ -467,6 +475,9 @@ function routineTplClean(raw) {
 function routineRuleClean(raw) {
   if (!ROUTINE_CONDS.some(([c]) => c === raw?.when) || !ROUTINE_DO.some(([d]) => d === raw?.do)) return null;
   const out = { id: String(raw?.id || routineUid('u')), when: raw.when, do: raw.do };
+  if (raw.when === 'woke-after') { const at = routineMin(raw.at); if (at == null) return null; out.at = routineHHMM(at); }
+  if (raw.when === 'weekday') { const days = [...new Set((Array.isArray(raw.days) ? raw.days : []).map(Number).filter((d) => d >= 1 && d <= 7))].sort(); if (!days.length) return null; out.days = days; }
+  if (raw.do === 'before' || raw.do === 'after') { const an = String(raw.anchor ?? '').trim(); if (!an || routineKey(an) === routineKey(raw.target)) return null; out.anchor = an; }
   if (raw.do === 'note') { const t = String(raw.text ?? '').trim(); if (!t) return null; out.text = t; return out; }
   const t = String(raw.target ?? '').trim(); if (!t) return null;
   if (raw.do === 'bigger' || raw.do === 'smaller') { if (!ROUTINE_MEALS.some(([k]) => k === t)) return null; out.pct = Math.min(60, Math.max(5, Math.round(Number(raw.pct)) || 25)); }
@@ -532,13 +543,83 @@ function routineTplFor(state, dateStr, log) {
   return state.tpls.find((t) => t.id === id) || state.tpls[0];
 }
 // What is true today. dayType comes from the workout plan; ws is 'on' | 'moved' | 'off'.
-function routineConds(dayType, ws) {
+// extra: { done (the workout is done), rough (rough morning check-in), wake (minutes), weekday (1..7) }
+function routineConds(dayType, ws, extra = {}) {
   const type = ['lift', 'cardio', 'rest'].includes(dayType) ? dayType : 'rest';
   const c = new Set([`${type}-day`]);
   if (type !== 'rest') c.add(ws === 'moved' ? 'workout-moved' : ws === 'off' ? 'workout-off' : 'workout-on');
+  if (type !== 'rest' && extra.done) c.add('workout-done');
+  if (extra.rough) c.add('rough-morning');
+  c.wake = extra.wake ?? null; c.weekday = extra.weekday ?? null;
   return c;
 }
-function routineFired(rules, conds) { return (rules || []).filter((r) => conds.has(r.when)); }
+function routineRuleOn(r, conds) {
+  if (r.when === 'woke-after') return conds.wake != null && conds.wake >= routineMin(r.at);
+  if (r.when === 'weekday') return (r.days || []).includes(conds.weekday);
+  return conds.has(r.when);
+}
+function routineFired(rules, conds) { return (rules || []).filter((r) => routineRuleOn(r, conds)); }
+// Paired items sit right next to their item (before or after it), in their own order, and so
+// move wherever it goes. A pair whose item isn't in today's list, or that loops, stays put.
+function routinePairs(items) {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const partnerOf = (it) => (it?.pair && it.pair.id !== it.id && byId.has(it.pair.id) ? it.pair : null);
+  const attached = new Set();
+  for (const it of items) {
+    let p = partnerOf(it); if (!p) continue;
+    const seen = new Set([it.id]); let ok = true;
+    while (p) { if (seen.has(p.id)) { ok = false; break; } seen.add(p.id); p = partnerOf(byId.get(p.id)); }
+    if (ok) attached.add(it.id);
+  }
+  if (!attached.size) return items;
+  const place = (it) => {
+    const kids = items.filter((x) => attached.has(x.id) && x.pair.id === it.id);
+    return [...kids.filter((k) => k.pair.side === 'before').flatMap(place), it, ...kids.filter((k) => k.pair.side !== 'before').flatMap(place)];
+  };
+  return items.filter((it) => !attached.has(it.id)).flatMap(place);
+}
+// Rules that place an item: first (ahead of the others of its kind), right before or after
+// another item. What is paired to it comes along.
+function routinePlace(items, fired) {
+  for (const r of fired) {
+    if (!['first', 'before', 'after'].includes(r.do)) continue;
+    const k = routineKey(r.target);
+    const moving = items.filter((it) => it.kind !== 'divider' && (routineKey(it.title) === k || routineKey(it.swappedFrom) === k));
+    if (!moving.length) continue;
+    const ids = new Set(moving.map((m) => m.id));
+    let grew = true;
+    while (grew) { grew = false; for (const it of items) if (!ids.has(it.id) && it.pair && ids.has(it.pair.id)) { ids.add(it.id); grew = true; } }
+    const group = items.filter((it) => ids.has(it.id));
+    const rest = items.filter((it) => !ids.has(it.id));
+    let at;
+    if (r.do === 'first') {
+      at = rest.findIndex((it) => it.kind === moving[0].kind);
+      if (at < 0) at = rest.findIndex((it) => it.kind !== 'divider');
+      if (at < 0) at = rest.length;
+    } else {
+      const ai = rest.findIndex((it) => it.kind !== 'divider' && routineKey(it.title) === routineKey(r.anchor));
+      if (ai < 0) continue;
+      at = r.do === 'before' ? ai : ai + 1;
+    }
+    items = [...rest.slice(0, at), ...group, ...rest.slice(at)];
+  }
+  return items;
+}
+// Warnings for a timed day. → [{ kind: 'workout'|'meals', text }]
+// workoutOk: you moved it yourself, so a late workout is your call.
+function routineGuards(timed, { workoutOk } = {}) {
+  const live = timed.filter((x) => !x.skipped && x.kind !== 'divider');
+  const out = [];
+  const w = live.find((x) => x.kind === 'workout');
+  if (w && !workoutOk && w.start >= ROUTINE_GUARD.morningEnd) out.push({ kind: 'workout', text: `Your workout now starts at ${routineClock(w.start)}, after the morning.` });
+  const meals = live.filter((x) => x.kind === 'meal');
+  for (let i = 1; i < meals.length; i++) {
+    const a = meals[i - 1], b = meals[i], gap = b.start - a.start;
+    const between = live.slice(live.indexOf(a) + 1, live.indexOf(b));
+    if (gap < ROUTINE_GUARD.mealGap && !between.some((x) => x.kind === 'workout')) out.push({ kind: 'meals', text: `${a.title} and ${b.title} are only ${routineSpan(gap)} apart.` });
+  }
+  return out;
+}
 // Today's list: rules show or hide things, swaps and skips apply, your order for today,
 // then the workout (with what sticks to it) moved after the item you chose.
 function routineDayItems(tpl, log, rules, conds, dayType) {
@@ -584,7 +665,7 @@ function routineDayItems(tpl, log, rules, conds, dayType) {
       items = rest;
     }
   }
-  return items;
+  return routinePlace(routinePairs(items), fired);
 }
 // Times for the day. Items run back to back from the start time. A locked item keeps its
 // time (anything before it that runs long overlaps it: clash), and a gap before it is open
@@ -629,9 +710,15 @@ function routineMealSizes(rules, conds) {
   return out;
 }
 function routineRuleText(r) {
-  const when = (ROUTINE_CONDS.find(([c]) => c === r.when) || [])[1] || r.when;
+  const when = r.when === 'woke-after' ? `I woke up after ${routineClock(routineMin(r.at))}`
+    : r.when === 'weekday' ? `it's ${(r.days || []).map((d) => ROUTINE_DAYS[d - 1]).join(', ')}`
+    : (ROUTINE_CONDS.find(([c]) => c === r.when) || [])[1] || r.when;
   const meal = (ROUTINE_MEALS.find(([k]) => k === r.target) || [])[1];
-  const then = r.do === 'note' ? `remind me: ${r.text}` : r.do === 'bigger' || r.do === 'smaller' ? `make ${meal || r.target} ${r.pct}% ${r.do}` : `${r.do} ${r.target}`;
+  const then = r.do === 'note' ? `remind me: ${r.text}`
+    : r.do === 'bigger' || r.do === 'smaller' ? `make ${meal || r.target} ${r.pct}% ${r.do}`
+    : r.do === 'first' ? `put ${r.target} first, ahead of the others like it`
+    : r.do === 'before' || r.do === 'after' ? `put ${r.target} right ${r.do} ${r.anchor}`
+    : `${r.do} ${r.target}`;
   return `If ${when}, ${then}`;
 }
 // What to do with a free block of `mins`: open to-dos, small wins and goals, best first.
@@ -18822,7 +18909,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const tpl = routineTplFor(state, date, L);
   const session = SCHEDULE[day];
   const dayType = session?.type || 'rest';
-  const conds = routineConds(dayType, L.workout || 'on');
+  const ciToday = ck.map?.[date] || null;
+  const workoutDoneNow = linked.workout === 'done' || tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]);
+  const conds = routineConds(dayType, L.workout || 'on', { done: workoutDoneNow, rough: checkinRough(ciToday, ck.goal), wake: ciToday?.wake ? routineMin(ciToday.wake) : null, weekday: routineWeekday(date) });
   const items = routineDayItems(tpl, L, state.rules, conds, dayType);
   const ci = ck.map?.[date] || null;
   // The day starts when you said you woke up; locked items keep their time.
@@ -18840,6 +18929,16 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     if (!syncKey) return;
     saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of timed) if (linkedDone(x) && !d[x.id]) d[x.id] = { at: Date.now(), title: x.title, auto: true }; return { ...cur, done: d }; });
   }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The workout has a "not started by" time and it has passed: move it after what you're on now.
+  const wItem = timed.find((t) => t.kind === 'workout' && !t.skipped);
+  const lateMin = wItem?.lateAt ? routineMin(wItem.lateAt) : null;
+  const lateKey = log && isToday && wItem && lateMin != null && now >= lateMin && wItem.start <= lateMin && (L.workout || 'on') === 'on' && !L.lateOff && !done[wItem.id] && !linked.workout ? `${date}:${wItem.id}` : '';
+  useEffect(() => {
+    if (!lateKey) return;
+    const free = timed.filter((t) => t.kind !== 'divider' && t.kind !== 'workout' && !t.stick && t.pair?.id !== wItem.id);
+    const anchor = free.find((t) => t.start <= now && now < t.end) || free.filter((t) => t.end <= now).pop();
+    if (anchor) saveLog((cur) => ({ ...cur, workout: 'moved', after: anchor.id, auto: 'late' }));
+  }, [lateKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // How much of the day got done, kept on the day so the review can compare mornings.
   const liveNow = timed.filter((x) => !x.skipped && x.kind !== 'divider');
   const scoreKey = log && date <= today() ? `${liveNow.filter((x) => done[x.id]).length}/${liveNow.length}` : '';
@@ -18899,10 +18998,20 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const wd = routineWeekday(date);
   const tick = (x) => {
     if (linkedDone(x) || x.skipped || x.kind === 'divider') return;
-    if (!done[x.id]) { setJustDone(x.id); setTimeout(() => setJustDone((j) => (j === x.id ? null : j)), 1300); }
-    saveLog((cur) => { const d = { ...(cur.done || {}) }; if (d[x.id]) delete d[x.id]; else d[x.id] = { at: Date.now(), title: x.title }; return { ...cur, done: d }; });
+    const ticking = !done[x.id];
+    if (ticking) { setJustDone(x.id); setTimeout(() => setJustDone((j) => (j === x.id ? null : j)), 1300); }
+    // Ticked something that comes after the workout while it isn't done: you're doing it later.
+    const w = timed.find((t) => t.kind === 'workout' && !t.skipped);
+    const skipPast = ticking && isToday && w && x.kind !== 'workout' && !done[w.id] && !linked.workout && (L.workout || 'on') === 'on'
+      && timed.indexOf(x) > timed.indexOf(w) && !x.stick && x.pair?.id !== w.id;
+    saveLog((cur) => {
+      const d = { ...(cur.done || {}) }; if (d[x.id]) delete d[x.id]; else d[x.id] = { at: Date.now(), title: x.title };
+      return skipPast ? { ...cur, done: d, workout: 'moved', after: x.id, auto: 'tick' } : { ...cur, done: d };
+    });
   };
-  const setWorkout = (w, after) => saveLog((cur) => { const n = { ...cur }; if (w === 'on') { delete n.workout; delete n.after; } else { n.workout = w; if (w === 'moved' && after) n.after = after; else delete n.after; } return n; });
+  const setWorkout = (w, after) => saveLog((cur) => { const n = { ...cur }; delete n.auto; if (w === 'on') { delete n.workout; delete n.after; } else { n.workout = w; if (w === 'moved' && after) n.after = after; else delete n.after; } return n; });
+  const undoAuto = () => saveLog((cur) => { const n = { ...cur }; if (n.auto === 'late') n.lateOff = true; delete n.auto; delete n.workout; delete n.after; return n; });
+  const guards = routineGuards(timed, { workoutOk: L.workout === 'moved' && !L.auto });
   const swap = (id, altId) => saveLog((cur) => { const s2 = { ...(cur.swap || {}) }; if (altId) s2[id] = altId; else delete s2[id]; return { ...cur, swap: s2 }; });
   const skip = (id, on) => saveLog((cur) => { const s2 = { ...(cur.skip || {}) }; if (on) s2[id] = true; else delete s2[id]; return { ...cur, skip: s2 }; });
   const late = (mins) => { if (!nw.first || mins <= 0) return; saveLog((cur) => ({ ...cur, delays: [...(cur.delays || []), { from: nw.first.id, mins: Math.round(mins) }] })); setLateOpen(false); };
@@ -18999,6 +19108,22 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         );
       })()}
 
+      {L.auto && L.workout === 'moved' && (() => {
+        const anchor = timed.find((t) => t.id === L.after);
+        return (
+          <div className="mb-3 rounded-lg border border-amber-400/40 bg-amber-400/5 px-3 py-2 flex items-center gap-2 text-[12px] text-stone-200" data-day-auto-moved={L.auto}>
+            <Dumbbell size={13} className="text-amber-300 shrink-0" />
+            <span className="flex-1 min-w-0 leading-snug">{L.auto === 'late' ? `The workout hadn't started by ${routineClock(lateMin ?? 0)}, so it moved` : `You ticked ${anchor?.title || 'something'} first, so the workout moved`} to after {anchor?.title || 'that'}.</span>
+            <button onClick={undoAuto} data-day-auto-undo className="shrink-0 text-amber-300 font-semibold underline underline-offset-2">Undo</button>
+            <button onClick={() => saveLog((cur) => { const n = { ...cur }; delete n.auto; return n; })} aria-label="Dismiss" className="shrink-0 text-stone-500"><X size={14} /></button>
+          </div>
+        );
+      })()}
+      {guards.length > 0 && (
+        <div className="mb-3 rounded-lg border border-amber-500/50 bg-amber-500/5 px-3 py-2 text-[12px] text-stone-200 space-y-1" data-day-guards>
+          {guards.map((g, gi) => <div key={gi} className="flex gap-1.5 leading-snug" data-day-guard={g.kind}><AlertCircle size={13} className="text-amber-400 shrink-0 mt-0.5" /><span>{g.text}</span></div>)}
+        </div>
+      )}
       {fired.length > 0 && (
         <div className="mb-3 rounded-lg border border-sky-400/40 bg-sky-400/5 px-3 py-2 text-[12px] text-stone-200 space-y-1" data-day-fired>
           {fired.map((r) => <div key={r.id} className="flex gap-1.5 leading-snug"><Wand2 size={12} className="text-sky-300 shrink-0 mt-0.5" /><span>{r.do === 'note' ? r.text : routineRuleText(r)}</span></div>)}
@@ -19454,17 +19579,17 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const tpl = state.tpls.find((t) => t.id === editTpl) || state.tpls[0];
   const [open, setOpen] = useState(null);
   const [arrange, setArrange] = useState(false);
-  const [rule, setRule] = useState({ when: 'workout-moved', do: 'show', target: '', pct: 25, text: '' });
-  const editT = (fn) => setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => { if (t.id !== tpl.id) return t; const c = JSON.parse(JSON.stringify(t)); fn(c); return c; }) }, tpl.id));
+  const [rule, setRule] = useState({ when: 'workout-moved', do: 'show', target: '', pct: 25, text: '', at: '08:00', days: [], anchor: '' });
+  const editT = (fn) => setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => { if (t.id !== tpl.id) return t; const c = JSON.parse(JSON.stringify(t)); fn(c); c.items = routinePairs(c.items); return c; }) }, tpl.id));
   const editItem = (id, fn) => editT((t) => { const it = t.items.find((x) => x.id === id); if (it) fn(it); });
   const dnd = useDragSort((from, to) => editT((t) => { t.items = planMove(t.items, from, to); }));
   const timed = routineTimes(tpl.items, tpl.start, []);
   const titles = [...new Set(state.tpls.flatMap((t) => t.items.map((it) => String(it.title || '').trim())).filter(Boolean))];
-  const newTpl = (copy) => { const id = routineUid('t'); setState((cur) => routineDailySync(null, { ...cur, tpls: [...cur.tpls, copy ? { ...JSON.parse(JSON.stringify(tpl)), id, name: `${tpl.name} copy`, items: tpl.items.map((it) => ({ ...JSON.parse(JSON.stringify(it)), id: it.daily ? it.id : routineUid('i') })) } : { id, name: 'New routine', start: '07:00', items: [] }] }, tpl.id)); setEditTpl(id); setOpen(null); };
+  const newTpl = (copy) => { const id = routineUid('t'); setState((cur) => routineDailySync(null, { ...cur, tpls: [...cur.tpls, copy ? { ...JSON.parse(JSON.stringify(tpl)), id, name: `${tpl.name} copy`, items: (() => { const idMap = new Map(tpl.items.map((it) => [it.id, it.daily ? it.id : routineUid('i')])); return tpl.items.map((it) => { const c = { ...JSON.parse(JSON.stringify(it)), id: idMap.get(it.id) }; if (c.pair) { if (idMap.has(c.pair.id)) c.pair.id = idMap.get(c.pair.id); else delete c.pair; } return c; }); })() } : { id, name: 'New routine', start: '07:00', items: [] }] }, tpl.id)); setEditTpl(id); setOpen(null); };
   const delTpl = () => { if (state.tpls.length < 2) return; const rest = state.tpls.filter((t) => t.id !== tpl.id); setState((cur) => { const week = { ...cur.week }; for (const k of Object.keys(week)) if (week[k] === tpl.id) week[k] = rest[0].id; return { ...cur, tpls: cur.tpls.filter((t) => t.id !== tpl.id), week }; }); setEditTpl(rest[0].id); };
   const addItem = (kind) => { const id = routineUid('i'); editT((t) => { t.items.push(kind === 'free' ? { id, kind: 'free', title: 'Free time', mins: 60 } : kind === 'divider' ? { id, kind: 'divider', title: '', mins: 0 } : { id, kind: 'task', title: '', mins: 30 }); }); setOpen(id); };
   const hasParts = tpl.items.some((it) => it.kind === 'divider');
-  const addRule = () => { const r = routineRuleClean({ ...rule, id: routineUid('u') }); if (!r) return; setState((cur) => ({ ...cur, rules: [...(cur.rules || []), r] })); setRule({ ...rule, target: '', text: '' }); };
+  const addRule = () => { const r = routineRuleClean({ ...rule, id: routineUid('u') }); if (!r) return; setState((cur) => ({ ...cur, rules: [...(cur.rules || []), r] })); setRule({ ...rule, target: '', text: '', anchor: '' }); };
   const ruleOk = !!routineRuleClean(rule);
   return (
     <div data-day-routines>
@@ -19515,7 +19640,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                   ) : (
                   <button onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen} className="flex-1 min-w-0 text-left py-2">
                     <span className="flex items-baseline gap-2"><span className="mono text-[11px] text-stone-500 w-[52px] shrink-0 flex items-center gap-0.5">{it.lock && !arrange && <Lock size={9} className="shrink-0" />}{routineClock(x.start)}</span><span className={`text-[14px] truncate ${it.title ? 'text-stone-100' : 'text-stone-600'}`}>{it.title || 'Name this'}</span></span>
-                    <span className="flex items-center gap-1.5 pl-[60px] text-[11px] text-stone-500 mt-0.5"><Icon size={11} />{routineSpan(it.mins)}{it.daily ? ' · every day' : ''}{it.stick ? ` · ${it.stick} workout` : ''}{it.alts?.length ? ` · ${it.alts.length} alternative${it.alts.length === 1 ? '' : 's'}` : ''}{x.clash ? ` · overlaps ${routineSpan(x.clash)}` : ''}</span>
+                    <span className="flex items-center gap-1.5 pl-[60px] text-[11px] text-stone-500 mt-0.5"><Icon size={11} />{routineSpan(it.mins)}{it.daily ? ' · every day' : ''}{it.pair ? ` · ${it.pair.side} ${tpl.items.find((y) => y.id === it.pair.id)?.title || '?'}` : ''}{it.stick ? ` · ${it.stick} workout` : ''}{it.alts?.length ? ` · ${it.alts.length} alternative${it.alts.length === 1 ? '' : 's'}` : ''}{x.clash ? ` · overlaps ${routineSpan(x.clash)}` : ''}</span>
                   </button>
                   )}
                   <ChevronDown size={15} className={`text-stone-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -19556,11 +19681,26 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                       <span className="flex-1 min-w-0"><span className="block text-[13px] text-stone-100">{it.daily ? 'Every day, in every routine' : 'Put it in every routine'}</span>
                         <span className="block text-[11px] text-stone-500 leading-snug">{it.daily ? (state.tpls.length > 1 ? 'Changes here show in all your routines. Turn off to keep it only here.' : 'New routines get it too.') : 'So it shows every day, whatever routine the day uses.'}</span></span>
                     </button>
-                    {it.kind !== 'workout' && (
-                      <label className="block"><span className={DAY_LABEL}>Moves with the workout</span>
-                        <select value={it.stick || ''} onChange={(e) => editItem(it.id, (r) => { if (e.target.value) r.stick = e.target.value; else delete r.stick; })} data-day-item-stick className={`${DAY_FIELD} text-[13px]`}>
-                          <option value="">No, it keeps its own place</option><option value="before">Yes, right before it (e.g. pre-workout snack)</option><option value="after">Yes, right after it (e.g. protein shake)</option>
-                        </select></label>
+                    <label className="block"><span className={DAY_LABEL}>Keep it together with</span>
+                      <select value={it.pair ? `${it.pair.side}:${it.pair.id}` : it.stick ? `stick:${it.stick}` : ''} data-day-item-pair className={`${DAY_FIELD} text-[13px]`}
+                        onChange={(e) => editItem(it.id, (r) => { const [side, ...rest] = e.target.value.split(':'); const id = rest.join(':'); delete r.pair; delete r.stick; if (side === 'stick') r.stick = id; else if (side) r.pair = { id, side }; })}>
+                        <option value="">Nothing, it keeps its own place</option>
+                        {it.stick && <option value={`stick:${it.stick}`}>Right {it.stick} the workout, and hidden on days off</option>}
+                        {tpl.items.filter((y) => y.id !== it.id && y.kind !== 'divider' && y.pair?.id !== it.id).flatMap((y) => [
+                          <option key={`b${y.id}`} value={`before:${y.id}`}>Right before {y.title}</option>,
+                          <option key={`a${y.id}`} value={`after:${y.id}`}>Right after {y.title}</option>,
+                        ])}
+                      </select>
+                      <span className="block text-[11px] text-stone-500 mt-1 leading-snug">It sits next to that item and moves wherever it goes: dragging, running late, or a rule.</span></label>
+                    {it.kind === 'workout' && (
+                      <div data-day-item-late>
+                        <span className={DAY_LABEL}>If it hasn't started by</span>
+                        <div className="flex items-center gap-2">
+                          <input type="time" value={it.lateAt || ''} onChange={(e) => { const v = e.target.value; editItem(it.id, (r) => { if (routineMin(v) != null) r.lateAt = routineHHMM(routineMin(v)); else delete r.lateAt; }); }} data-day-item-late-at className={`${DAY_FIELD_FIT} w-[132px]`} />
+                          <span className="text-[12px] text-stone-400 leading-snug flex-1">{it.lateAt ? 'it moves later on its own (with Undo)' : 'Off. Set a time to move it later on its own.'}</span>
+                          {it.lateAt && <button onClick={() => editItem(it.id, (r) => { delete r.lateAt; })} aria-label="Turn off" className="text-stone-500"><X size={14} /></button>}
+                        </div>
+                      </div>
                     )}
                     <div>
                       <span className={DAY_LABEL}>Instead, I could… (shown in its drop-down on Today)</span>
@@ -19612,6 +19752,13 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           <div className={`space-y-2 ${(state.rules || []).length ? 'mt-3 pt-3 border-t border-stone-800' : ''}`} data-day-rule-new>
             <label className="block"><span className={DAY_LABEL}>If</span>
               <select value={rule.when} onChange={(e) => setRule({ ...rule, when: e.target.value })} data-day-rule-when className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_CONDS.map(([c, t]) => <option key={c} value={c}>{t}</option>)}</select></label>
+            {rule.when === 'woke-after' && <label className="flex items-center gap-2 text-[13px] text-stone-300">After
+              <input type="time" value={rule.at} onChange={(e) => setRule({ ...rule, at: e.target.value })} data-day-rule-at className={`${DAY_FIELD_FIT} w-[132px] text-[13px]`} />
+              <span className="text-[11px] text-stone-500">from Start my day</span></label>}
+            {rule.when === 'weekday' && <div className="grid grid-cols-7 gap-1" data-day-rule-days>{ROUTINE_DAYS.map((d, di) => {
+              const on = rule.days.includes(di + 1);
+              return <button key={d} onClick={() => setRule({ ...rule, days: on ? rule.days.filter((x) => x !== di + 1) : [...rule.days, di + 1] })} aria-pressed={on} className={`text-[12px] py-1.5 rounded-md border ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-400'}`}>{d}</button>;
+            })}</div>}
             <div className="grid grid-cols-[auto_1fr] gap-2 items-end">
               <label className="block"><span className={DAY_LABEL}>Then</span>
                 <select value={rule.do} onChange={(e) => setRule({ ...rule, do: e.target.value, target: '' })} data-day-rule-do className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_DO.map(([d, t]) => <option key={d} value={d}>{t}</option>)}</select></label>
@@ -19626,8 +19773,12 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                 <select value={rule.target} onChange={(e) => setRule({ ...rule, target: e.target.value })} data-day-rule-target className={`${DAY_FIELD} text-[13px]`}><option value="">Which item?</option>{titles.map((t) => <option key={t} value={t}>{t}</option>)}</select>
               )}
             </div>
+            {(rule.do === 'before' || rule.do === 'after') && (
+              <label className="block"><span className={DAY_LABEL}>Right {rule.do}</span>
+                <select value={rule.anchor} onChange={(e) => setRule({ ...rule, anchor: e.target.value })} data-day-rule-anchor className={`${DAY_FIELD} text-[13px]`}><option value="">Which item?</option>{titles.filter((t) => routineKey(t) !== routineKey(rule.target)).map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            )}
             <button onClick={addRule} disabled={!ruleOk} data-day-rule-add className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">Add rule</button>
-            <div className="text-[11px] text-stone-500 leading-snug">Show: an item with a Show rule only appears when its rule is true, so add it to the routine first (e.g. "Pre-workout snack", set to move with the workout). Bigger or smaller resizes that meal on the Food tab and the rest of the day's meals make up the difference. The workout's state is set on Today: open the workout and pick Usual time, Later today or Can't today.</div>
+            <div className="text-[11px] text-stone-500 leading-snug">Show: an item with a Show rule only appears when its rule is true, so add it to the routine first (e.g. "Pre-workout snack", kept together with the workout). Put first / right before / right after move an item for the day. Bigger or smaller resizes that meal on the Food tab and the rest of the day's meals make up the difference. The workout's state is set on Today: open the workout and pick Usual time, Later today or Can't today.</div>
           </div>
         </div>
       </div>

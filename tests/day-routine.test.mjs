@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -208,6 +208,72 @@ test('dividers: no time, not counted, Morning/Afternoon/Evening placed by time',
   assert.equal(nw.total, 5); assert.equal(nw.done, 1); assert.equal(nw.first.id, 'b');
   const rv = R.routineReview(timed, { a: true }, []);
   assert.equal(rv.total, 5); assert.ok(!rv.missed.includes('Morning'));
+});
+
+test('your morning: snack 1 before the workout, breakfast after; moved later, breakfast first and snack 1 right after the workout', () => {
+  const tpl = R.routineTplClean({ id: 't', start: '06:30', items: [
+    { id: 'wake', kind: 'task', title: 'Wake up', mins: 10 },
+    { id: 'snack', kind: 'meal', title: 'Snack 1', mins: 10, slot: 'snack_1', pair: { id: 'gym', side: 'before' } },
+    { id: 'gym', kind: 'workout', title: 'Workout', mins: 60 },
+    { id: 'bfast', kind: 'meal', title: 'Breakfast', mins: 20, slot: 'breakfast' },
+    { id: 'work', kind: 'task', title: 'Work', mins: 120 },
+    { id: 'lunch', kind: 'meal', title: 'Lunch', mins: 30, slot: 'lunch' },
+  ] });
+  assert.deepEqual(tpl.items[1].pair, { id: 'gym', side: 'before' });
+  const rules = [
+    { id: 'a', when: 'workout-moved', do: 'first', target: 'Breakfast' },
+    { id: 'b', when: 'workout-moved', do: 'after', target: 'Snack 1', anchor: 'Workout' },
+  ].map(R.routineRuleClean);
+  const ids = (x) => x.map((it) => it.id);
+  assert.deepEqual(ids(R.routineDayItems(tpl, {}, rules, R.routineConds('lift', 'on'), 'lift')), ['wake', 'snack', 'gym', 'bfast', 'work', 'lunch']);
+  // you ticked Breakfast first: the workout goes after it, breakfast leads the meals, snack 1 follows the workout
+  const moved = R.routineDayItems(tpl, { workout: 'moved', after: 'bfast' }, rules, R.routineConds('lift', 'moved'), 'lift');
+  assert.deepEqual(ids(moved), ['wake', 'bfast', 'gym', 'snack', 'work', 'lunch']);
+  assert.equal(R.routineRuleText(rules[1]), 'If the workout is moved later, put Snack 1 right after Workout');
+  assert.equal(R.routineRuleText(rules[0]), 'If the workout is moved later, put Breakfast first, ahead of the others like it');
+});
+
+test('pairs follow their item anywhere, keep their order, and loops are left alone', () => {
+  const it = (id, pair) => ({ id, kind: 'task', title: id, mins: 10, ...(pair ? { pair } : {}) });
+  const x = R.routinePairs([it('a'), it('s1', { id: 'w', side: 'before' }), it('b'), it('w'), it('c'), it('p1', { id: 'w', side: 'after' }), it('p2', { id: 'w', side: 'after' }), it('q', { id: 'p1', side: 'after' })]);
+  assert.deepEqual(x.map((y) => y.id), ['a', 'b', 's1', 'w', 'p1', 'q', 'p2', 'c']);
+  const loop = R.routinePairs([it('a', { id: 'b', side: 'after' }), it('b', { id: 'a', side: 'after' }), it('c')]);
+  assert.deepEqual(loop.map((y) => y.id), ['a', 'b', 'c']);
+  // the item it's paired to isn't on today's list: it stays where it is
+  assert.deepEqual(R.routinePairs([it('x', { id: 'gone', side: 'after' }), it('y')]).map((y) => y.id), ['x', 'y']);
+});
+
+test('new conditions: workout done, rough morning, woke after a time, weekdays', () => {
+  const c = R.routineConds('lift', 'on', { done: true, rough: true, wake: 8 * 60 + 30, weekday: 3 });
+  assert.ok(c.has('workout-done') && c.has('rough-morning'));
+  const late = R.routineRuleClean({ when: 'woke-after', at: '8:00', do: 'note', text: 'Lift after lunch' });
+  assert.equal(late.at, '08:00');
+  assert.equal(R.routineRuleOn(late, c), true);
+  assert.equal(R.routineRuleOn(late, R.routineConds('lift', 'on', { wake: 7 * 60 })), false);
+  assert.equal(R.routineRuleOn(late, R.routineConds('lift', 'on')), false); // no check-in, no wake time
+  const wed = R.routineRuleClean({ when: 'weekday', days: [5, 3, 3, 9], do: 'hide', target: 'Work' });
+  assert.deepEqual(wed.days, [3, 5]);
+  assert.equal(R.routineRuleOn(wed, c), true);
+  assert.equal(R.routineRuleText(wed), "If it's Wed, Fri, hide Work");
+  assert.equal(R.routineRuleText(late), 'If I woke up after 8:00am, remind me: Lift after lunch');
+  assert.equal(R.routineRuleClean({ when: 'weekday', days: [], do: 'hide', target: 'x' }), null);
+  assert.equal(R.routineRuleClean({ when: 'workout-on', do: 'after', target: 'Snack', anchor: 'snack' }), null); // next to itself
+  assert.deepEqual([...R.routineConds('rest', 'on', { done: true })], ['rest-day']);
+});
+
+test('the late time only sticks to the workout', () => {
+  assert.equal(R.routineItemClean({ kind: 'workout', title: 'Gym', mins: 60, lateAt: '9:30' }).lateAt, '09:30');
+  assert.equal(R.routineItemClean({ kind: 'task', title: 'x', mins: 5, lateAt: '9:30' }).lateAt, undefined);
+  assert.equal(R.routineItemClean({ id: 'z', kind: 'task', title: 'x', mins: 5, pair: { id: 'z', side: 'after' } }).pair, undefined);
+});
+
+test('guardrails: workout after the morning, meals too close (unless the workout sits between)', () => {
+  const t = (id, kind, start, mins) => ({ id, kind, title: id, start, end: start + mins });
+  const day = [t('Breakfast', 'meal', 420, 20), t('Snack 1', 'meal', 470, 10), t('Workout', 'workout', 750, 60), t('Lunch', 'meal', 820, 30), t('Shake', 'meal', 870, 5)];
+  assert.deepEqual(R.routineGuards(day).map((g) => g.text), ['Your workout now starts at 12:30pm, after the morning.', 'Breakfast and Snack 1 are only 50m apart.', 'Lunch and Shake are only 50m apart.']);
+  assert.equal(R.routineGuards(day, { workoutOk: true }).filter((g) => g.kind === 'workout').length, 0);
+  const around = [t('Snack 1', 'meal', 400, 10), t('Workout', 'workout', 410, 60), t('Breakfast', 'meal', 470, 20)];
+  assert.deepEqual(R.routineGuards(around), []);
 });
 
 console.log(`\n${n} day routine tests passed`);
