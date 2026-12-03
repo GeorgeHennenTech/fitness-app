@@ -18334,6 +18334,8 @@ function ShoppingItemRow({ item, onToggle, onRemove, onQty, isCommon = false, on
 // Storage: routine:state, routine:day:{date}, routine:goals, routine:todos.
 // ============================================================================
 const DAY_FIELD = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-400 focus:outline-none';
+// The same field for boxes that set their own width (w-16, flex-1…): w-full would win over it.
+const DAY_FIELD_FIT = DAY_FIELD.replace('w-full ', 'min-w-0 ');
 const DAY_LABEL = 'block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1';
 const DAY_KIND_ICON = { task: Check, meal: Utensils, workout: Dumbbell, supps: PillBottle, free: Sparkles };
 // One colour per kind of item (r g b), mid-tones that read on dark and light pages alike.
@@ -18814,15 +18816,15 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
               </div>
               {x.kind === 'supps' && !x.skipped && <SupplementsCard inline editable={isOpen} date={date} onChange={suppSet} />}
               {isOpen && (
-                <div className="px-3 pb-3 space-y-2.5" data-day-panel>
+                <div className="pr-3 pb-3 space-y-2.5" style={{ paddingLeft: DAY_RAIL.x + (arrange ? DAY_RAIL.grip : 0) + 19 }} data-day-panel>
                   <div className="text-[11px] text-stone-500 mono">{routineClock(x.start)} – {routineClock(x.end)}{x.lock ? ' · fixed time' : ''}{x.stick ? ` · stays ${x.stick} the workout` : ''}</div>
                   {orig && (
                     <div data-day-time-edit>
-                      <div className="flex items-end gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
                         <label className="block"><span className={DAY_LABEL}>Starts</span>
-                          <input type="time" value={routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editTplItem(orig.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} data-day-time-start className={`${DAY_FIELD} w-[118px]`} /></label>
+                          <input type="time" value={routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editTplItem(orig.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} data-day-time-start className={`${DAY_FIELD_FIT} w-[132px]`} /></label>
                         <label className="block"><span className={DAY_LABEL}>Minutes</span>
-                          <input type="number" inputMode="numeric" value={orig.mins ?? ''} onChange={(e) => editTplItem(orig.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-time-mins className={`${DAY_FIELD} w-20`} /></label>
+                          <input type="number" inputMode="numeric" value={orig.mins ?? ''} onChange={(e) => editTplItem(orig.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-time-mins className={`${DAY_FIELD_FIT} w-20`} /></label>
                         {orig.lock && <button onClick={() => editTplItem(orig.id, (r) => { delete r.lock; delete r.at; })} data-day-time-flow className="mb-0.5 text-[12px] text-stone-400 underline underline-offset-2">Let it follow</button>}
                       </div>
                       <div className="text-[11px] text-stone-500 mt-1 leading-snug">Saves to your {tpl.name} routine{orig.daily ? ' (and every routine)' : ''}. A set start time stays put; what comes after follows it.</div>
@@ -18894,8 +18896,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                         </div>
                       ))}
                       <div className="flex gap-1.5 mt-1.5">
-                        <input value={altDraft.title} onChange={(e) => setAltDraft({ ...altDraft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addAlt(orig.id); }} placeholder="Add another option" aria-label="Another option" data-day-alt-title className={`${DAY_FIELD} flex-1 min-w-0 text-[13px] py-1.5`} />
-                        <input type="number" inputMode="numeric" value={altDraft.mins} onChange={(e) => setAltDraft({ ...altDraft, mins: e.target.value })} placeholder="min" aria-label="Minutes" className={`${DAY_FIELD} w-16 text-[13px] py-1.5 text-center`} />
+                        <input value={altDraft.title} onChange={(e) => setAltDraft({ ...altDraft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addAlt(orig.id); }} placeholder="Add another option" aria-label="Another option" data-day-alt-title className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px] py-1.5`} />
+                        <input type="number" inputMode="numeric" value={altDraft.mins} onChange={(e) => setAltDraft({ ...altDraft, mins: e.target.value })} placeholder="min" aria-label="Minutes" className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1.5 text-center`} />
                         <button onClick={() => addAlt(orig.id)} aria-label="Add option" data-day-alt-add className="shrink-0 px-2.5 rounded-md bg-stone-800 text-stone-200"><Plus size={15} /></button>
                       </div>
                     </div>
@@ -18948,7 +18950,7 @@ function DayTodos({ todos, setTodos, date, open = true, setOpen }) {
         <span className="mono text-[12px] text-stone-400">{openList.length} open</span><ChevronDown size={14} className="text-stone-600 rotate-180" />
       </button>
       <div className="flex gap-1.5 mb-1.5">
-        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Add a to-do (add 20m for its length)" aria-label="New to-do" data-day-todo-input className={`${DAY_FIELD} flex-1 min-w-0 text-[13px]`} />
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Add a to-do (add 20m for its length)" aria-label="New to-do" data-day-todo-input className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px]`} />
         <button onClick={add} aria-label="Add to-do" data-day-todo-add className="shrink-0 px-3 rounded-md bg-amber-400 text-stone-950"><Plus size={16} /></button>
       </div>
       {openList.map((t) => (
@@ -19096,7 +19098,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
       <div className="rounded-xl border border-amber-400/40 bg-stone-900 overflow-hidden mb-4" data-day-tpl-editor>
         <div className="p-3 border-b border-stone-800 grid grid-cols-[1fr_auto] gap-2 items-end">
           <label className="block"><span className={DAY_LABEL}>Routine name</span><input value={tpl.name} onChange={(e) => editT((t) => { t.name = e.target.value; })} data-day-tpl-name className={DAY_FIELD} /></label>
-          <label className="block"><span className={DAY_LABEL}>Day starts</span><input type="time" value={tpl.start} onChange={(e) => editT((t) => { t.start = e.target.value || '06:30'; })} data-day-tpl-start className={`${DAY_FIELD} w-[112px]`} /></label>
+          <label className="block"><span className={DAY_LABEL}>Day starts</span><input type="time" value={tpl.start} onChange={(e) => editT((t) => { t.start = e.target.value || '06:30'; })} data-day-tpl-start className={`${DAY_FIELD_FIT} w-[112px]`} /></label>
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stone-800">
           <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Hold a row to move it'}</span>
@@ -19148,7 +19150,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                     )}
                     <div className="flex items-end gap-2">
                       <label className="block"><span className={DAY_LABEL}>Starts</span>
-                        <input type="time" value={it.lock && it.at ? it.at : routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editItem(it.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} aria-label="Start time" data-day-item-at className={`${DAY_FIELD} w-[118px]`} /></label>
+                        <input type="time" value={it.lock && it.at ? it.at : routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editItem(it.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} aria-label="Start time" data-day-item-at className={`${DAY_FIELD_FIT} w-[118px]`} /></label>
                       <button onClick={() => editItem(it.id, (r) => { if (r.lock) { delete r.lock; delete r.at; } else { r.lock = true; r.at = routineHHMM(x.start); } })} role="checkbox" aria-checked={!!it.lock} data-day-item-lock
                         className="flex-1 flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
                         {it.lock ? <Lock size={14} className="text-amber-400" /> : <LockOpen size={14} className="text-stone-500" />}
@@ -19171,8 +19173,8 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                       <span className={DAY_LABEL}>Instead, I could… (shown in its drop-down on Today)</span>
                       {(it.alts || []).map((a, ai) => (
                         <div key={a.id} className="flex gap-1.5 mb-1.5">
-                          <input value={a.title} onChange={(e) => editItem(it.id, (r) => { r.alts[ai].title = e.target.value; })} aria-label="Alternative" className={`${DAY_FIELD} flex-1 min-w-0 text-[13px] py-1.5`} />
-                          <input type="number" inputMode="numeric" value={a.mins || ''} onChange={(e) => editItem(it.id, (r) => { r.alts[ai].mins = routineMins(e.target.value); })} placeholder="min" aria-label="Minutes" className={`${DAY_FIELD} w-16 text-[13px] py-1.5 text-center`} />
+                          <input value={a.title} onChange={(e) => editItem(it.id, (r) => { r.alts[ai].title = e.target.value; })} aria-label="Alternative" className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px] py-1.5`} />
+                          <input type="number" inputMode="numeric" value={a.mins || ''} onChange={(e) => editItem(it.id, (r) => { r.alts[ai].mins = routineMins(e.target.value); })} placeholder="min" aria-label="Minutes" className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1.5 text-center`} />
                           <button onClick={() => editItem(it.id, (r) => { r.alts.splice(ai, 1); if (!r.alts.length) delete r.alts; })} aria-label="Remove" className="text-stone-500 px-1"><X size={14} /></button>
                         </div>
                       ))}
