@@ -379,11 +379,21 @@ function stepsDayCalc(entry, lb, cm, baseline = STEPS.baseline) {
   return { ready: true, steps, inclineSteps: inc, grade, kcal: Math.round(kcal), baseKcal: Math.round(base), extra: Math.round(kcal - base),
     inclineExtra: Math.round(stepsKcal(inc, lb, cm, grade) - stepsKcal(inc, lb, cm, 0)), miles: Math.round((steps * stepsStrideM(cm)) / 1609.34 * 10) / 10 };
 }
-// The day's targets with the steps difference added to (or taken from) carbs.
+// How much of the steps difference goes on today's target, 0 to 1. Saved as
+// entry.pct (0-100) beside entry.use; 'bank' is none, and an old entry without pct is all.
+const STEPS_SHARES = [0, 25, 50, 75, 100];
+function stepsShare(entry) {
+  if (!entry || (entry.use || 'eat') !== 'eat') return 0;
+  const p = entry.pct === '' || entry.pct == null ? 100 : Number(entry.pct);
+  return Number.isFinite(p) ? Math.min(100, Math.max(0, p)) / 100 : 1;
+}
+// The day's targets with the steps difference (or `share` of it) added to (or taken from) carbs.
 // use: 'eat' changes the target; anything else leaves it alone.
-function stepsApply(targets, calc, use) {
+function stepsApply(targets, calc, use, share = 1) {
   if (!targets || !calc?.ready || use !== 'eat' || !calc.extra) return targets;
-  const carbs = Math.max(0, Math.round((Number(targets.carbs) || 0) + calc.extra / 4));
+  const extra = calc.extra * Math.min(1, Math.max(0, Number(share) || 0));
+  if (!Math.round(extra / 4)) return targets;
+  const carbs = Math.max(0, Math.round((Number(targets.carbs) || 0) + extra / 4));
   const change = (carbs - (Number(targets.carbs) || 0)) * 4;
   return { ...targets, carbs, cal: Math.round((Number(targets.cal) || 0) + change), fromSteps: Math.round(change) };
 }
@@ -6590,10 +6600,11 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
   const field = 'bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm mono text-stone-100 focus:border-amber-400 focus:outline-none';
   const set = (patch) => onChange({ ...e, ...patch });
   const extra = calc?.ready ? calc.extra : 0;
-  const use = e.use || 'eat';
-  // What eating it back would really change, after carbs are rounded to whole grams.
-  const eatBack = calc?.ready && baseTargets ? stepsApply(baseTargets, calc, 'eat') : null;
+  const pct = Math.round(stepsShare(e) * 100);
+  // What the chosen share really changes, after carbs are rounded to whole grams.
+  const eatBack = calc?.ready && baseTargets ? stepsApply(baseTargets, calc, 'eat', pct / 100) : null;
   const moved = eatBack?.fromSteps || 0, movedCarbs = eatBack ? eatBack.carbs - baseTargets.carbs : 0;
+  const pick = (p) => set({ use: p > 0 ? 'eat' : 'bank', pct: p });
   return (
     <div className={`bg-stone-900 border rounded-xl p-4 mb-5 ${nudge ? 'border-sky-400/60' : 'border-stone-800'}`} data-steps-card data-steps-nudge={nudge ? 'on' : undefined}>
       <div className="flex items-center gap-3">
@@ -6627,18 +6638,22 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
             {calc.inclineExtra > 0 && <span className="block text-[11px] text-stone-500 mt-0.5">The incline added about {calc.inclineExtra} kcal.</span>}
           </div>
           {extra !== 0 && (
-            <div className="grid grid-cols-2 gap-2 mt-2.5" role="radiogroup" aria-label="What to do with it">
-              {[['eat', extra > 0 ? `Eat it: +${moved} kcal` : `Lower today by ${-moved} kcal`, extra > 0 ? `+${movedCarbs} g carbs on today's target` : `−${-movedCarbs} g carbs on today's target`],
-                ['bank', extra > 0 ? `Bank it: ${moved} kcal more deficit` : 'Leave my target', extra > 0 ? "Keep the target; today's deficit grows" : 'Keep the target as it is']].map(([id, title, sub]) => (
-                <button key={id} role="radio" aria-checked={use === id} onClick={() => set({ use: id })} data-steps-use={id}
-                  className={`text-left rounded-lg border px-2.5 py-2 ${use === id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-950'}`}>
-                  <span className={`block text-[13px] font-semibold ${use === id ? 'text-amber-300' : 'text-stone-200'}`}>{title}</span>
-                  <span className="block text-[11px] text-stone-500 leading-snug">{sub}</span>
-                </button>
-              ))}
+            <div className="mt-2.5" data-steps-share>
+              <div className="text-[11px] text-stone-400 mb-1.5">{extra > 0 ? 'How much to eat back' : 'How much to take off today'}</div>
+              <div className="ios-seg" role="radiogroup" aria-label={extra > 0 ? 'How much to eat back' : 'How much to take off today'}>
+                {STEPS_SHARES.map((p) => (
+                  <button key={p} role="radio" aria-checked={pct === p} onClick={() => pick(p)} data-steps-pct={p}
+                    className={`ios-seg-item text-[12px] ${pct === p ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{p === 0 ? 'None' : p === 100 ? 'All' : `${p}%`}</button>
+                ))}
+              </div>
+              <div className="text-[12px] text-stone-300 mt-2 leading-snug" data-steps-applied>
+                {pct === 0 || !moved
+                  ? (extra > 0 ? `Target stays at ${Math.round(baseTargets?.cal || 0)} kcal; today's deficit grows by about ${extra} kcal.` : `Target stays at ${Math.round(baseTargets?.cal || 0)} kcal.`)
+                  : <>Today's target: <span className="mono font-semibold">{eatBack.cal} kcal</span> ({moved > 0 ? '+' : '−'}{Math.abs(moved)}, {movedCarbs > 0 ? '+' : '−'}{Math.abs(movedCarbs)} g carbs).{extra > 0 && pct < 100 ? ` The other ${Math.round(extra - moved)} kcal adds to today's deficit.` : ''}</>}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-0.5">Protein and fat stay the same; the change goes to carbs.</div>
             </div>
           )}
-          {extra !== 0 && use === 'eat' && baseTargets && <div className="text-[11px] text-stone-400 mt-2" data-steps-applied>Today's target is now {eatBack.cal} kcal (was {Math.round(baseTargets.cal)}).</div>}
         </div>
       )}
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-3 text-[11px] text-stone-500 underline underline-offset-2" data-steps-how>{open ? 'Hide how this works' : 'How this is worked out'}</button>
@@ -19239,7 +19254,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     try {
       const base = mealTargetsFromGoals(bodyGoals?.macros) || MEAL_TARGETS;
       const sc = fuel.steps && (fuel.steps.use || 'eat') === 'eat' ? stepsDayCalc(fuel.steps, bodyDay?.weight, cmDay, fuel.base) : null;
-      const [tg] = mealTargetsShift(base, dayType, sc?.ready ? sc.extra : 0);
+      const [tg] = mealTargetsShift(base, dayType, sc?.ready ? Math.round(sc.extra * stepsShare(fuel.steps)) : 0);
       const mt = fuel.mt;
       const slotList = mealSlotList(mt.extraSnacks ?? prefsDay.extraSnacks);
       const eaten = mealZero(), logged = {};
@@ -28036,7 +28051,7 @@ function MealTreeView({ day, activeDate }) {
   }, [date]);
 
   const dayType = scheduleType; // from the workout schedule; not changed here
-  const [targets, stepsKcalTree] = useMemo(() => mealTargetsShift(baseTreeTargets, dayType, stepsCalcTree?.ready ? stepsCalcTree.extra : 0), [baseTreeTargets, dayType, stepsCalcTree?.extra, stepsCalcTree?.ready]);
+  const [targets, stepsKcalTree] = useMemo(() => mealTargetsShift(baseTreeTargets, dayType, stepsCalcTree?.ready ? Math.round(stepsCalcTree.extra * stepsShare(stepsTree?.e)) : 0), [baseTreeTargets, dayType, stepsCalcTree?.extra, stepsCalcTree?.ready, stepsTree?.e?.pct]);
   const eaten = useMemo(() => {
     const t = mealZero();
     for (const e of entries) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; }
@@ -33502,7 +33517,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const saveSteps = (next) => { setStepsEntry(next); storage.set(`steps:${dateForKey}`, next); };
   const saveStepsBase = (v) => { setStepsBase(v); const n = Math.round(Number(v)); if (Number.isFinite(n) && n >= 0) storage.set('steps:settings', { baseline: n }); };
   const stepsCalc = stepsDayCalc(stepsEntry, bodyCompNow?.weight, heightCmNow, Number(stepsBase) || 0);
-  const targets = stepsApply(baseTargets, stepsCalc, stepsEntry?.use || 'eat');
+  const targets = stepsApply(baseTargets, stepsCalc, stepsEntry?.use || 'eat', stepsShare(stepsEntry));
   const goalsNow = useGoals();
   const bmrFloor = bodyCompNow?.bmr ? Math.round(bodyCompNow.bmr) : null; // unknown until there's a weight + body-fat reading
   const [entries, setEntries] = useState([]);

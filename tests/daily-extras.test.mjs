@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAILY EXTRAS'), b = src.indexOf('// <<< DAILY EXTRAS');
 assert.ok(a >= 0 && b > a, 'could not find the DAILY EXTRAS block');
-const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed };`)();
+const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -51,6 +51,20 @@ test('eating it back moves carbs; banking it leaves the target alone', () => {
   assert.equal(down.carbs, 184); assert.equal(down.cal, 2256); assert.equal(down.fromSteps, -144);
   assert.equal(D.stepsApply({ cal: 1000, carbs: 10 }, { ready: true, extra: -400 }, 'eat').carbs, 0); // never below zero carbs
   assert.equal(D.stepsApply(t, { ready: true, extra: 0 }, 'eat'), t); assert.equal(D.stepsApply(t, null, 'eat'), t); assert.equal(D.stepsApply(t, { ready: false }, 'eat'), t);
+});
+
+test('eating back part of it: a share of the difference goes on carbs', () => {
+  const t = { cal: 2400, protein: 215, carbs: 220, fat: 70 };
+  assert.equal(D.stepsShare(null), 0); assert.equal(D.stepsShare({ use: 'bank' }), 0);
+  assert.equal(D.stepsShare({ steps: 9000 }), 1); assert.equal(D.stepsShare({ use: 'eat' }), 1); // older entries: all of it
+  assert.equal(D.stepsShare({ use: 'eat', pct: 50 }), 0.5); assert.equal(D.stepsShare({ use: 'eat', pct: 250 }), 1);
+  const half = D.stepsApply(t, { ready: true, extra: 400 }, 'eat', 0.5);
+  assert.equal(half.carbs, 270); assert.equal(half.cal, 2600); assert.equal(half.fromSteps, 200); assert.equal(half.protein, 215); assert.equal(half.fat, 70);
+  const qDown = D.stepsApply(t, { ready: true, extra: -400 }, 'eat', 0.25);
+  assert.equal(qDown.carbs, 195); assert.equal(qDown.fromSteps, -100);
+  assert.equal(D.stepsApply(t, { ready: true, extra: 400 }, 'eat', 0), t);
+  assert.equal(D.stepsApply(t, { ready: true, extra: 4 }, 'eat', 0.25), t); // under a gram: no change
+  assert.deepEqual(D.STEPS_SHARES, [0, 25, 50, 75, 100]);
 });
 
 test('supplements: tidy list and a daily count', () => {
