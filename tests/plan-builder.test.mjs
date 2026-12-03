@@ -436,4 +436,13 @@ test('week lists are tidied, and replace ramps and start weeks', () => {
   assert.equal(P.planExerciseLine(e), '0·3·4 sets × 8-10 · RPE 8');
   assert.equal(P.planExercise({ name: 'Row', weeks: [], progressNote: ' ' }).weeks, undefined);
 });
+test('one side at a time and progression style stay only on logged lifts, and only when set', () => {
+  const a = P.planExercise({ name: 'Cable Lateral Raises', sets: 5, reps: '15-25', oneArm: true, style: 'reps' });
+  assert.equal(a.oneArm, true); assert.equal(a.style, 'reps');
+  const b = P.planExercise({ name: 'Cable Lateral Raises', sets: 5, reps: '15-25', oneArm: 'yes', style: 'fast' });
+  assert.equal('oneArm' in b, false); assert.equal('style' in b, false);
+  const c = P.planExercise({ name: 'Plank', sets: 3, reps: '30 sec', oneArm: true, style: 'reps' });
+  assert.equal(c.track, false); assert.equal('oneArm' in c, false); assert.equal('style' in c, false);
+});
+
 console.log(`\n${n} plan builder tests passed`);

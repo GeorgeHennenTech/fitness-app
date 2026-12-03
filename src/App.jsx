@@ -206,7 +206,7 @@ let SCHEDULE = {
           { name: 'Overhead Press', sets: 4, reps: '6-8', repMin: 6, repMax: 8, track: true, rpe: '8', progression: 5, note: 'Strict form, no leg drive' },
           { name: 'Incline DB Press', sets: 4, reps: '8-10', repMin: 8, repMax: 10, track: true, rpe: '8', progression: 2.5 },
           { name: 'Flat Barbell Bench Press', sets: 3, reps: '12-15', repMin: 12, repMax: 15, track: true, rpe: '9', progression: 5 },
-          { name: 'Cable Lateral Raises', sets: 5, reps: '20', repMin: 20, repMax: 20, track: true, rpe: '10', progression: 2.5, note: 'Seated, constant tension' },
+          { name: 'Cable Lateral Raises', sets: 5, reps: '15-25', repMin: 15, repMax: 25, track: true, rpe: '10', progression: 2.5, note: 'Seated, constant tension' },
           { name: 'DB Lateral Raises', sets: 4, reps: '15-20', repMin: 15, repMax: 20, track: true, rpe: '10', progression: 2.5 },
           { name: 'Face Pulls', sets: 3, reps: '20', repMin: 20, repMax: 20, track: true, rpe: '9', progression: 2.5 },
           { name: 'Overhead Tricep Extension', sets: 3, reps: '12', repMin: 12, repMax: 12, track: true, rpe: '9', progression: 2.5 },
@@ -697,53 +697,98 @@ function routineAddParts(items, start) {
 // 1RM (Epley, reps capped at 12), on top weight, or on reps at the same top
 // weight. Total work (sets × reps × weight) is shown but never counts on its
 // own, because adding sets raises it without you getting stronger.
-const OVERLOAD = { stalled: 3, minDays: 14, dropping: 0.05, eps: 0.005 };
-function overloadSession(h) {
+//
+// Two styles of lift. 'load' lifts (squat, bench, rows…) are expected to add
+// weight, so 3 sessions over 2 weeks without a new best is a flag. 'reps' lifts
+// (laterals, curls, flyes, most cable and machine work) mostly progress by reps,
+// because the next step on the stack is a big jump: more total reps across the
+// same number of sets at the top weight counts too, and the flag waits for 5
+// sessions over 4 weeks.
+//
+// One side at a time (oneArm): you log the weight on one side (20 lb, not 40)
+// and a set means both sides done. Estimated 1RM and top weight use the logged
+// weight as it is; total work counts both sides.
+const OVERLOAD = { stalled: 3, minDays: 14, dropping: 0.05, eps: 0.005, reps: { stalled: 5, minDays: 28 } };
+const OVERLOAD_LOAD_PATTERNS = ['squat', 'bench', 'hinge', 'press', 'row', 'pullup', 'dip', 'thrust', 'lunge', 'legpress', 'power'];
+// 'load' | 'reps'. pattern is the exercise library's movement pattern, when the lift is in it.
+function overloadStyle(ex, pattern) {
+  if (ex?.style === 'load' || ex?.style === 'reps') return ex.style;
+  if (pattern) return OVERLOAD_LOAD_PATTERNS.includes(pattern) ? 'load' : 'reps';
+  return /cable|machine|raise|curl|fl(y|ye)s?\b|extension|pushdown|kickback|pec deck|lateral|shrug|calf/i.test(String(ex?.name || '')) ? 'reps' : 'load';
+}
+// One side at a time? Set on the exercise, or guessed from its name and reps.
+function overloadOneSide(ex) {
+  if (typeof ex?.oneArm === 'boolean') return ex.oneArm;
+  return /\b(single|one)[- ]?(arm|leg)\b|\bcable lateral|\bconcentration curl/i.test(String(ex?.name || '')) || /\beach\b|per (side|arm|leg)/i.test(String(ex?.reps || ''));
+}
+function overloadSession(h, opts = {}) {
   const sets = (Array.isArray(h?.sets) ? h.sets : []).map((s) => ({ w: parseFloat(s?.weight) || 0, r: parseInt(s?.reps) || 0 })).filter((s) => s.w > 0 && s.r > 0);
   if (!sets.length) return null;
   const e1rm = Math.max(...sets.map((s) => (s.r === 1 ? s.w : s.w * (1 + Math.min(12, s.r) / 30))));
   const top = Math.max(...sets.map((s) => s.w));
-  return { date: h.date, e1rm: Math.round(e1rm * 10) / 10, top, repsAtTop: Math.max(...sets.filter((s) => s.w === top).map((s) => s.r)), work: Math.round(sets.reduce((t, s) => t + s.w * s.r, 0)), sets: sets.length };
+  const atTop = sets.filter((s) => s.w === top).map((s) => s.r).sort((a, b) => b - a);
+  const sides = opts.oneSide ? 2 : 1;
+  return { date: h.date, e1rm: Math.round(e1rm * 10) / 10, top, repsAtTop: atTop[0], atTop, work: Math.round(sets.reduce((t, s) => t + s.w * s.r, 0) * sides), sets: sets.length };
 }
 // Oldest first. history is newest first, as Today keeps it.
-function overloadSeries(history) { return (history || []).map(overloadSession).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); }
+function overloadSeries(history, opts) { return (history || []).map((h) => overloadSession(h, opts)).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); }
+// More reps at the same weight, over the same number of sets (an extra set alone is not more).
+function overloadMoreReps(now, before) {
+  const k = Math.min(now.length, before.length);
+  const sum = (l) => l.slice(0, k).reduce((t, r) => t + r, 0);
+  return k > 0 && sum(now) > sum(before);
+}
 function overloadDays(a, b) { return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000); }
-// opts: { phase, step (lb to add), repMax (top of the rep range) }
-// → { status: 'new' | 'ok' | 'stalled' | 'dropping', streak, since, best, last, suggestion, series }
+// opts: { phase, step (lb to add), repMin, repMax (the rep range), style ('load' | 'reps'), oneSide }
+// → { status: 'new' | 'ok' | 'stalled' | 'dropping', streak, since, best, last, suggestion, series, style }
 function overloadCheck(history, opts = {}) {
-  const s = overloadSeries(history);
-  if (s.length < OVERLOAD.stalled) return { status: 'new', streak: 0, series: s };
-  let bi = 0, best = { e1rm: s[0].e1rm, top: s[0].top, reps: s[0].repsAtTop };
+  const style = opts.style === 'reps' ? 'reps' : 'load';
+  const s = overloadSeries(history, { oneSide: opts.oneSide });
+  if (s.length < OVERLOAD.stalled) return { status: 'new', streak: 0, series: s, style };
+  let bi = 0, best = { e1rm: s[0].e1rm, top: s[0].top, reps: s[0].repsAtTop, atTop: s[0].atTop };
   s.forEach((x, i) => {
     if (i === 0) return;
-    const better = x.e1rm > best.e1rm * (1 + OVERLOAD.eps) || x.top > best.top || (x.top === best.top && x.repsAtTop > best.reps);
-    if (better) { bi = i; best = { e1rm: Math.max(best.e1rm, x.e1rm), top: Math.max(best.top, x.top), reps: x.top >= best.top ? x.repsAtTop : best.reps }; }
+    const better = x.e1rm > best.e1rm * (1 + OVERLOAD.eps) || x.top > best.top || (x.top === best.top && x.repsAtTop > best.reps)
+      || (style === 'reps' && x.top === best.top && overloadMoreReps(x.atTop, best.atTop));
+    if (better) {
+      const up = x.top > best.top, same = x.top === best.top;
+      bi = i;
+      best = { e1rm: Math.max(best.e1rm, x.e1rm), top: Math.max(best.top, x.top), reps: up ? x.repsAtTop : same ? Math.max(best.reps, x.repsAtTop) : best.reps, atTop: up || (same && overloadMoreReps(x.atTop, best.atTop)) ? x.atTop : best.atTop };
+    }
   });
   const last = s[s.length - 1], streak = s.length - 1 - bi, since = s[bi].date;
   const recentBest = Math.max(...s.slice(-4).map((x) => x.e1rm));
   const dropping = streak >= 2 && last.e1rm < recentBest * (1 - OVERLOAD.dropping);
-  const stalled = streak >= OVERLOAD.stalled && overloadDays(since, last.date) >= OVERLOAD.minDays;
+  const lim = style === 'reps' ? OVERLOAD.reps : OVERLOAD;
+  const stalled = streak >= lim.stalled && overloadDays(since, last.date) >= lim.minDays;
   // On a cut, holding strength is the goal: only a real drop is worth a flag.
   const status = dropping ? 'dropping' : opts.phase === 'cut' ? 'ok' : stalled ? 'stalled' : 'ok';
   const step = Number(opts.step) > 0 ? Number(opts.step) : 5;
+  const lo = opts.repMin || (opts.repMax ? Math.max(1, opts.repMax - 5) : 0);
   const suggestion = status === 'dropping' ? 'Strength is down from your recent best. Check sleep, food and recovery, or take a lighter week.'
     : status !== 'stalled' ? ''
+      : style === 'reps' ? (streak >= 8 ? `${streak} sessions without more reps or weight. Take a lighter week, or swap to a similar exercise for a few weeks.`
+        : opts.repMax ? `Add reps until every set hits ${opts.repMax}, then go up the smallest step your machine allows and drop back to about ${lo}.`
+          : 'Add a rep or two across your sets each session. When they stop coming, go up the smallest step and start rebuilding reps.')
       : streak >= 5 ? `${streak} sessions without a new best. Take a lighter week, or swap to a similar lift for a few weeks.`
         : opts.repMax && last.repsAtTop >= opts.repMax ? `You are at the top of the rep range: try ${last.top + step} lb next time.`
           : `Aim for ${last.repsAtTop + 1} reps at ${last.top} lb next time.`;
-  return { status, streak, since, best: s[bi], last, suggestion, series: s.slice(-8) };
+  return { status, streak, since, best: s[bi], last, suggestion, series: s.slice(-8), style };
 }
 // Every lift in the plan that has fallen behind, worst first.
-// lifts: [{ name, step, repMax }], histories: { name: history }
+// lifts: [{ name, step, repMin, repMax, style, oneSide }], histories: { name: history }
 function overloadFlags(lifts, histories, phase) {
   const out = [];
   for (const l of lifts || []) {
-    const c = overloadCheck(histories?.[l.name], { phase, step: l.step, repMax: l.repMax });
+    const c = overloadCheck(histories?.[l.name], { phase, step: l.step, repMin: l.repMin, repMax: l.repMax, style: l.style, oneSide: l.oneSide });
     if (c.status === 'stalled' || c.status === 'dropping') out.push({ name: l.name, ...c });
   }
   return out.sort((a, b) => (a.status === b.status ? b.streak - a.streak : a.status === 'dropping' ? -1 : 1));
 }
 // <<< OVERLOAD
+// The style and sides of one exercise, using the exercise library's movement pattern when it knows the lift.
+function exStyle(ex) { return overloadStyle(ex, EXERCISE_LIBRARY.find((l) => l.name === ex?.name)?.pattern); }
+function exOneSide(ex) { return overloadOneSide(ex); }
 let PREFS = { ...PREF_DEFAULTS };
 const _prefsListeners = new Set();
 async function loadPrefs() { PREFS = prefsClean(await storage.get('app:prefs')); _prefsListeners.forEach((fn) => fn()); return PREFS; }
@@ -3075,6 +3120,8 @@ function normalizeSchedule(parsed) {
           track: ex.track === true,
           ...(ex.rpe ? { rpe: String(ex.rpe) } : {}),
           ...(typeof ex.progression === 'number' ? { progression: ex.progression } : {}),
+          ...(ex.track === true && typeof ex.oneArm === 'boolean' ? { oneArm: ex.oneArm } : {}),
+          ...(ex.track === true && (ex.style === 'load' || ex.style === 'reps') ? { style: ex.style } : {}),
           ...(ex.note ? { note: String(ex.note) } : {}),
         })),
       })),
@@ -4351,6 +4398,10 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   // "Last set goes until failure" only means something on a lift you log.
   if (raw.toFailure === true && track) out.toFailure = true; else delete out.toFailure;
   if (track) { Object.assign(out, r); if (out.rpe == null) out.rpe = '8'; if (out.progression == null) out.progression = 5; }
+  // One side at a time, and how the lift progresses: only kept on a lift you log, and only when set
+  // (left unset, the app works them out from the name).
+  if (!(track && typeof raw.oneArm === 'boolean')) delete out.oneArm;
+  if (!(track && (raw.style === 'load' || raw.style === 'reps'))) delete out.style;
   return out;
 }
 // A draft made safe to save: seven days, tidy names, no empty rows.
@@ -5648,6 +5699,34 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                               </div>
                             </div>
                           </div>
+                          {ex.track !== false && (() => {
+                            const side = exOneSide(ex), sty = exStyle(ex);
+                            return (
+                              <div className="grid grid-cols-2 gap-2" data-plan-ex-sides-style>
+                                <div><span className={label}>One side at a time</span>
+                                  <div className="flex gap-1">
+                                    {[[true, 'Yes'], [false, 'No']].map(([v, text]) => (
+                                      <button key={text} onClick={() => set((r) => { r.oneArm = v; })} aria-pressed={side === v} data-plan-ex-oneside={text}
+                                        className={`flex-1 text-[12px] py-2 rounded-md border ${side === v ? 'bg-amber-400 text-stone-950 border-amber-400 font-semibold' : 'bg-stone-950 text-stone-400 border-stone-800'}`}>{text}</button>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div><span className={label}>Progress by</span>
+                                  <div className="flex gap-1">
+                                    {[['load', 'Weight'], ['reps', 'Reps']].map(([v, text]) => (
+                                      <button key={v} onClick={() => set((r) => { r.style = v; })} aria-pressed={sty === v} data-plan-ex-style={v}
+                                        className={`flex-1 text-[12px] py-2 rounded-md border ${sty === v ? 'bg-amber-400 text-stone-950 border-amber-400 font-semibold' : 'bg-stone-950 text-stone-400 border-stone-800'}`}>{text}</button>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div className="col-span-2 text-[11px] text-stone-500 leading-snug -mt-0.5">
+                                  {side ? 'Log the weight on one side (20 lb, not 40). A set means both sides done.' : 'Log the total weight you lift.'}{' '}
+                                  {sty === 'reps' ? 'Progress counts more reps at the same weight; flagged after 5 sessions and 4 weeks without any.' : 'Expected to add weight; flagged after 3 sessions and 2 weeks without a new best.'}
+                                  {(typeof ex.oneArm !== 'boolean' || !ex.style) && ' Set for you from the exercise until you change it.'}
+                                </div>
+                              </div>
+                            );
+                          })()}
                           <label className="block"><span className={label}>Note shown on Workout</span>
                             <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label>
                           <label className="block"><span className={label}>How to progress, shown on Workout</span>
@@ -6200,7 +6279,7 @@ function OverloadCard({ history, phase, todayNames }) {
   const [shown, setShown] = useState(false);
   const lifts = useMemo(() => {
     const seen = new Map();
-    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track && e.name && !seen.has(e.name)) seen.set(e.name, { name: e.name, step: e.progression, repMax: e.repMax });
+    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track && e.name && !seen.has(e.name)) seen.set(e.name, { name: e.name, step: e.progression, repMin: e.repMin, repMax: e.repMax, style: exStyle(e), oneSide: exOneSide(e) });
     return [...seen.values()];
   }, [SCHEDULE_RAW, SCHEDULE]);
   const flags = useMemo(() => overloadFlags(lifts, history, phase), [lifts, history, phase]);
@@ -6255,7 +6334,7 @@ function OverloadCard({ history, phase, todayNames }) {
         })}
       </div>
       {ordered.length > 3 && <button onClick={() => setShown(!shown)} data-overload-more className="mt-2 text-[11px] text-stone-400 underline underline-offset-2">{shown ? 'Show fewer' : `Show all ${ordered.length}`}</button>}
-      <div className="text-[10px] text-stone-500 mt-2 leading-snug">A lift is flagged after {OVERLOAD.stalled} sessions and at least two weeks without beating its best on estimated 1RM, top weight, or reps at that weight.{phase === 'cut' ? ' On a cut only a real drop is flagged.' : ''}</div>
+      <div className="text-[10px] text-stone-500 mt-2 leading-snug">Lifts that progress by weight are flagged after {OVERLOAD.stalled} sessions and at least two weeks without beating their best on estimated 1RM, top weight, or reps at that weight. Lifts that progress by reps (laterals, curls, most cable and machine work) also count more total reps at the same weight, and are flagged after {OVERLOAD.reps.stalled} sessions and four weeks. Set which is which in the plan builder.{phase === 'cut' ? ' On a cut only a real drop is flagged.' : ''}</div>
     </div>
   );
 }
@@ -27882,7 +27961,7 @@ async function rampEarnedLifts(program, names, phase) {
   for (const n of names) {
     if (!defs[n] || !hist[n]) continue;
     hist[n].sort((a, b) => b.date.localeCompare(a.date));
-    const prog = computeProgression(defs[n], hist[n], phase);
+    const prog = computeProgression({ ...defs[n], style: exStyle(defs[n]) }, hist[n], phase);
     if (prog && (prog.type === 'increase' || prog.type === 'increase-reset')) earned.add(n);
   }
   return earned;
@@ -28566,7 +28645,10 @@ function computeProgression(exercise, history, phase) {
   const profile = getPhaseProfile(phase);
   const inc = exercise.progression || 5;
   const repMax = exercise.repMax || 0;
-  const repMin = exercise.repMin || Math.max(1, repMax - 3);
+  // Rep-driven lifts (laterals, curls…): bank reps at the weight, then take the smallest step and
+  // drop back. A single number like 20 gets room to build from below.
+  const byReps = exercise.style === 'reps'; // callers pass the worked-out style (exStyle)
+  const repMin = exercise.repMin && exercise.repMin < repMax ? exercise.repMin : byReps ? Math.max(1, repMax - 5) : exercise.repMin || Math.max(1, repMax - 3);
 
   // A session "maxed out" if every working set hit the top of the rep range.
   const maxedOut = (sets) =>
@@ -28593,13 +28675,27 @@ function computeProgression(exercise, history, phase) {
       phase: profile.label,
       holdIsWin: profile.holdIsWin,
       // If they're mid-range, the next milestone is filling out reps, not load.
-      note: profile.holdIsWin
+      note: byReps
+        ? `Add reps at ${lastWeight} lb until every set hits ${repMax}, then go up the smallest step your machine allows.`
+        : profile.holdIsWin
         ? `Hold ${lastWeight}. Matching this in a ${profile.label.toLowerCase()} is a win — chase reps, not load.`
         : `Stay at ${lastWeight} until you hit ${repMax} across all sets.`,
     };
   }
 
   // Earned a progression. Decide load-only vs. load+rep-reset based on jump size.
+  if (byReps) {
+    return {
+      type: 'increase-reset',
+      from: lastWeight,
+      to: lastWeight + inc,
+      jumpPct: Math.round(jumpPct * 100),
+      repMin,
+      repMax,
+      phase: profile.label,
+      note: `Every set hit ${repMax}. Go up the smallest step your machine allows (about ${lastWeight + inc} lb) and drop back to about ${repMin} reps, then build back up.`,
+    };
+  }
   if (isBigJump) {
     return {
       type: 'increase-reset',
@@ -28641,7 +28737,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
     // Target comes from the phase-aware engine so the number here, the badge in
     // the header, and the note all agree.
-    const prog = computeProgression(exercise, history, phase);
+    const prog = computeProgression({ ...exercise, style: exStyle(exercise) }, history, phase);
     const targetWeight = prog && (prog.type === 'increase' || prog.type === 'increase-reset')
       ? prog.to
       : lastWeight;
@@ -28672,7 +28768,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
   }, [history, exercise]);
 
   const suggestion = useMemo(
-    () => (plan ? (plan.change === 'up' ? { type: 'increase', to: plan.top } : null) : computeProgression(exercise, history, phase)),
+    () => (plan ? (plan.change === 'up' ? { type: 'increase', to: plan.top } : null) : computeProgression({ ...exercise, style: exStyle(exercise) }, history, phase)),
     [history, exercise, phase, plan]
   );
 
@@ -28741,6 +28837,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             {exercise.rampNote && <div className="text-[11px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
             <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
               {exercise.scheme ? <span data-scheme-line>{schemeSummary(exercise.scheme)}</span> : <span>{exercise.sets}×{exercise.reps}</span>}
+              {exOneSide(exercise) && <><span>·</span><span data-one-side>each side</span></>}
               {exercise.rpe && !exercise.scheme && <><span>·</span><span>RPE {exercise.rpe}</span></>}
               {exercise.toFailure && <><span>·</span><span className="text-rose-300" data-failure-tag>last set to failure</span></>}
               {suggestion && suggestion.type === 'increase' && (
@@ -28840,7 +28937,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
           <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5 text-[11px] uppercase tracking-wider mono text-stone-500">
             <div className="w-6">SET</div>
-            <div>Weight</div>
+            <div data-weight-head>{exOneSide(exercise) ? 'lb each side' : 'Weight'}</div>
             <div>REPS</div>
             <div className="w-6"></div>
           </div>
