@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -274,6 +274,61 @@ test('guardrails: workout after the morning, meals too close (unless the workout
   assert.equal(R.routineGuards(day, { workoutOk: true }).filter((g) => g.kind === 'workout').length, 0);
   const around = [t('Snack 1', 'meal', 400, 10), t('Workout', 'workout', 410, 60), t('Breakfast', 'meal', 470, 20)];
   assert.deepEqual(R.routineGuards(around), []);
+});
+
+test('item looks: own icon, else its type, else its kind', () => {
+  const types = [R.routineTypeClean({ id: 'mob', name: 'Mobility', icon: 'stretch', color: 'green' })];
+  assert.deepEqual(R.routineLook({ kind: 'task', type: 'mob' }, types), { icon: 'stretch', color: '48 209 88', type: 'Mobility' });
+  assert.deepEqual(R.routineLook({ kind: 'task', type: 'mob', icon: 'walk' }, types).icon, 'walk');
+  assert.deepEqual(R.routineLook({ kind: 'meal' }, types), { icon: 'meal', color: '20 184 166', type: null });
+  assert.equal(R.routineLook({ kind: 'task', type: 'gone' }, types).icon, 'task'); // a deleted type falls back
+  assert.equal(R.routineTypeClean({ name: '  ' }), null);
+  assert.deepEqual(R.routineTypeClean({ id: 'x', name: 'Commute', icon: 'nope', color: 'yellow' }), { id: 'x', name: 'Commute', icon: 'task', color: 'gray' });
+  assert.equal(R.routineItemClean({ kind: 'task', title: 'x', mins: 5, icon: 'rocket' }).icon, undefined);
+  assert.deepEqual(R.routineLookClean({ rows: 'cards', kcal: false }), { rows: 'cards', times: true, kcal: false });
+  assert.deepEqual(R.routineLookClean(null), { rows: 'comfy', times: true, kcal: true });
+  const st = R.routineStateClean({ types: [{ name: 'Commute' }, { name: '' }], look: { rows: 'compact' } });
+  assert.equal(st.types.length, 1); assert.equal(st.look.rows, 'compact');
+});
+
+test('steps: a checklist inside an item', () => {
+  const x = R.routineItemClean({ kind: 'task', title: 'Morning', mins: 10, steps: [{ id: 'a', text: 'Water' }, { id: 'b', text: ' ' }, { id: 'c', text: 'Sunlight' }] });
+  assert.deepEqual(x.steps, [{ id: 'a', text: 'Water' }, { id: 'c', text: 'Sunlight' }]);
+  assert.deepEqual(R.routineStepsDone(x, ['a']), { n: 1, total: 2, all: false });
+  assert.deepEqual(R.routineStepsDone(x, ['a', 'c', 'old']), { n: 2, total: 2, all: true });
+  assert.deepEqual(R.routineStepsDone({ title: 'none' }, ['a']), { n: 0, total: 0, all: false });
+});
+
+test('items on chosen weekdays only', () => {
+  const x = R.routineItemClean({ kind: 'task', title: 'Laundry', mins: 30, days: [5, 1, 1, 9] });
+  assert.deepEqual(x.days, [1, 5]);
+  assert.equal(R.routineItemClean({ kind: 'task', title: 'x', mins: 5, days: [1, 2, 3, 4, 5, 6, 7] }).days, undefined); // every day: nothing to store
+  const t2 = { id: 't2', start: '07:00', items: [{ id: 'a', kind: 'task', title: 'A', mins: 10 }, { id: 'l', kind: 'task', title: 'Laundry', mins: 30, days: [1, 5] }] };
+  const ids = (wd) => R.routineDayItems(t2, {}, [], R.routineConds('rest', 'on', { weekday: wd }), 'rest').map((y) => y.id);
+  assert.deepEqual(ids(1), ['a', 'l']);
+  assert.deepEqual(ids(2), ['a']);
+  assert.deepEqual(R.routineDayItems(t2, {}, [], R.routineConds('rest', 'on'), 'rest').map((y) => y.id), ['a', 'l']); // no date known: show it
+});
+
+test('fixed blocks: the day flows around them', () => {
+  const x = (id, mins, more = {}) => ({ id, kind: 'task', title: id, mins, ...more });
+  const work = x('work', 480, { lock: true, at: '09:00', block: true });
+  // 7:00 start: gym 60 → 8:00, breakfast 30 → 8:30, reading 45 would run to 9:15 → goes after work
+  const list = [x('gym', 60), x('bfast', 30), x('read', 45), work, x('dinner', 40)];
+  const flowed = R.routineFlow(list, '07:00', []);
+  assert.deepEqual(flowed.map((y) => y.id), ['gym', 'bfast', 'work', 'read', 'dinner']);
+  const tm = R.routineTimes(flowed, '07:00', []);
+  assert.deepEqual(tm.map((y) => [y.id, R.routineClock(y.start)]), [['gym', '7:00am'], ['bfast', '8:00am'], ['work', '9:00am'], ['read', '5:00pm'], ['dinner', '5:45pm']]);
+  assert.equal(tm.find((y) => y.id === 'work').gap, 30); // 8:30–9:00 left open
+  assert.ok(!tm.some((y) => y.clash));
+  // the block was dragged to the top: it still holds 9:00
+  assert.deepEqual(R.routineFlow([work, x('gym', 60), x('bfast', 30)], '07:00', []).map((y) => y.id), ['gym', 'bfast', 'work']);
+  // running late pushes breakfast into it, so breakfast goes after
+  assert.deepEqual(R.routineFlow(list, '07:00', [{ from: 'bfast', mins: 45 }]).map((y) => y.id), ['gym', 'work', 'bfast', 'read', 'dinner']);
+  // a plain locked item (no block) keeps the old behaviour
+  const plain = [x('gym', 60), x('bfast', 30), x('read', 45), { ...work, block: undefined }];
+  assert.deepEqual(R.routineFlow(plain, '07:00', []).map((y) => y.id), ['gym', 'bfast', 'read', 'work']);
+  assert.equal(R.routineItemClean({ kind: 'task', title: 'w', mins: 60, block: true }).block, undefined); // needs a set time
 });
 
 console.log(`\n${n} day routine tests passed`);

@@ -22,7 +22,7 @@ test('missing or broken preferences fall back to the defaults', () => {
 test('values are kept, rounded and held inside their limits', () => {
   const p = P.prefsClean({ weekStart: 1, extraSnacks: 2, foodCal: 15, foodProtein: 85, treeMatch: false, matchLow: 50, matchHigh: 150, restSec: 120, restAuto: false });
   assert.deepEqual(p, { weekStart: 1, extraSnacks: 2, foodCal: 15, foodProtein: 85, treeMatch: false, matchLow: 50, matchHigh: 150, restSec: 120, restAuto: false });
-  assert.equal(P.prefsClean({ extraSnacks: 9 }).extraSnacks, 2);
+  assert.equal(P.prefsClean({ extraSnacks: 9 }).extraSnacks, 4);
   assert.equal(P.prefsClean({ extraSnacks: -1 }).extraSnacks, 0);
   assert.equal(P.prefsClean({ restSec: 5 }).restSec, 15);
   assert.equal(P.prefsClean({ restSec: 9999 }).restSec, 600);

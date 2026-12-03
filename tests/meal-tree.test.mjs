@@ -526,7 +526,7 @@ test('Library recipes: adjustable when the conversion explains the macros, kept 
 
 test('extra snacks: up to two more slots, the other meals shrink, and the day still lands in range', () => {
   assert.deepEqual(api.mealSlotList(0), api.MEAL_SLOTS); assert.deepEqual(api.mealSlotList(undefined), api.MEAL_SLOTS);
-  assert.deepEqual(api.mealSlotList(1), [...api.MEAL_SLOTS, 'snack_3']); assert.equal(api.mealSlotList(9).length, api.MEAL_SLOTS.length + 2);
+  assert.deepEqual(api.mealSlotList(1), [...api.MEAL_SLOTS, 'snack_3']); assert.equal(api.mealSlotList(9).length, api.MEAL_SLOTS.length + 4);
   assert.equal(api.mealSlotBase('snack_3'), 'snack_2'); assert.equal(api.mealSlotBase('lunch'), 'lunch');
   for (const d of ['lift', 'cardio', 'rest']) for (const n of [1, 2]) {
     const list = api.mealSlotList(n);
