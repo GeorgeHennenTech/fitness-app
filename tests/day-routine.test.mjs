@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -189,6 +189,25 @@ test('every-day items: locked time places it, edits follow, turning it off takes
   const s3 = R.routineDailySync(s2, off, 'a');
   assert.deepEqual(names(s3.tpls[1].items), ['p', 'q', 'r']);
   assert.deepEqual(names(s3.tpls[0].items), ['w', 'x', 'b'], 'stays in the routine it was turned off in');
+});
+
+
+test('dividers: no time, not counted, Morning/Afternoon/Evening placed by time', () => {
+  const d = R.routineItemClean({ kind: 'divider', title: 'Morning', mins: 30, lock: true, at: '07:00' });
+  assert.deepEqual({ kind: d.kind, title: d.title, mins: d.mins, lock: d.lock }, { kind: 'divider', title: 'Morning', mins: 0, lock: undefined });
+  assert.equal(R.routineItemClean({ kind: 'divider' }).title, 'Section');
+  const items = [it('a', 'Wake', 60), it('b', 'Work', 240), it('c', 'Lunch', 60), it('d', 'Work 2', 240), it('e', 'Dinner', 60)];
+  const parted = R.routineAddParts(items, '07:00');
+  assert.deepEqual(parted.map((x) => (x.kind === 'divider' ? x.title : x.id)), ['Morning', 'a', 'b', 'Afternoon', 'c', 'd', 'Evening', 'e']);
+  assert.equal(R.routineAddParts(parted, '07:00').length, parted.length, 'adding again changes nothing');
+  const timed = R.routineTimes(parted, '07:00', []);
+  assert.equal(timed.find((x) => x.id === 'c').start, 12 * 60, 'dividers take no time');
+  const late = R.routineTimes([it('a', 'Wake', 60), { id: 'ev', kind: 'divider', title: 'Evening', mins: 0 }, it('z', 'Bed', 30, { lock: true, at: '22:00' })], '07:00', []);
+  assert.equal(late[1].start, 22 * 60, 'a divider shows the time of what follows it');
+  const nw = R.routineNow(timed, 6 * 60, { a: true });
+  assert.equal(nw.total, 5); assert.equal(nw.done, 1); assert.equal(nw.first.id, 'b');
+  const rv = R.routineReview(timed, { a: true }, []);
+  assert.equal(rv.total, 5); assert.ok(!rv.missed.includes('Morning'));
 });
 
 console.log(`\n${n} day routine tests passed`);
