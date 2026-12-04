@@ -433,7 +433,9 @@ test('week lists are tidied, and replace ramps and start weeks', () => {
   assert.deepEqual(P.planDeloadClean([6, '4', 6, 0, 99]), [4, 6]); assert.equal(P.planDeloadClean([]), null);
   const e = P.planExercise({ name: 'Row', sets: 3, reps: '8-10', weeks: [0, 3, 4], startWeek: 3, ramp: { from: 2, to: 4, weeks: 3 }, progressNote: '  add 5 lb  ' }, false, false, '2026-12-02');
   assert.deepEqual(e.weeks, [0, 3, 4]); assert.equal(e.sets, 3); assert.equal(e.ramp, undefined); assert.equal(e.startWeek, undefined); assert.equal(e.progressNote, 'add 5 lb');
-  assert.equal(P.planExerciseLine(e), '0·3·4 sets × 8-10 · RPE 8');
+  assert.equal(P.planExerciseLine(e), '3–4 sets × 8-10 · RPE 8 · sets by week · from week 2');
+  assert.equal(P.planExerciseLine({ sets: 4, reps: '8', rpe: '8', weeks: [4, 4, 4, 4, 5, 3, 5, 5, 5, 5] }), '3–5 sets × 8 · RPE 8 · sets by week');
+  assert.equal(P.planExerciseLine({ sets: 4, reps: '8', weeks: [0, 4, 4] }), '4 sets × 8 · from week 2');
   assert.equal(P.planExercise({ name: 'Row', weeks: [], progressNote: ' ' }).weeks, undefined);
 });
 test('one side at a time and progression style stay only on logged lifts, and only when set', () => {

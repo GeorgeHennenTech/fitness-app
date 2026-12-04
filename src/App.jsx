@@ -5204,8 +5204,15 @@ function planWeekApply(data, todayStr) {
 function planExerciseLine(e) {
   const sc = schemeClean(e?.scheme);
   if (sc) return `${schemeSummary(sc)}${e.toFailure ? ' · last set to failure' : ''}${Number(e?.startWeek) > 1 ? ` · from week ${Number(e.startWeek)}` : ''}`;
-  const parts = [Array.isArray(e?.weeks) && e.weeks.length ? `${e.weeks.join('·')} sets × ${String(e?.reps ?? '').trim() || '10'}` : `${e?.sets || 1} × ${String(e?.reps ?? '').trim() || '10'}`];
+  const reps = String(e?.reps ?? '').trim() || '10';
+  // Sets written week by week: just the range here; the full list is under By week.
+  const wk = Array.isArray(e?.weeks) && e.weeks.length ? e.weeks : null;
+  const on = wk ? wk.filter((n) => n > 0) : [];
+  const lo = on.length ? Math.min(...on) : 0, hi = on.length ? Math.max(...on) : 0, lead = wk ? wk.findIndex((n) => n > 0) : -1;
+  const parts = [wk ? `${lo === hi ? lo : `${lo}–${hi}`} sets × ${reps}` : `${e?.sets || 1} × ${reps}`];
   if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
+  if (wk && lo !== hi) parts.push('sets by week');
+  if (lead > 0) parts.push(`from week ${lead + 1}`);
   if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
   if (e?.toFailure && e.track !== false) parts.push('last set to failure');
   if (Number(e?.startWeek) > 1) parts.push(`from week ${Number(e.startWeek)}`);
@@ -19198,6 +19205,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const conds = routineConds(dayType, L.workout || 'on', { done: workoutDoneNow, rough: checkinRough(ciToday, ck.goal), wake: ciToday?.wake ? routineMin(ciToday.wake) : null, weekday: routineWeekday(date) });
   const items = routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), ciToday?.wake || tpl.start, L.delays);
   const ci = ck.map?.[date] || null;
+  // Before you're up (no check-in, and earlier than the wake time), now sits above Wake up.
+  const wakeMin = ci?.wake ? routineMin(ci.wake) : routineMin(tpl.start);
+  const beforeWake = isToday && !ci && wakeMin != null && now < wakeMin;
   const look = state.look || routineLookClean(null);
   const compact = look.rows === 'compact';
   const dotY = compact ? 20 : DAY_RAIL.dotY;
@@ -19441,6 +19451,13 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const tone = '249 115 22';
           return (
             <div className="relative border-b border-stone-800/70" data-day-wake={ci ? 'done' : 'open'}>
+              {beforeWake && (
+                <div className="absolute left-0 right-0 top-0 z-10 pointer-events-none" data-day-now-line>
+                  <div className="absolute right-0 h-px bg-rose-400/70" style={{ left: railX }} />
+                  <span className="absolute w-2.5 h-2.5 rounded-full bg-rose-400" style={{ left: railX - 5, top: -5 }} />
+                  <span className="absolute right-2 top-0.5 mono text-[9px] px-1 rounded bg-rose-400 text-stone-950">{routineClock(now)}</span>
+                </div>
+              )}
               {timed.length > 0 && <span className="absolute w-0.5 pointer-events-none" aria-hidden="true" style={{ background: 'rgb(142 142 147 / 0.3)', left: railX - 1, top: dotY, bottom: 0 }} />}
               <div className={`relative flex items-start gap-2 pr-2.5 ${arrange ? '' : 'pl-2'}`}>
                 {arrange && <span className={`w-8 ${compact ? 'h-10' : 'h-14'} shrink-0 flex items-center justify-center text-stone-500`} title="Always first" data-day-locked><Lock size={13} /></span>}
@@ -19493,7 +19510,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
               style={{ background: 'rgb(142 142 147 / 0.3)', left: railX - 1, top: isFirst ? dotY : 0, ...(isLast ? { height: dotY } : { bottom: 0 }) }} />
           );
           const prevItem = timed.slice(0, i).reverse().find((t) => t.kind !== 'divider');
-          const nowLine = isToday && now < x.start && (!prevItem || prevItem.end <= now) && !nw.cur && x.kind !== 'divider' && !stacked;
+          const nowLine = !beforeWake && isToday && now < x.start && (!prevItem || prevItem.end <= now) && !nw.cur && x.kind !== 'divider' && !stacked;
           if (x.kind === 'divider') {
             return (
               <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind="divider" {...(arrange ? dnd.hold(i) : {})}
