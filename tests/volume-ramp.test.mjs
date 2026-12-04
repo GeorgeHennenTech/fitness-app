@@ -130,6 +130,16 @@ test('gate: the ceiling stops the ramp', () => {
   assert.equal(g.code, 'reached');
 });
 
+test('planned volume keeps direct and indirect sets apart, and the total is direct + half of indirect', () => {
+  const v = api.plannedVolume(program());
+  let anyIndirect = false;
+  for (const m of api.MUSCLE_ORDER) {
+    assert.equal(v.total[m], v.direct[m] + v.indirect[m] / 2, m);
+    if (v.indirect[m] > 0) anyIndirect = true;
+  }
+  assert.ok(anyIndirect);
+});
+
 test('placement: adds one set to a direct exercise on the day with the fewest sets', () => {
   const { changes, schedule } = api.placeRampSets(program(), 'side delts', 1);
   assert.deepEqual(changes.map((c) => [c.type, c.day, c.exercise, c.from, c.to]), [['add', 5, 'DB Lateral Raises', 2, 3]]);

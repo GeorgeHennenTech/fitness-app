@@ -5,6 +5,7 @@
 //   schedule:    the active 1-7 day schedule object (same shape the app uses)
 //   performance: per-exercise summary over the last ~28 days
 //   volume:      { muscle: weeklySets } from the app's rolling 7-day counter
+//   volumeSplit: { direct: {muscle: sets}, indirect: {muscle: sets} } raw sets behind volume
 //   targets:     { muscle: {min,max} } weekly set targets
 //   inbody:      { latest, first } key scan fields (may be null)
 //   goals:       free-text goals note (may be null)
@@ -21,7 +22,7 @@ const SYSTEM_PROMPT = `You are an evidence-based strength coach reviewing one cl
 You will receive:
 - Their CURRENT SCHEDULE: a JSON object with days 1-7, each { name, type, focus, duration, blocks: [{ name, exercises: [{ name, sets, reps, track }] }] }.
 - PERFORMANCE: per-exercise data from the last ~28 days (sets completed, rep ranges, top/latest weights, completion rate).
-- WEEKLY VOLUME vs TARGETS: working sets per muscle over the last 7 days against min-max set targets.
+- WEEKLY VOLUME vs TARGETS: working sets per muscle over the last 7 days against min-max set targets. Each total counts direct sets as 1 and indirect sets as 0.5. A DIRECT / INDIRECT split gives the raw sets behind each total: a muscle reaching its target mostly through indirect work may still need a direct exercise.
 - INBODY data (may be partial): body composition trend and left/right segment balance.
 - GOALS: the client's stated goals, if any.
 
@@ -58,7 +59,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { schedule, performance, volume, targets, inbody, goals } = req.body || {};
+  const { schedule, performance, volume, volumeSplit, targets, inbody, goals } = req.body || {};
   if (!schedule || typeof schedule !== 'object') {
     return res.status(400).json({ error: 'Missing schedule' });
   }
@@ -71,6 +72,9 @@ ${JSON.stringify(performance || [])}
 
 WEEKLY VOLUME (working sets, last 7 days):
 ${JSON.stringify(volume || {})}
+
+DIRECT / INDIRECT SETS behind those totals (raw sets, last 7 days):
+${JSON.stringify(volumeSplit || null)}
 
 WEEKLY SET TARGETS per muscle:
 ${JSON.stringify(targets || {})}

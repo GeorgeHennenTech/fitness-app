@@ -4881,11 +4881,21 @@ function planCopyDay(data, from, to) {
 }
 // Planned weekly sets per muscle against its target range, most under first.
 // total: { muscle: sets }, targets: { muscle: { min, max } }.
-function planVolumeRows(total, targets) {
+// split (optional): { direct: {muscle: n}, indirect: {muscle: n} }, raw set counts.
+function planVolumeRows(total, targets, split) {
+  const r1 = (n) => Math.round((n || 0) * 10) / 10;
   return Object.keys(targets || {}).map((m) => {
-    const sets = Math.round((total?.[m] || 0) * 10) / 10, t = targets[m];
-    return { muscle: m, sets, min: t.min, max: t.max, status: sets < t.min ? 'under' : sets > t.max ? 'over' : 'ok' };
+    const sets = r1(total?.[m]), t = targets[m];
+    return { muscle: m, sets, direct: r1(split?.direct?.[m]), indirect: r1(split?.indirect?.[m]), min: t.min, max: t.max, status: sets < t.min ? 'under' : sets > t.max ? 'over' : 'ok' };
   }).sort((a, b) => (a.status === b.status ? 0 : a.status === 'under' ? -1 : b.status === 'under' ? 1 : a.status === 'over' ? -1 : 1) || (a.min - a.sets < b.min - b.sets ? 1 : -1));
+}
+// "4 direct + 8 indirect": raw sets behind a muscle's total (indirect ones
+// count half toward it). '' when there are none at all.
+function setSplitText(direct, indirect) {
+  const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+  const d = r1(direct), i = r1(indirect);
+  if (!d && !i) return '';
+  return i ? `${d} direct + ${i} indirect` : `${d} direct`;
 }
 // Your own weekly set targets for a plan: { muscle: { min, max } }, kept on the
 // plan as data.targets. Only muscles you changed are stored. null when none.
@@ -6167,7 +6177,8 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
           const vLen = Math.max(0, ...Object.keys(cleaned).filter((k) => /^\d$/.test(k)).flatMap((k) => (cleaned[k]?.blocks || []).flatMap((bb) => bb.exercises.map((e2) => Math.max(Array.isArray(e2.weeks) ? e2.weeks.length : 0, Number(e2.startWeek) || 0)))), ...(cleaned.deload || []));
           const vWk = Math.min(Math.max(1, volWeek), Math.max(1, vLen));
           const counted = vLen > 1 ? planWeekApply(cleaned, planWeekDate(cleaned.start || today(), vWk)) : cleaned;
-          const rows = planVolumeRows(plannedVolume(counted).total, tg);
+          const pv = plannedVolume(counted);
+          const rows = planVolumeRows(pv.total, tg, pv);
           const under = rows.filter((r) => r.status === 'under').length, over = rows.filter((r) => r.status === 'over').length;
           const setT = (m, k, v) => setData((cur) => {
             const next = JSON.parse(JSON.stringify(cur)); const t = next.targets || {};
@@ -6200,7 +6211,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                 const rec = MUSCLE_TARGETS[r.muscle], tone = r.status === 'under' ? 'text-amber-300' : r.status === 'over' ? 'text-sky-300' : 'text-emerald-300';
                 return custom ? (
                   <div key={r.muscle} className="grid grid-cols-[1fr_auto_44px_44px_20px] gap-x-1.5 items-center py-0.5" data-plan-volume-row={r.muscle}>
-                    <span className="min-w-0"><span className="block text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span><span className="block mono text-[10px] text-stone-600">recommended {rec.min}–{rec.max}</span></span>
+                    <span className="min-w-0"><span className="block text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>{setSplitText(r.direct, r.indirect) && <span className="block mono text-[10px] text-stone-500" data-plan-volume-split>{setSplitText(r.direct, r.indirect)}</span>}<span className="block mono text-[10px] text-stone-600">recommended {rec.min}–{rec.max}</span></span>
                     <span className={`mono text-[12px] text-right ${tone}`}>{r.sets}</span>
                     <input type="number" inputMode="numeric" value={data.targets[r.muscle]?.min ?? rec.min} onChange={(e) => setT(r.muscle, 'min', e.target.value)} aria-label={`${r.muscle} weekly minimum`} data-plan-target-min className="w-full bg-stone-900 border border-stone-800 rounded px-1 py-1 text-[13px] mono text-center" />
                     <input type="number" inputMode="numeric" value={data.targets[r.muscle]?.max ?? rec.max} onChange={(e) => setT(r.muscle, 'max', e.target.value)} aria-label={`${r.muscle} weekly maximum`} data-plan-target-max className="w-full bg-stone-900 border border-stone-800 rounded px-1 py-1 text-[13px] mono text-center" />
@@ -6208,12 +6219,13 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                   </div>
                 ) : (
                   <div key={r.muscle} className="flex items-center justify-between gap-2 py-0.5" data-plan-volume-row={r.muscle}>
-                    <span className="text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>
+                    <span className="min-w-0"><span className="block text-[12px] text-stone-300 capitalize truncate">{MUSCLE_LABELS[r.muscle] || r.muscle}</span>{setSplitText(r.direct, r.indirect) && <span className="block mono text-[10px] text-stone-500" data-plan-volume-split>{setSplitText(r.direct, r.indirect)}</span>}</span>
                     <span className={`mono text-[11px] shrink-0 ${tone}`}>{r.sets} <span className="text-stone-600">/ {r.min}–{r.max}</span></span>
                   </div>
                 );
               })}
               {custom && Object.keys(data.targets).some(changed) && <button onClick={() => setData((cur) => ({ ...cur, targets: {} }))} data-plan-targets-reset-all className="mt-1.5 text-[11px] text-stone-400 underline underline-offset-2">Reset all to recommended</button>}
+              <div className="text-[11px] text-stone-500 mt-1.5 leading-snug" data-plan-volume-split-note>Each total counts direct sets fully and indirect sets as half.</div>
               {over > 0 && <div className="text-[11px] text-sky-200/90 mt-2 leading-snug" data-plan-volume-over>Past the usual range is not a hard limit: in the largest analysis so far, growth kept rising with more weekly sets, but each extra set added less, and there is more fatigue to recover from.</div>}
               <div className="text-[10px] text-stone-600 mt-1.5 leading-snug">Working sets a week from exercises that log weights, at their starting sets (before any ramp). A set counts 1 for the muscles a lift trains directly and 0.5 for the ones it helps, the same way the studies below counted them.{custom ? ' Your targets are saved with this plan and used across the app while it is active.' : ''}</div>
               <button onClick={() => setVolStudies(!volStudies)} aria-expanded={volStudies} data-plan-volume-studies-toggle className="mt-2 w-full flex items-center justify-between text-left text-[12px] text-stone-200">
@@ -8973,8 +8985,8 @@ function VolumePanel() {
           return (
             <div key={m}>
               <div className="flex items-center justify-between text-[12px] mb-1">
-                <span className="mono text-stone-300 capitalize">{MUSCLE_LABELS[m] || m}</span>
-                <span className={`mono tabular ${labelColor}`} data-volume-row={m}>
+                <span className="min-w-0"><span className="block mono text-stone-300 capitalize">{MUSCLE_LABELS[m] || m}</span>{setSplitText(data.direct?.[m], data.indirect?.[m]) && <span className="block mono text-[10px] text-stone-500" data-volume-split={m}>done: {setSplitText(data.direct?.[m], data.indirect?.[m])}</span>}</span>
+                <span className={`mono tabular shrink-0 ${labelColor}`} data-volume-row={m}>
                   {sets} <span className="text-stone-500 text-[11px]">done</span> <span className="text-stone-300">· {planned}</span> <span className="text-stone-500 text-[11px]">planned</span> <span className="text-stone-600 text-[11px]">/ {target.min}–{target.max}</span>
                 </span>
               </div>
@@ -20792,6 +20804,7 @@ function ProgramCoach() {
         schedule: SCHEDULE,
         performance,
         volume: vol.counts,
+        volumeSplit: { direct: vol.direct, indirect: vol.indirect },
         targets: muscleTargets(),
         inbody,
         goals: goals ? JSON.stringify(goals) : null,
@@ -26589,8 +26602,9 @@ async function computeWeeklyVolume(endDate) {
   const startDate = addDays(end, -6); // rolling 7-day window
   const keys = await storage.list('workout:');
   const counts = {};
+  const direct = {}, indirect = {}; // raw sets, split by how the exercise works the muscle
   const untracked = new Set();
-  for (const m of MUSCLE_ORDER) counts[m] = 0;
+  for (const m of MUSCLE_ORDER) { counts[m] = 0; direct[m] = 0; indirect[m] = 0; }
 
   for (const k of keys) {
     const date = k.split(':')[1];
@@ -26607,11 +26621,13 @@ async function computeWeeklyVolume(endDate) {
       const muscles = MUSCLE_MAP[ex];
       if (!muscles) { untracked.add(ex); continue; }
       for (const m of muscles) {
-        if (m in counts) counts[m] += validSets * muscleSetWeight(ex, m);
+        if (!(m in counts)) continue;
+        counts[m] += validSets * muscleSetWeight(ex, m);
+        if (muscleIsDirect(ex, m)) direct[m] += validSets; else indirect[m] += validSets;
       }
     }
   }
-  return { counts, untracked: Array.from(untracked) };
+  return { counts, direct, indirect, untracked: Array.from(untracked) };
 }
 
 // Muscles worked in a single session, with planned and completed set counts.
@@ -26624,6 +26640,7 @@ function sessionMuscleBreakdown(session, completed = {}) {
   if (!session?.blocks) return { rows: [], untracked: [] };
   const planned = {};
   const done = {};
+  const direct = {}, indirect = {}; // raw planned sets
   const untracked = new Set();
 
   for (const block of session.blocks) {
@@ -26640,13 +26657,14 @@ function sessionMuscleBreakdown(session, completed = {}) {
       for (const m of muscles) {
         const w = muscleSetWeight(ex.name, m); // indirect work counts half
         planned[m] = (planned[m] || 0) + sets * w;
+        if (w === 1) direct[m] = (direct[m] || 0) + sets; else indirect[m] = (indirect[m] || 0) + sets;
         if (completed[ex.name]) done[m] = (done[m] || 0) + sets * w;
       }
     }
   }
 
   const rows = Object.keys(planned)
-    .map((m) => ({ muscle: m, planned: planned[m], done: done[m] || 0 }))
+    .map((m) => ({ muscle: m, planned: planned[m], done: done[m] || 0, direct: direct[m] || 0, indirect: indirect[m] || 0 }))
     .sort((a, b) => b.planned - a.planned || a.muscle.localeCompare(b.muscle));
 
   return { rows, untracked: Array.from(untracked) };
@@ -28854,18 +28872,18 @@ function rampWorkingSession(session) {
 }
 // PLANNED weekly sets per muscle from a program: { total: {muscle: n}, byDay: {1..7: {muscle: n}} }
 function plannedVolume(schedule) {
-  const total = {}; const byDay = {};
-  for (const m of MUSCLE_ORDER) total[m] = 0;
+  const total = {}; const byDay = {}; const direct = {}; const indirect = {};
+  for (const m of MUSCLE_ORDER) { total[m] = 0; direct[m] = 0; indirect[m] = 0; }
   for (let d = 1; d <= 7; d++) {
     byDay[d] = {};
     const ws = rampWorkingSession(schedule?.[d]);
     if (!ws) continue;
     for (const r of sessionMuscleBreakdown(ws).rows) {
       byDay[d][r.muscle] = r.planned;
-      if (r.muscle in total) total[r.muscle] += r.planned;
+      if (r.muscle in total) { total[r.muscle] += r.planned; direct[r.muscle] += r.direct; indirect[r.muscle] += r.indirect; }
     }
   }
-  return { total, byDay };
+  return { total, byDay, direct, indirect };
 }
 function rampCeiling(muscle, phase) {
   const t = muscleTargets()[muscle]; const mid = (t.min + t.max) / 2;
@@ -30285,6 +30303,8 @@ function BodyMapView() {
         first: scanList[0] || null,
         scanCount: scanList.length,
         counts: vol.counts,
+        direct: vol.direct,
+        indirect: vol.indirect,
         weekLifts: Object.values(liftMap),
       });
     })();
@@ -30362,6 +30382,7 @@ function BodyMapView() {
           <span className="mono text-stone-300 capitalize">{MUSCLE_LABELS[m] || m}</span>
           <span className={`mono tabular ${labelColor}`}>{sets} <span className="text-stone-600 text-[11px]">/ {t.min}–{t.max}</span></span>
         </div>
+        {setSplitText(data.direct?.[m], data.indirect?.[m]) && <div className="mono text-[11px] text-stone-500 -mt-0.5 mb-1" data-map-split={m}>{setSplitText(data.direct?.[m], data.indirect?.[m])}</div>}
         <div className="h-1.5 bg-stone-800 rounded-full overflow-hidden relative">
           <div className="absolute h-full bg-emerald-400/15" style={{ left: `${bandStartPct}%`, right: 0 }} />
           <div className={`h-full ${barColor} relative`} style={{ width: `${fillPct}%` }} />
@@ -30506,6 +30527,7 @@ function BodyMapView() {
             {detailMuscles.map((m, i) => volBar(m, i === 0))}
           </div>
           {volHint && <div className="text-[12px] mono text-stone-500 mt-2.5">{volHint}</div>}
+          <div className="text-[11px] text-stone-600 mt-1.5 leading-snug">Totals count direct sets fully and indirect sets as half.</div>
         </div>
 
         {/* Driving lifts */}
@@ -30513,12 +30535,17 @@ function BodyMapView() {
           <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Driving this · last 7 days</div>
           {zoneLifts.length > 0 ? (
             <div className="space-y-1">
-              {zoneLifts.map((l) => (
-                <div key={l.name} className="flex items-center justify-between text-xs">
-                  <span className="text-stone-300 truncate">{l.name}</span>
-                  <span className="mono tabular text-stone-500 shrink-0 ml-2">{l.sets} set{l.sets !== 1 ? 's' : ''}</span>
-                </div>
-              ))}
+              {zoneLifts.map((l) => {
+                // Direct if it trains the tapped muscle (or, failing that, a related one shown here) directly.
+                const hits = l.muscles.includes(selected) ? [selected] : l.muscles.filter((m) => detailMuscles.includes(m));
+                const isDirect = hits.some((m) => muscleIsDirect(l.name, m));
+                return (
+                  <div key={l.name} className="flex items-center justify-between text-xs" data-map-lift={isDirect ? 'direct' : 'indirect'}>
+                    <span className="text-stone-300 truncate">{l.name}</span>
+                    <span className="mono tabular text-stone-500 shrink-0 ml-2">{l.sets} set{l.sets !== 1 ? 's' : ''} · <span className={isDirect ? 'text-stone-300' : 'text-stone-500'}>{isDirect ? 'direct' : 'indirect ½'}</span></span>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="text-xs mono text-stone-500 py-1">No logged sets hitting this muscle in the last week.</div>

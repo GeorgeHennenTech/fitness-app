@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate, planWeeksClean, planWeeksAt, planDeloadClean, planPasteParse, planPasteSlots, planPasteApply };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { setSplitText, planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate, planWeeksClean, planWeeksAt, planDeloadClean, planPasteParse, planPasteSlots, planPasteApply };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -86,8 +86,18 @@ test('copying a day replaces the other day and leaves the two independent', () =
 test('the weekly volume preview flags muscles under and over their range, under first', () => {
   const rows = P.planVolumeRows({ chest: 6, lats: 14, quads: 24, calves: 0 }, { chest: { min: 10, max: 20 }, lats: { min: 10, max: 20 }, quads: { min: 8, max: 20 }, calves: { min: 6, max: 16 } });
   assert.deepEqual(rows.map((r) => `${r.muscle}:${r.status}`), ['calves:under', 'chest:under', 'quads:over', 'lats:ok']);
-  assert.deepEqual(rows[0], { muscle: 'calves', sets: 0, min: 6, max: 16, status: 'under' });
+  assert.deepEqual(rows[0], { muscle: 'calves', sets: 0, direct: 0, indirect: 0, min: 6, max: 16, status: 'under' });
   assert.deepEqual(P.planVolumeRows({}, {}), []);
+  const split = P.planVolumeRows({ chest: 8 }, { chest: { min: 10, max: 20 } }, { direct: { chest: 6 }, indirect: { chest: 4 } });
+  assert.equal(split[0].direct, 6); assert.equal(split[0].indirect, 4);
+});
+
+test('the direct / indirect label', () => {
+  assert.equal(P.setSplitText(4, 8), '4 direct + 8 indirect');
+  assert.equal(P.setSplitText(0, 6), '0 direct + 6 indirect');
+  assert.equal(P.setSplitText(5, 0), '5 direct');
+  assert.equal(P.setSplitText(0, 0), '');
+  assert.equal(P.setSplitText(undefined, null), '');
 });
 
 test('the picker searches and filters, with favorites first and least favorites last', () => {
