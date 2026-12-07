@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoMove, routineSuggest, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -446,6 +446,28 @@ test('builder: bedtime and the day strip', () => {
   assert.equal(sh.over, 30);
   assert.equal(sh.segs.length, 3);
   assert.ok(Math.abs(sh.segs[0].left) < 1e-9);
+});
+
+test('to-dos reorder among the open ones; done ones stay where they are', () => {
+  const L = [{ id: 'a', text: 'A' }, { id: 'x', text: 'X', done: '2026-12-01' }, { id: 'b', text: 'B' }, { id: 'c', text: 'C' }];
+  const ids = (l) => l.map((t) => t.id).join('');
+  assert.equal(ids(R.routineTodoMove(L, 'b', -1)), 'bxac');
+  assert.equal(ids(R.routineTodoMove(L, 'a', 1)), 'bxac');
+  assert.equal(ids(R.routineTodoMove(L, 'c', 'top')), 'cxab');
+  assert.equal(ids(R.routineTodoMove(L, 'a', -1)), 'axbc'); // already first
+  assert.equal(ids(R.routineTodoMove(L, 'c', 1)), 'axbc');
+  assert.equal(ids(R.routineTodoMove(L, 'x', -1)), 'axbc'); // a done one does not move
+  assert.equal(ids(L), 'axbc'); // the original is untouched
+});
+
+test('free-time suggestions favour your top-ranked to-dos', () => {
+  const todos = [{ id: 'hi', text: 'Taxes', mins: 15 }, { id: 'mid', text: 'Email', mins: 15 }, { id: 'lo', text: 'Tidy desk', mins: 15 }, { id: 'lo2', text: 'Sort photos', mins: 15 }];
+  const s = R.routineSuggest(15, [], todos, '2026-12-07', []);
+  assert.deepEqual(s.picks.map((p) => p.id), ['hi', 'mid', 'lo', 'lo2']);
+  assert.ok(s.picks[0].why.includes('#1 on your to-do list'));
+  assert.ok(!s.picks[3].why.includes('on your to-do list'));
+  const swapped = R.routineSuggest(15, [], [todos[3], todos[0], todos[1], todos[2]], '2026-12-07', []);
+  assert.equal(swapped.picks[0].id, 'lo2');
 });
 
 console.log(`\n${n} day routine tests passed`);

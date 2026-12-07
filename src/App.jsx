@@ -599,6 +599,19 @@ function routineGoalsClean(raw) {
 function routineTodosClean(raw) {
   return (Array.isArray(raw) ? raw : []).map((t) => ({ id: String(t?.id || routineUid('d')), text: String(t?.text ?? '').trim(), ...(routineMins(t?.mins) ? { mins: routineMins(t.mins) } : {}), ...(t?.done ? { done: String(t.done) } : {}) })).filter((t) => t.text);
 }
+// To-dos are kept in order of importance: the first open one matters most. Moves an
+// open to-do up (-1), down (+1) or to the top ('top') among the open ones; done ones stay put.
+function routineTodoMove(todos, id, dir) {
+  const list = [...(todos || [])], open = list.map((t, i) => (t.done ? -1 : i)).filter((i) => i >= 0);
+  const at = open.findIndex((i) => list[i].id === id);
+  if (at < 0) return list;
+  const to = dir === 'top' ? 0 : at + dir;
+  if (to < 0 || to >= open.length || to === at) return list;
+  const order = open.map((i) => list[i]);
+  const [it] = order.splice(at, 1); order.splice(to, 0, it);
+  open.forEach((slot, k) => { list[slot] = order[k]; });
+  return list;
+}
 // The routine a date uses: the one picked for that day, else the one set for its weekday.
 function routineTplFor(state, dateStr, log) {
   const id = log?.tpl && state.tpls.some((t) => t.id === log.tpl) ? log.tpl : state.week[routineWeekday(dateStr)];
@@ -815,7 +828,7 @@ function routineRuleText(r) {
 function routineSuggest(mins, goals, todos, todayStr, workedToday) {
   const dayN = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${todayStr}T12:00:00Z`)) / 86400000) : null);
   const pool = [
-    ...(todos || []).filter((t) => !t.done).map((t) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo })),
+    ...(todos || []).filter((t) => !t.done).map((t, rank) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, rank })),
     ...(goals || []).filter((g) => !g.done).map((g) => ({ id: g.id, src: g.kind, title: g.title, mins: g.mins || ROUTINE_SUGGEST[g.kind] || 30, due: g.due })),
   ];
   const picks = [];
@@ -825,6 +838,8 @@ function routineSuggest(mins, goals, todos, todayStr, workedToday) {
     if (use < ROUTINE_SUGGEST.minUse) continue;
     let score = { todo: 2, win: 1.8, short: 1.2, long: 1 }[p.src] || 1;
     const why = [use < p.mins ? `${routineSpan(use)} of it fits` : `fits in ${routineSpan(use)}`];
+    // Your top three to-dos get a lift: +1.5, +1, +0.5.
+    if (p.rank != null && p.rank < 3) { score += 1.5 - p.rank * 0.5; why.push(`#${p.rank + 1} on your to-do list`); }
     const dd = dayN(p.due);
     if (dd != null) {
       if (dd < 0) { score += 4; why.push('overdue'); }
@@ -20243,11 +20258,17 @@ function DayTodos({ todos, setTodos, date, open = true, setOpen }) {
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Add a to-do (add 20m for its length)" aria-label="New to-do" data-day-todo-input className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px]`} />
         <button onClick={add} aria-label="Add to-do" data-day-todo-add className="shrink-0 px-3 rounded-md bg-amber-400 text-stone-950"><Plus size={16} /></button>
       </div>
-      {openList.map((t) => (
-        <div key={t.id} className="flex items-center gap-2 py-1" data-day-todo={t.id}>
+      {openList.length > 1 && <div className="text-[11px] text-stone-500 mb-1" data-day-todo-order-hint>Most important first. Use the arrows to reorder.</div>}
+      {openList.map((t, i) => (
+        <div key={t.id} className="flex items-center gap-2 py-1" data-day-todo={t.id} data-day-todo-rank={i + 1}>
           <button onClick={() => setTodos((cur) => cur.map((x) => (x.id === t.id ? { ...x, done: date } : x)))} role="checkbox" aria-checked={false} aria-label={`${t.text} done`} className="w-5 h-5 rounded border border-stone-600 shrink-0" />
-          <span className="flex-1 min-w-0 text-[13px] text-stone-100 truncate">{t.text}</span>
+          {openList.length > 1 && <span className={`mono text-[11px] w-4 text-right shrink-0 ${i === 0 ? 'text-amber-300' : 'text-stone-500'}`}>{i + 1}</span>}
+          <span className={`flex-1 min-w-0 text-[13px] truncate ${i === 0 && openList.length > 1 ? 'text-stone-50 font-medium' : 'text-stone-100'}`}>{t.text}</span>
           {t.mins && <span className="mono text-[11px] text-stone-500 shrink-0">{routineSpan(t.mins)}</span>}
+          {openList.length > 1 && <>
+            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, -1))} disabled={i === 0} aria-label={`Move ${t.text} up`} data-day-todo-up className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowUp size={14} /></button>
+            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, 1))} disabled={i === openList.length - 1} aria-label={`Move ${t.text} down`} data-day-todo-down className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowDown size={14} /></button>
+          </>}
           <button onClick={() => setTodos((cur) => cur.filter((x) => x.id !== t.id))} aria-label={`Delete ${t.text}`} className="text-stone-600 shrink-0"><X size={14} /></button>
         </div>
       ))}
