@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -4449,6 +4449,8 @@ function ExerciseLibraryPanel({ onPlanChange }) {
   useSchedule();
   const heightCm = useHeightCm();
   const [open, setOpen] = useState(false);
+  const ranks = useLiftRanks(open);
+  const rankOf = useMemo(() => Object.fromEntries((ranks?.rows || []).map((r) => [r.name, r])), [ranks]);
   const [view, setView] = useState('all'); // all | picks | fav | avoid | plan
   const [group, setGroup] = useState('');
   const [q, setQ] = useState('');
@@ -4548,7 +4550,7 @@ function ExerciseLibraryPanel({ onPlanChange }) {
                 <div key={e.name} className={`bg-stone-900 border rounded-lg ${isSel ? 'border-amber-400/60' : 'border-stone-800'}`} data-exlib-item={e.name}>
                   <div className="flex items-center gap-1 pl-3 pr-1.5 py-2">
                     <button onClick={() => { setSel(isSel ? null : e.name); setNote(''); }} data-exlib-toggle className="flex-1 min-w-0 text-left">
-                      <div className="text-sm text-stone-100 leading-snug">{e.name}{whyOf[e.name] && <span className="ml-1.5 mono text-[10px] text-sky-300 border border-sky-400/40 rounded px-1">fits you</span>}<LiftScoreBadge name={e.name} cm={heightCm} className="ml-1.5" /></div>
+                      <div className="text-sm text-stone-100 leading-snug">{e.name}{whyOf[e.name] && <span className="ml-1.5 mono text-[10px] text-sky-300 border border-sky-400/40 rounded px-1">fits you</span>}<LiftScoreBadge name={e.name} cm={heightCm} className="ml-1.5" /><RankChip r={rankOf[e.name]} className="ml-1.5" /></div>
                       <div className="mono text-[11px] text-stone-500 truncate">{[e.muscles.join(', '), e.equipment].filter(Boolean).join(' · ') || e.group}{days.length ? ` · in D${days.join(', D')}` : ''}</div>
                       {view === 'picks' && whyOf[e.name] && <div className="text-[12px] text-sky-200/90 leading-snug mt-1" data-exlib-row-why>Why at {heightText(heightCm)}: {whyOf[e.name]}</div>}
                     </button>
@@ -4676,6 +4678,176 @@ function oneRmSeries(workouts) {
   return by;
 }
 // <<< ONE REP MAX
+// >>> LIFT RANKS
+// Pure rules for lift ranks, lifted by tests/lift-ranks.test.mjs. A rank is a
+// medal for how strong a lift is. Three kinds:
+//  - benchmark: the four main barbell lifts, against strength-standard tables
+//    (1RM as a multiple of bodyweight). Published tables disagree, so these sit
+//    in the middle of their ranges; they are coaching benchmarks, not research norms.
+//  - estimated: other free-weight lifts, as a share of one of those four
+//    (incline bench ≈ 82% of flat bench). The shares are this app's judgment.
+//    Dumbbell numbers are per dumbbell.
+//  - reps: pull-ups, chin-ups, dips, push-ups and inverted rows, by reps
+//    (a weighted set counts as the reps it equals at bodyweight).
+//  - personal: everything else (machines, cables, Smith, kettlebells, core),
+//    by how far your best has come since the first time you logged it, since
+//    machine stacks are not the same weight from one gym to the next.
+// Bodyweight is scaled by mass^0.67 rather than a plain ratio, so heavier lifters
+// are not penalised (Thompson et al. 2010, doi:10.1519/JSC.0b013e3181e4f5bc), men
+// and women get separate tables (Stone et al. 2005), and taller lifters get a
+// small allowance (up to 8%) for the longer distance the bar travels: a judgment call.
+const RANK_TIERS = [
+  { id: 'bronze', name: 'Bronze', color: '176 112 64' },
+  { id: 'silver', name: 'Silver', color: '168 176 186' },
+  { id: 'gold', name: 'Gold', color: '234 179 8' },
+  { id: 'platinum', name: 'Platinum', color: '45 212 191' },
+  { id: 'diamond', name: 'Diamond', color: '96 165 250' },
+];
+const RANK_LEVELS = ['Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite'];
+const RANK_REF = { male: { lb: 180, cm: 177.8 }, female: { lb: 140, cm: 163.8 } };
+const RANK_SCALE = { mass: 0.67, height: 0.3, heightCap: 0.08, maxReps: 12 };
+const RANK_BASE = {
+  squat: { lift: 'Back Squat', male: [0.75, 1.25, 1.6, 2.1, 2.6], female: [0.5, 0.85, 1.25, 1.6, 2.0] },
+  bench: { lift: 'Flat Barbell Bench Press', male: [0.5, 0.75, 1.1, 1.4, 1.75], female: [0.25, 0.5, 0.75, 1.0, 1.25] },
+  deadlift: { lift: 'Deadlift', male: [1.0, 1.5, 2.0, 2.5, 3.0], female: [0.6, 1.0, 1.4, 1.8, 2.25] },
+  press: { lift: 'Overhead Press', male: [0.4, 0.55, 0.8, 1.0, 1.25], female: [0.2, 0.35, 0.5, 0.7, 0.85] },
+};
+// name: [base, share of the base lift's 1RM, per dumbbell]
+const RANK_LIFTS = {
+  'Back Squat': ['squat', 1], 'Box Squat': ['squat', 1], 'Safety Bar Squat': ['squat', 0.9], 'Front Squat': ['squat', 0.8], 'Barbell Lunge': ['squat', 0.55],
+  'Goblet Squat': ['squat', 0.35], 'Bulgarian Split Squat': ['squat', 0.2, true], 'Reverse Lunges': ['squat', 0.25, true], 'Walking Lunges': ['squat', 0.25, true], 'Step-Ups': ['squat', 0.2, true],
+  'Deadlift': ['deadlift', 1], 'Sumo Deadlift': ['deadlift', 1], 'Trap Bar Deadlift': ['deadlift', 1.05], 'Rack Pull': ['deadlift', 1.15], 'Romanian Deadlift': ['deadlift', 0.7],
+  'Stiff-Leg Deadlift': ['deadlift', 0.65], 'Good Morning': ['deadlift', 0.45], 'Hip Thrusts': ['deadlift', 1], 'DB Romanian Deadlift': ['deadlift', 0.3, true], 'Single-Leg RDL': ['deadlift', 0.15, true],
+  'Shrugs': ['deadlift', 0.35, true], 'Power Clean': ['deadlift', 0.5], 'Hang Clean': ['deadlift', 0.47], 'Snatch': ['deadlift', 0.38], 'Clean and Press': ['deadlift', 0.4],
+  'Flat Barbell Bench Press': ['bench', 1], 'Incline Barbell Bench Press': ['bench', 0.82], 'Decline Bench Press': ['bench', 1.05], 'Close-Grip Bench Press': ['bench', 0.88],
+  'Flat DB Bench Press': ['bench', 0.38, true], 'Incline DB Press': ['bench', 0.33, true], 'Barbell Row': ['bench', 0.9], 'Pendlay Row': ['bench', 0.85], 'One-Arm DB Row': ['bench', 0.4, true],
+  'Chest-Supported Row': ['bench', 0.3, true], 'Skull Crushers': ['bench', 0.4], 'DB Fly': ['bench', 0.18, true], 'DB Pullover': ['bench', 0.3], 'Barbell Curl': ['bench', 0.5], 'EZ-Bar Curl': ['bench', 0.5],
+  'Reverse Curl': ['bench', 0.38], 'Preacher Curl': ['bench', 0.42], 'Spider Curl': ['bench', 0.35], 'Hammer Curls': ['bench', 0.25, true], 'Incline DB Curl': ['bench', 0.18, true],
+  'Concentration Curl': ['bench', 0.18, true], 'Zottman Curl': ['bench', 0.17, true], 'Tricep Kickback': ['bench', 0.12, true], 'DB Overhead Triceps Extension': ['bench', 0.35],
+  'Overhead Press': ['press', 1], 'Push Press': ['press', 1.25], 'Seated DB Shoulder Press': ['press', 0.38, true], 'Standing DB Shoulder Press': ['press', 0.35, true], 'Arnold Press': ['press', 0.32, true],
+  'Upright Row': ['press', 0.75], 'DB Lateral Raises': ['press', 0.17, true], 'Front Raise': ['press', 0.18, true], 'Rear Delt Fly': ['press', 0.13, true],
+};
+const RANK_REPS = {
+  'Pull-Ups': { male: [1, 5, 10, 15, 20], female: [1, 2, 5, 8, 12] },
+  'Neutral-Grip Pull-Ups': { male: [1, 5, 10, 15, 20], female: [1, 2, 5, 8, 12] },
+  'Wide-Grip Pull-Ups': { male: [1, 4, 8, 12, 17], female: [1, 2, 4, 7, 10] },
+  'Chin-Ups': { male: [1, 6, 11, 16, 22], female: [1, 3, 6, 9, 13] },
+  'Dips': { male: [2, 6, 12, 20, 30], female: [1, 3, 6, 12, 18] },
+  'Push-Ups': { male: [5, 15, 30, 45, 60], female: [1, 8, 15, 25, 35] },
+  'Inverted Row': { male: [3, 8, 15, 20, 25], female: [1, 5, 10, 15, 20] },
+};
+const RANK_PERSONAL = [0, 10, 20, 35, 50]; // % above the first number you logged
+// Timed holds and carries are logged in seconds or distance, not reps, so they get no rank.
+const RANK_SKIP = /plank|hold\b|l-sit|carry/i;
+function rankEpley(weight, reps) {
+  const w = parseFloat(weight) || 0, r = parseInt(reps) || 0;
+  if (w <= 0 || r <= 0 || r > RANK_SCALE.maxReps) return 0;
+  return r === 1 ? w : w * (1 + r / 30);
+}
+// { sex: 'male'|'female', lb, cm } from Settings, or null if sex or bodyweight is missing.
+function rankProfile(raw) {
+  const sex = raw?.sex === 'male' || raw?.sex === 'female' ? raw.sex : null;
+  const lb = Number(raw?.lb), cm = Number(raw?.cm);
+  if (!sex || !(lb >= 70 && lb <= 500)) return null;
+  return { sex, lb, cm: cm >= 120 && cm <= 230 ? cm : null };
+}
+function rankHeightFactor(p) {
+  if (!p?.cm) return 1;
+  const f = Math.pow(RANK_REF[p.sex].cm / p.cm, RANK_SCALE.height);
+  return Math.min(1 + RANK_SCALE.heightCap, Math.max(1 - RANK_SCALE.heightCap, f));
+}
+function rankRound(v) { const step = v >= 50 ? 5 : v >= 20 ? 2.5 : 1; return Math.round(v / step) * step; }
+// The five medal lines for a lift and person: { kind, unit, lines, base, share, perHand } or null.
+function rankLines(name, p) {
+  if (!p) return null;
+  const reps = RANK_REPS[name];
+  if (reps) return { kind: 'reps', unit: 'reps', lines: [...reps[p.sex]] };
+  const m = RANK_LIFTS[name]; if (!m) return null;
+  const [base, share, perHand] = m, ref = RANK_REF[p.sex];
+  const size = ref.lb * Math.pow(p.lb / ref.lb, RANK_SCALE.mass) * rankHeightFactor(p);
+  const lines = RANK_BASE[base][p.sex].map((x) => rankRound(x * size * share));
+  return { kind: share === 1 && RANK_BASE[base].lift === name ? 'benchmark' : 'estimated', unit: 'lb', lines, base, share, perHand: !!perHand };
+}
+// Where a value sits: tier -1 (below Bronze) to 4, the next line, how far to it, and
+// the share of the way from this medal to the next (1 at Diamond).
+function rankPlace(value, lines) {
+  const v = Number(value) || 0;
+  let tier = -1; for (let i = 0; i < lines.length; i++) if (v >= lines[i]) tier = i;
+  const next = tier + 1 < lines.length ? lines[tier + 1] : null;
+  const from = tier >= 0 ? lines[tier] : 0;
+  return { tier, next, toNext: next == null ? 0 : Math.max(0, next - v), pct: next == null ? 1 : Math.max(0, Math.min(1, (v - from) / (next - from))) };
+}
+// A weighted set counts as the reps it equals at bodyweight (Epley), so 5 pull-ups
+// with 25 lb at 180 lb count as about 8.
+function rankRepsEquivalent(reps, added, bodyLb) {
+  const r = parseInt(reps) || 0, a = parseFloat(added) || 0;
+  if (r <= 0) return 0;
+  if (a <= 0 || !(bodyLb > 0) || r > RANK_SCALE.maxReps) return r;
+  return Math.max(r, Math.floor(((bodyLb + a) / bodyLb * (1 + r / 30) - 1) * 30));
+}
+// Per lift from logged workouts [{ date, entry }]: best 1RM estimate, best (equivalent)
+// reps, and the first day's best of each, for personal ranks.
+function rankGather(workouts, bodyLb) {
+  const out = {};
+  const sorted = [...(workouts || [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  for (const { date, entry } of sorted) {
+    const sets = entry?.sets || entry || {};
+    for (const name of Object.keys(sets)) {
+      if (!Array.isArray(sets[name])) continue;
+      let est = 0, reps = 0;
+      for (const st of sets[name]) {
+        est = Math.max(est, rankEpley(st?.weight, st?.reps));
+        reps = Math.max(reps, rankRepsEquivalent(st?.reps, st?.weight, bodyLb));
+      }
+      if (!est && !reps) continue;
+      const o = out[name] || (out[name] = { est: 0, reps: 0, firstEst: 0, firstReps: 0, firstDate: date, estDate: null, repsDate: null, days: 0 });
+      o.days++;
+      if (est > 0 && !o.firstEst) o.firstEst = est;
+      if (reps > 0 && !o.firstReps) o.firstReps = reps;
+      if (est > o.est) { o.est = est; o.estDate = date; }
+      if (reps > o.reps) { o.reps = reps; o.repsDate = date; }
+    }
+  }
+  return out;
+}
+// Personal medal lines from the first number logged: +0%, +10%, +20%, +35%, +50%.
+function rankPersonalLines(first, unit) {
+  return RANK_PERSONAL.map((pct) => { const v = first * (1 + pct / 100); return unit === 'reps' ? Math.ceil(v - 1e-9) : Math.round(v); });
+}
+// One row per lift you have numbers for. tested: { name: { lb } } from One-rep maxes.
+// isStrength(name) says which unknown lifts may get a personal rank.
+function rankAll({ profile, gathered, tested, isStrength }) {
+  const names = [...new Set([...Object.keys(gathered || {}), ...Object.keys(tested || {}).filter((n) => tested[n]?.lb > 0)])];
+  const rows = [];
+  for (const name of names) {
+    const g = gathered?.[name] || { est: 0, reps: 0, firstEst: 0, firstReps: 0, days: 0 };
+    const t = tested?.[name]?.lb > 0 ? tested[name].lb : 0;
+    const pop = RANK_REPS[name] || RANK_LIFTS[name];
+    if (pop) {
+      const isReps = !!RANK_REPS[name];
+      const value = isReps ? g.reps : Math.round(Math.max(t, g.est));
+      if (!value) continue;
+      const def = rankLines(name, profile);
+      if (!def) { rows.push({ name, kind: isReps ? 'reps' : RANK_LIFTS[name][1] === 1 && RANK_BASE[RANK_LIFTS[name][0]].lift === name ? 'benchmark' : 'estimated', unit: isReps ? 'reps' : 'lb', value, needsProfile: true, tier: null }); continue; }
+      rows.push({ name, ...def, value, tested: !isReps && t > 0 && t >= g.est, ...rankPlace(value, def.lines) });
+      continue;
+    }
+    if ((isStrength && !isStrength(name)) || RANK_SKIP.test(name)) continue;
+    const unit = g.firstEst > 0 ? 'lb' : 'reps';
+    const first = unit === 'lb' ? g.firstEst : g.firstReps;
+    const value = unit === 'lb' ? Math.round(Math.max(t, g.est)) : g.reps;
+    if (!first || !value) continue;
+    const lines = rankPersonalLines(first, unit);
+    rows.push({ name, kind: 'personal', unit, lines, value, first: unit === 'lb' ? Math.round(first) : first, since: g.firstDate, gain: Math.round((value / first - 1) * 100), ...rankPlace(value, lines) });
+  }
+  const order = { benchmark: 0, estimated: 1, reps: 2, personal: 3 };
+  return rows.sort((a, b) => ((b.tier ?? -2) - (a.tier ?? -2)) || ((b.pct ?? 0) - (a.pct ?? 0)) || (order[a.kind] - order[b.kind]) || a.name.localeCompare(b.name));
+}
+// Medal counts for the summary row: [bronze, silver, gold, platinum, diamond].
+function rankCounts(rows) {
+  const c = [0, 0, 0, 0, 0]; for (const r of rows || []) if (r.tier != null && r.tier >= 0) c[r.tier]++; return c;
+}
+// <<< LIFT RANKS
 // >>> BODY EXTRAS
 // Pure helpers for the Body tab, lifted by tests/body-extras.test.mjs.
 // Four checkpoints between the baseline and target weight in Body goals, each
@@ -21644,8 +21816,162 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       </div>
 
+      <LiftRanksCard />
       <MuscleMapCard />
       <ProgramCoach />
+    </div>
+  );
+}
+
+// ---- Lift ranks: data, medals, the Workout card ----
+const rankIsStrength = (name) => { const e = EXERCISE_LIBRARY.find((x) => x.name === name); return e ? !['Stretching', 'Cardio'].includes(e.group) : true; };
+// Everything a rank needs: your sex (Settings → Body and goals → BMR calculator), bodyweight (your latest
+// weigh-in in the last 60 days, else the Settings weight), height, logged sets and tested maxes.
+function useLiftRanks(enabled = true) {
+  const tested = useOneRm();
+  const heightCm = useHeightCm();
+  const tick = useStreak();
+  const [st, setSt] = useState(null);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let off = false;
+    (async () => {
+      const list = [];
+      for (const k of await storage.list('workout:')) { const entry = await storage.get(k); if (entry) list.push({ date: k.split(':')[1], entry }); }
+      const norm = bmrNormalize((await storage.get('bmr:inputs')) || {});
+      let lb = null, lbFrom = null;
+      const keys = (await storage.list('body:')).sort(), since = addDays(today(), -60);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        const d = keys[i].split(':')[1]; if (d < since) break;
+        const e = await storage.get(keys[i]); if (parseFloat(e?.weight) > 0) { lb = parseFloat(e.weight); lbFrom = d; break; }
+      }
+      if (!lb && norm.weight) { lb = Math.round(norm.weight * BMR_LB_PER_KG); lbFrom = 'settings'; }
+      const profile = rankProfile({ sex: norm.sex, lb, cm: heightCm });
+      if (!off) setSt({ profile, gathered: rankGather(list, lb || 180), lbFrom, missing: { sex: !norm.sex, weight: !lb, height: !(heightCm > 0) } });
+    })().catch((e) => console.error('lift ranks failed', e));
+    return () => { off = true; };
+  }, [enabled, tick, heightCm]);
+  const rows = useMemo(() => (st ? rankAll({ profile: st.profile, gathered: st.gathered, tested, isStrength: rankIsStrength }) : null), [st, tested]);
+  return st ? { ...st, rows } : null;
+}
+function RankMedal({ tier, size = 30 }) {
+  const t = tier != null && tier >= 0 ? RANK_TIERS[tier] : null;
+  return (
+    <span className="inline-flex items-center justify-center rounded-full shrink-0" aria-label={t ? `${t.name} medal` : 'No medal yet'} data-rank-medal={t ? t.id : 'none'}
+      style={{ width: size, height: size, background: t ? `rgb(${t.color} / 0.16)` : 'transparent', border: t ? `1.5px solid rgb(${t.color})` : '1.5px dashed rgb(120 113 108 / 0.6)' }}>
+      <IcMedal size={Math.round(size * 0.55)} style={{ color: t ? `rgb(${t.color})` : 'rgb(120 113 108)' }} />
+    </span>
+  );
+}
+function RankChip({ r, className = '' }) {
+  if (!r || r.tier == null || r.tier < 0) return null;
+  const t = RANK_TIERS[r.tier];
+  return <span className={`inline-flex items-center gap-0.5 mono text-[10px] rounded px-1 border align-middle text-stone-200 ${className}`} style={{ borderColor: `rgb(${t.color} / 0.6)`, background: `rgb(${t.color} / 0.12)` }} data-rank-chip={t.id}><IcMedal size={10} style={{ color: `rgb(${t.color})` }} />{t.name}</span>;
+}
+const rankFmt = (v, unit) => (unit === 'reps' ? `${v} rep${v === 1 ? '' : 's'}` : `${Math.round(v)} lb`);
+const RANK_KIND_TEXT = { benchmark: 'Standard', estimated: 'Estimated', reps: 'Reps', personal: 'Personal' };
+function rankBasis(r, profile) {
+  if (r.kind === 'personal') return `Your own progress: your best now against the first time you logged it (${rankFmt(r.first, r.unit)}). Machines, cables and Smith bars weigh differently from gym to gym, so these are not compared with other people.`;
+  if (r.needsProfile) return 'Add your sex and bodyweight to rank this against strength standards.';
+  const who = `${profile.sex === 'male' ? 'men' : 'women'} at ${Math.round(profile.lb)} lb${profile.cm ? `, ${heightText(profile.cm)}` : ''}`;
+  if (r.kind === 'reps') return `Reps in one set at bodyweight, for ${profile.sex === 'male' ? 'men' : 'women'}. A weighted set counts as the reps it equals at your bodyweight.`;
+  if (r.kind === 'benchmark') return `Estimated 1RM against strength-standard tables for ${who}.`;
+  return `Estimated at ${Math.round(r.share * 100)}% of the ${RANK_BASE[r.base].lift.toLowerCase()} standard for ${who}${r.perHand ? ', per dumbbell' : ''}. The share is this app's estimate.`;
+}
+function LiftRanksCard() {
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState(null);
+  const [all, setAll] = useState(false);
+  const [how, setHow] = useState(false);
+  const data = useLiftRanks(open);
+  const rows = data?.rows || [];
+  const shown = all ? rows : rows.slice(0, 10);
+  const counts = rankCounts(rows);
+  return (
+    <div className="mt-4 mb-3 rounded-xl border border-stone-800 bg-stone-900" data-lift-ranks>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} data-lift-ranks-open className="w-full flex items-center gap-2 px-3 py-3 text-left">
+        <IcMedal size={15} className="text-stone-300 shrink-0" />
+        <span className="flex-1"><span className="block text-[13px] text-stone-100">Lift ranks</span><span className="block text-[11px] text-stone-500">A medal for every lift you log, for your sex, weight and height</span></span>
+        <ChevronDown size={15} className={`text-stone-600 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="px-3 pb-3">
+          {!data ? <div className="text-xs mono text-stone-500 py-3 text-center">Loading…</div> : (<>
+            {(data.missing.sex || data.missing.weight || data.missing.height) && (
+              <div className="text-[12px] text-sky-200/90 bg-sky-400/10 border border-sky-400/30 rounded-lg px-3 py-2 mb-2.5 leading-snug" data-lift-ranks-missing>
+                {data.missing.sex || data.missing.weight
+                  ? `Add your ${[data.missing.sex && 'sex', data.missing.weight && 'bodyweight'].filter(Boolean).join(' and ')} in Settings → Body and goals → BMR calculator to rank lifts against strength standards. Until then only personal ranks show.`
+                  : 'Add your height in Settings → Body and goals → BMR calculator for a small allowance if you are tall (or a stricter line if you are short).'}
+              </div>
+            )}
+            {rows.length > 0 && (
+              <div className="grid grid-cols-5 gap-1 mb-2.5" data-lift-ranks-counts>
+                {RANK_TIERS.map((t, i) => (
+                  <div key={t.id} className="flex flex-col items-center gap-0.5 rounded-lg bg-stone-950 border border-stone-800 py-1.5">
+                    <RankMedal tier={i} size={24} />
+                    <span className="mono text-[13px] text-stone-100 tabular">{counts[i]}</span>
+                    <span className="text-[10px] text-stone-500">{t.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {rows.length === 0 && <div className="text-[12px] text-stone-500 py-3 text-center">Log a set of any lift to earn your first medal.</div>}
+            <div className="divide-y divide-stone-800 border-y border-stone-800" data-lift-ranks-list>
+              {shown.map((r) => {
+                const isSel = sel === r.name; const t = r.tier != null && r.tier >= 0 ? RANK_TIERS[r.tier] : null; const nt = r.tier != null && r.tier + 1 < RANK_TIERS.length ? RANK_TIERS[r.tier + 1] : null;
+                return (
+                  <div key={r.name} data-lift-rank={r.name}>
+                    <button onClick={() => setSel(isSel ? null : r.name)} aria-expanded={isSel} className="w-full flex items-center gap-2.5 py-2 text-left">
+                      <RankMedal tier={r.tier} />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[13px] text-stone-100 truncate">{r.name}</span>
+                        <span className="block text-[11px] text-stone-500 truncate">
+                          {r.needsProfile ? 'Needs your sex and bodyweight' : `${t ? t.name : 'No medal yet'}${nt ? ` · ${rankFmt(r.toNext, r.unit)} to ${nt.name}` : ' · top medal'}`}
+                          {r.kind === 'personal' && r.gain > 0 ? ` · +${r.gain}% since you started` : ''}
+                        </span>
+                        {!r.needsProfile && <span className="block h-1 mt-1 rounded-full bg-stone-800 overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${Math.round((r.pct || 0) * 100)}%`, background: `rgb(${(nt || t || RANK_TIERS[0]).color})` }} /></span>}
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block mono text-[12px] text-stone-200 tabular">{rankFmt(r.value, r.unit)}</span>
+                        <span className="block text-[10px] text-stone-500">{RANK_KIND_TEXT[r.kind]}</span>
+                      </span>
+                    </button>
+                    {isSel && (
+                      <div className="pb-2.5 pl-10" data-lift-rank-detail>
+                        {r.lines && (
+                          <div className="space-y-1 mb-2">
+                            {[...RANK_TIERS].map((tt, i) => ({ tt, i })).reverse().map(({ tt, i }) => (
+                              <div key={tt.id} className={`flex items-center gap-2 text-[12px] rounded-md px-1.5 py-0.5 ${r.tier === i ? 'bg-stone-800' : ''}`} data-lift-rank-line={tt.id}>
+                                <RankMedal tier={i} size={18} />
+                                <span className="flex-1 text-stone-300">{tt.name} <span className="text-stone-500">· {r.kind === 'personal' ? `+${RANK_PERSONAL[i]}%` : RANK_LEVELS[i]}</span></span>
+                                <span className="mono tabular text-stone-200">{rankFmt(r.lines[i], r.unit)}{r.perHand ? <span className="text-stone-500 text-[10px]"> each</span> : null}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="text-[11px] text-stone-400 leading-snug">{rankBasis(r, data.profile)}</div>
+                        {r.unit === 'lb' && <div className="text-[11px] text-stone-500 leading-snug mt-1">{r.tested ? 'Uses the max you tested (Settings → One-rep maxes).' : 'Uses your best estimated 1RM from logged sets of 12 reps or fewer.'}</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {rows.length > 10 && <button onClick={() => setAll(!all)} data-lift-ranks-all className="w-full text-[12px] text-stone-300 py-2">{all ? 'Show fewer' : `Show all ${rows.length} lifts`}</button>}
+            <button onClick={() => setHow(!how)} aria-expanded={how} data-lift-ranks-how className="mt-1.5 text-[12px] text-stone-400 underline underline-offset-2">How ranks work</button>
+            {how && (
+              <div className="text-[11px] text-stone-400 leading-relaxed mt-1.5 space-y-1.5" data-lift-ranks-how-text>
+                <p><span className="text-stone-200">Standard:</span> squat, bench, deadlift and overhead press against strength-standard tables: Beginner, Novice, Intermediate, Advanced and Elite as a multiple of bodyweight. Published tables disagree by up to about 0.25× bodyweight, so these sit in the middle of their ranges. They are coaching benchmarks, not research norms.</p>
+                <p><span className="text-stone-200">Estimated:</span> other free-weight lifts as a share of one of those four (incline bench about 82% of flat bench, for example). The shares are this app's estimates. Dumbbell lines are per dumbbell.</p>
+                <p><span className="text-stone-200">Reps:</span> pull-ups, chin-ups, dips, push-ups and inverted rows by reps in a set.</p>
+                <p><span className="text-stone-200">Personal:</span> machines, cables, Smith machine, kettlebells and core work, by how far your best has come since your first log: +10% Silver, +20% Gold, +35% Platinum, +50% Diamond.</p>
+                <p><span className="text-stone-200">Your size:</span> bodyweight is scaled by weight to the power 0.67 rather than a straight ratio, which treats heavier lifters more fairly (<a className="underline" href="https://doi.org/10.1519/JSC.0b013e3181e4f5bc" target="_blank" rel="noreferrer">Thompson et al. 2010</a>). Men and women have separate tables, since men stay stronger even after scaling for size (Stone et al. 2005, Med Sci Sports Exerc). Taller lifters get a small allowance for the longer bar path, at most 8%. That size is a judgment call, not a tested number.</p>
+                <p>Ranks use your best ever, so they don't drop on a light day.</p>
+              </div>
+            )}
+          </>)}
+        </div>
+      )}
     </div>
   );
 }
