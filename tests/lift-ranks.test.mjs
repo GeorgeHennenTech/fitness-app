@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> LIFT RANKS'), b = src.indexOf('// <<< LIFT RANKS');
 assert.ok(a >= 0 && b > a, 'could not find the LIFT RANKS block');
-const R = new Function(`${src.slice(a, b)}\nreturn { RANK_TIERS, RANK_BASE, RANK_LIFTS, RANK_REPS, rankProfile, rankHeightFactor, rankLines, rankPlace, rankRepsEquivalent, rankGather, rankPersonalLines, rankAll, rankCounts };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { RANK_TIERS, RANK_BASE, RANK_LIFTS, RANK_REPS, RANK_ALIASES, rankKey, rankCanon, rankProfile, rankHeightFactor, rankLines, rankPlace, rankRepsEquivalent, rankGather, rankPersonalLines, rankAll, rankCounts };`)();
 const la = src.indexOf('// >>> EXERCISE LIBRARY'), lb = src.indexOf('// <<< EXERCISE LIBRARY');
 const { EXERCISE_LIBRARY } = new Function(`${src.slice(la, lb)}\nreturn { EXERCISE_LIBRARY };`)();
 
@@ -96,13 +96,16 @@ test('rankAll: benchmark, estimated, reps and personal rows, best first', () => 
   assert.equal(by['Flat Barbell Bench Press'].tier, 2); // 216 lb
   assert.equal(by['Overhead Press'].tested, true);
   assert.equal(by['Pull-Ups'].kind, 'reps'); assert.equal(by['Pull-Ups'].tier, 2);
-  assert.equal(by['Leg Press'].kind, 'personal'); assert.equal(by['Leg Press'].gain, 25); assert.equal(by['Leg Press'].tier, 2);
+  assert.equal(by['Leg Press'].kind, 'personal'); assert.equal(by['Leg Press'].gain, 25); assert.equal(by['Leg Press'].tier, 1); // +15% step
   assert.ok(!by['Plank']); // timed holds are not ranked
   assert.ok(!by['Hip Stretch']);
   assert.equal(by['Overhead Press'].tier, 1);
-  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].tier >= rows[i].tier);
+  const medals = rows.filter((r) => r.kind !== 'personal');
+  for (let i = 1; i < medals.length; i++) assert.ok(medals[i - 1].tier >= medals[i].tier);
+  const firstPersonal = rows.findIndex((r) => r.kind === 'personal');
+  assert.ok(rows.slice(firstPersonal).every((r) => r.kind === 'personal')); // progress rows come after every medal row
   assert.equal(by['Crunch'].kind, 'personal'); assert.equal(by['Crunch'].tier, 0);
-  assert.deepEqual(R.rankCounts(rows), [1, 1, 3, 0, 0]);
+  assert.deepEqual(R.rankCounts(rows), [0, 1, 2, 0, 0]); // personal progress is not counted as medals
 });
 
 test('without sex or bodyweight, benchmark lifts wait for a profile; personal ones still rank', () => {
@@ -111,6 +114,33 @@ test('without sex or bodyweight, benchmark lifts wait for a profile; personal on
   const by = Object.fromEntries(rows.map((r) => [r.name, r]));
   assert.equal(by['Back Squat'].needsProfile, true); assert.equal(by['Back Squat'].tier, null);
   assert.equal(by['Leg Press'].tier, 0);
+});
+
+test('personal progress takes +50% for the fourth step and +75% for the top one', () => {
+  assert.deepEqual(R.rankPersonalLines(180, 'lb'), [180, 207, 234, 270, 315]);
+  const g = R.rankGather([w('2026-09-01', { 'Pendulum Squat': [{ reps: 1, weight: 180 }] }), w('2026-11-01', { 'Pendulum Squat': [{ reps: 1, weight: 270 }] })], 180);
+  const row = R.rankAll({ profile: man, gathered: g, tested: {}, isStrength: () => true })[0];
+  assert.equal(row.kind, 'personal'); assert.equal(row.tier, 3); assert.equal(R.rankCounts([row]).reduce((x, y) => x + y), 0);
+});
+
+test('common other names count as the standard lift', () => {
+  for (const [alias, name] of [['Squat', 'Back Squat'], ['Barbell Back Squat', 'Back Squat'], ['squats', 'Back Squat'], ['Bench Press', 'Flat Barbell Bench Press'], ['OHP', 'Overhead Press'], ['Military Press', 'Overhead Press'], ['Bent-Over Row', 'Barbell Row'], ['RDL', 'Romanian Deadlift'], ['Pull Ups', 'Pull-Ups'], ['pullups', 'Pull-Ups'], ['Dumbbell Bench Press', 'Flat DB Bench Press'], ['Hip Thrust', 'Hip Thrusts'], ['back squat', 'Back Squat']]) assert.equal(R.rankCanon(alias), name, alias);
+  assert.equal(R.rankCanon('Leg Press'), 'Leg Press');
+  assert.equal(R.rankCanon('Smith Machine Squat'), 'Smith Machine Squat');
+  for (const n of Object.keys(R.RANK_ALIASES)) assert.ok(R.RANK_LIFTS[n] || R.RANK_REPS[n], n);
+  // no two ranked lifts share a key
+  const keys = [...Object.keys(R.RANK_LIFTS), ...Object.keys(R.RANK_REPS)].map(R.rankKey);
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+test('a squat logged as "Squat" is ranked against the standard and merged with Back Squat', () => {
+  const big = R.rankProfile({ sex: 'male', lb: 205, cm: 185.4 });
+  const g = R.rankGather([w('2026-09-01', { 'Squat': [{ reps: 1, weight: 180 }] }), w('2026-11-01', { 'Squat': [{ reps: 1, weight: 270 }], 'Back Squat': [{ reps: 3, weight: 225 }] })], 205);
+  assert.ok(!g['Squat']); assert.equal(g['Back Squat'].days, 2); assert.deepEqual(g['Back Squat'].as, ['Squat']);
+  const rows = R.rankAll({ profile: big, gathered: g, tested: { 'Bench Press': { lb: 225 } }, isStrength: () => true });
+  const by = Object.fromEntries(rows.map((r) => [r.name, r]));
+  assert.equal(by['Back Squat'].kind, 'benchmark'); assert.equal(by['Back Squat'].value, 270); assert.equal(by['Back Squat'].tier, 1); // Silver, not Diamond
+  assert.equal(by['Flat Barbell Bench Press'].tested, true);
 });
 
 console.log(`\n${n} lift rank tests passed`);
