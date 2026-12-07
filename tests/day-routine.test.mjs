@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoGroups, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -460,12 +460,13 @@ test('to-dos reorder among the open ones; done ones stay where they are', () => 
   assert.equal(ids(L), 'axbc'); // the original is untouched
 });
 
-test('free-time suggestions: must-do first, could-do last, energy matched to the check-in', () => {
-  const todos = [{ id: 'c', text: 'Sort photos', mins: 15, group: 'could' }, { id: 's', text: 'Email', mins: 15, group: 'should' }, { id: 'm', text: 'Taxes', mins: 15, group: 'must' }];
+test('free-time suggestions: starred first, Today next, Someday last, energy matched to the check-in', () => {
+  const todos = [{ id: 'c', text: 'Sort photos', mins: 15, when: 'someday' }, { id: 's', text: 'Email', mins: 15 }, { id: 't', text: 'Call', mins: 15, when: 'today' }, { id: 'm', text: 'Taxes', mins: 15, star: true }];
   const s = R.routineSuggest(15, [], todos, '2026-12-07', []);
-  assert.deepEqual(s.picks.map((p) => p.id), ['m', 's', 'c']);
-  assert.ok(s.picks[0].why.includes('must do'));
-  const tired = [{ id: 'h', text: 'Deep clean', mins: 15, group: 'should', energy: 'high' }, { id: 'l', text: 'Pay bill', mins: 15, group: 'should', energy: 'low' }];
+  assert.deepEqual(s.picks.map((p) => p.id), ['m', 't', 's', 'c']);
+  assert.ok(s.picks[0].why.includes('starred'));
+  assert.ok(s.picks[1].why.includes('for today'));
+  const tired = [{ id: 'h', text: 'Deep clean', mins: 15, energy: 'high' }, { id: 'l', text: 'Pay bill', mins: 15, energy: 'low' }];
   const low = R.routineSuggest(15, [], tired, '2026-12-07', [], 2);
   assert.deepEqual(low.picks.map((p) => p.id), ['l', 'h']);
   assert.ok(low.picks[1].why.includes('hard on a low-energy day'));
@@ -475,11 +476,43 @@ test('free-time suggestions: must-do first, could-do last, energy matched to the
   assert.equal(due.picks[0].id, 'b');
 });
 
-test('to-dos: clean keeps groups, energy, due, repeat, amount; bad values drop', () => {
-  const [t] = R.routineTodosClean([{ id: 'r', text: ' Rent ', group: 'must', energy: 'low', due: '2026-12-01', repeat: { n: 1, unit: 'month' }, amount: '1450.505', added: '2026-11-20' }]);
-  assert.deepEqual(t, { id: 'r', text: 'Rent', group: 'must', energy: 'low', due: '2026-12-01', repeat: { n: 1, unit: 'month' }, amount: 1450.51, added: '2026-11-20' });
-  const [u] = R.routineTodosClean([{ text: 'x', group: 'urgent', energy: 'mid', due: '12/1', repeat: { n: 0, unit: 'month' }, amount: -5 }]);
-  assert.deepEqual(Object.keys(u).sort(), ['id', 'text']); // no group means Should do
+test('to-dos: clean keeps star, area, where, when, energy, due, repeat, amount; old must-dos become stars', () => {
+  const [t] = R.routineTodosClean([{ id: 'r', text: ' Rent ', group: 'must', area: 'money', where: 'computer', when: 'today', energy: 'low', due: '2026-12-01', repeat: { n: 1, unit: 'month' }, amount: '1450.505', added: '2026-11-20', goal: 'g1' }]);
+  assert.deepEqual(t, { id: 'r', text: 'Rent', star: true, area: 'money', where: 'computer', when: 'today', goal: 'g1', energy: 'low', due: '2026-12-01', repeat: { n: 1, unit: 'month' }, amount: 1450.51, added: '2026-11-20' });
+  const [u] = R.routineTodosClean([{ text: 'x', group: 'could', area: 'Bad Area!', where: 'moon', when: 'never', energy: 'mid', due: '12/1', repeat: { n: 0, unit: 'month' }, amount: -5 }]);
+  assert.deepEqual(Object.keys(u).sort(), ['id', 'text']);
+});
+
+test('to-dos: size comes from length, when from the due date or your pick', () => {
+  assert.equal(R.routineTodoSize({}), ''); assert.equal(R.routineTodoSize({ mins: 5 }), 'quick'); assert.equal(R.routineTodoSize({ mins: 60 }), 'medium'); assert.equal(R.routineTodoSize({ mins: 90 }), 'project');
+  assert.equal(R.routineTodoWhen({}, '2026-12-07'), 'week');
+  assert.equal(R.routineTodoWhen({ when: 'someday' }, '2026-12-07'), 'someday');
+  assert.equal(R.routineTodoWhen({ when: 'someday', due: '2026-12-07' }, '2026-12-07'), 'today');
+  assert.equal(R.routineTodoWhen({ due: '2026-12-01' }, '2026-12-07'), 'today'); // overdue
+  assert.equal(R.routineTodoWhen({ due: '2026-12-13' }, '2026-12-07'), 'week');
+  assert.equal(R.routineTodoWhen({ due: '2026-12-14' }, '2026-12-07'), 'someday');
+});
+
+test('to-dos: sections for each view, in your area order; focus puts stars and due dates first', () => {
+  const areas = R.ROUTINE_AREAS_DEFAULT;
+  const L = [{ id: 'a', text: 'A', area: 'home', where: 'phone', mins: 5 }, { id: 'b', text: 'B', area: 'money', mins: 90 }, { id: 'c', text: 'C', area: 'gone' }, { id: 'd', text: 'D', done: '2026-12-01', area: 'money' }];
+  const sec = (by) => R.routineTodoSections(L, by, areas, '2026-12-07').map((x) => `${x.k}:${x.items.map((t) => t.id).join('')}`);
+  assert.deepEqual(sec('area'), ['money:b', 'home:a', ':c']); // an area that was deleted counts as none
+  assert.deepEqual(sec('where'), ['phone:a', ':bc']);
+  assert.deepEqual(sec('size'), ['quick:a', 'project:b', ':c']);
+  assert.deepEqual(sec('when'), ['week:abc']);
+  const F = [{ id: 'p', text: 'P' }, { id: 's', text: 'S', when: 'someday' }, { id: 't', text: 'T', when: 'today' }, { id: 'd', text: 'D', due: '2026-12-09' }, { id: 'x', text: 'X', star: true }];
+  assert.deepEqual(R.routineTodoFocus(F, '2026-12-07').map((t) => t.id), ['x', 'd', 't', 'p', 's']);
+});
+
+test('areas: defaults, cleaning and adding a new one with a free colour', () => {
+  assert.equal(R.routineAreasClean(null).length, 7);
+  assert.deepEqual(R.routineAreasClean([{ id: 'x', name: ' Side gig ', color: 'puce' }, { id: 'x', name: 'Dup' }, { id: 'Bad!', name: 'n' }, { id: 'y', name: '' }]), [{ id: 'x', name: 'Side gig', color: 'gray' }]);
+  assert.deepEqual(R.routineAreasClean([]), []);
+  const n = R.routineAreaNew(R.ROUTINE_AREAS_DEFAULT, 'Side Gig!');
+  assert.equal(n.id, 'side-gig'); assert.equal(n.name, 'Side Gig!'); assert.equal(n.color, 'red');
+  assert.equal(R.routineAreaNew([{ id: 'money', color: 'gray' }], 'Money').id, 'money-2');
+  assert.equal(R.routineAreaNew([], '  '), null);
 });
 
 test('repeating to-dos: ticking one off queues the next, months clamp to the last day', () => {
@@ -499,16 +532,16 @@ test('repeating to-dos: ticking one off queues the next, months clamp to the las
   assert.equal(plain.length, 1); assert.equal(R.routineTodoTick(plain, 'p', '2026-12-07')[0].done, undefined);
 });
 
-test('to-dos: due labels, energy fit, grouping and moves stay inside a group', () => {
+test('to-dos: due labels, energy fit, and moves stay inside a section', () => {
   assert.deepEqual(R.routineTodoDue({ due: '2026-12-05' }, '2026-12-07'), { days: -2, text: '2d overdue', tone: 'over' });
   assert.equal(R.routineTodoDue({ due: '2026-12-08' }, '2026-12-07').text, 'due tomorrow');
   assert.equal(R.routineTodoDue({ due: '2026-12-25' }, '2026-12-07').text, 'due 12/25');
   assert.equal(R.routineEnergyFit({ energy: 'low' }, 2), 'fits'); assert.equal(R.routineEnergyFit({ energy: 'high' }, 1), 'heavy');
   assert.equal(R.routineEnergyFit({ energy: 'high' }, 5), 'fits'); assert.equal(R.routineEnergyFit({ energy: 'low' }, 3), null); assert.equal(R.routineEnergyFit({}, 1), null);
-  const L = [{ id: 'a', text: 'A', group: 'could' }, { id: 'b', text: 'B', group: 'must' }, { id: 'c', text: 'C', group: 'could' }];
-  assert.deepEqual(R.routineTodoGroups(L).map((g) => g.items.map((t) => t.id).join('')), ['b', '', 'ac']);
-  assert.deepEqual(R.routineTodoMove(L, 'c', -1).map((t) => t.id), ['c', 'b', 'a']);
-  assert.deepEqual(R.routineTodoMove(L, 'b', 1).map((t) => t.id), ['a', 'b', 'c']); // alone in its group
+  const L = [{ id: 'a', text: 'A', area: 'home' }, { id: 'b', text: 'B', area: 'money' }, { id: 'c', text: 'C', area: 'home' }];
+  const key = (t) => t.area || '';
+  assert.deepEqual(R.routineTodoMove(L, 'c', -1, key).map((t) => t.id), ['c', 'b', 'a']);
+  assert.deepEqual(R.routineTodoMove(L, 'b', 1, key).map((t) => t.id), ['a', 'b', 'c']); // alone in its section
 });
 
 test('weekly review: what got done, what is stale, what is coming due', () => {
@@ -522,7 +555,56 @@ test('weekly review: what got done, what is stale, what is coming due', () => {
   assert.deepEqual(w.stale.map((t) => t.id), ['s']);
   assert.equal(w.workouts, 2); assert.equal(w.sleep, 6.5); assert.equal(w.energy, 3);
   assert.deepEqual(w.upcoming.map((t) => t.id), ['r', 'p']); assert.equal(w.billTotal, 1510.5);
-  assert.equal(R.routineReviewWeek('2026-12-07'), '2026-12-06'); assert.equal(R.routineReviewWeek('2026-12-13'), '2026-12-13'); assert.equal(R.routineReviewWeek('2026-12-12'), '2026-12-06');
+  assert.equal(R.routineReviewWeek('2026-12-07'), '2026-12-06');
+  const areas = [{ id: 'money', name: 'Money', color: 'green' }, { id: 'career', name: 'Career', color: 'blue' }, { id: 'home', name: 'Home', color: 'teal' }, { id: 'people', name: 'People', color: 'pink' }];
+  const a = R.routineWeekSummary({ todos: [{ id: 'm', text: 'Pay', area: 'money', done: '2026-12-05' }, { id: 'c', text: 'Resume', area: 'career' }],
+    goals: [{ id: 'g', title: 'Run', area: 'home', habit: { perWeek: 3, log: ['2026-12-02'] } }, { id: 'p', title: 'Call mom', area: 'people', steps: [{ id: 's', text: 'x', done: '2026-11-01' }] }],
+    areas, checkins: {}, workoutDates: [], todayStr: '2026-12-07' });
+  assert.deepEqual(a.byArea.map((x) => `${x.id}:${x.done}/${x.open}/${x.goals}`), ['money:1/0/0', 'career:0/1/0', 'home:1/0/1', 'people:0/0/1']);
+  assert.deepEqual(a.quiet.map((x) => x.id), ['career', 'people']); assert.equal(R.routineReviewWeek('2026-12-13'), '2026-12-13'); assert.equal(R.routineReviewWeek('2026-12-12'), '2026-12-06');
+});
+
+test('goals: each kind of tracking shows its own progress', () => {
+  const T = '2026-12-07';
+  const money = R.routineGoalProgress({ track: 'money', money: { target: 5000, saved: 1200 }, due: '2027-02-28' }, T);
+  assert.equal(money.text, '$1,200 of $5,000 · $3,800 to go'); assert.equal(money.pct, 0.24); assert.match(money.pace, /^\$\d+ a week to make 02\/28$/);
+  assert.equal(R.routineGoalProgress({ track: 'money', money: { target: 0, saved: 0 } }, T).pct, null);
+  const wt = R.routineGoalProgress({ track: 'number', number: { start: 227, target: 200, current: 220, unit: 'lb', useWeight: true }, due: '2027-06-06' }, T, 213.5);
+  assert.equal(wt.text, '213.5 lb now · target 200 lb (started 227)'); assert.equal(Math.round(wt.pct * 100), 50); assert.match(wt.pace, /^−0\.5 lb a week/);
+  assert.equal(R.routineGoalProgress({ track: 'number', number: { start: 0, target: 12, current: 3, unit: 'books' } }, T).text, '3 books now · target 12 books (started 0)');
+  const h = R.routineGoalProgress({ track: 'habit', habit: { perWeek: 2, log: ['2026-11-23', '2026-11-25', '2026-11-30', '2026-12-02', '2026-12-07'] } }, T);
+  assert.equal(h.text, '1 of 2 this week · 2 weeks in a row'); assert.equal(h.doneToday, true);
+  const st = R.routineGoalProgress({ track: 'steps', steps: [{ id: 'a', text: 'Update resume', done: T }, { id: 'b', text: 'Apply to 5' }] }, T);
+  assert.equal(st.text, '1 of 2 milestones'); assert.equal(st.pct, 0.5);
+  assert.equal(R.routineGoalProgress({ title: 'Be kinder' }, T), null);
+});
+
+test('goals: cleaning keeps area, tracking details and next step; junk drops', () => {
+  const [g] = R.routineGoalsClean([{ id: 'g', title: ' Fund ', kind: 'long', area: 'money', track: 'money', money: { target: '5000', saved: 'x' }, next: ' Open a savings account ', why: 'Peace of mind' }]);
+  assert.deepEqual(g, { id: 'g', kind: 'long', title: 'Fund', mins: 0, area: 'money', why: 'Peace of mind', next: 'Open a savings account', track: 'money', money: { target: 5000, saved: 0 } });
+  const [h] = R.routineGoalsClean([{ title: 'Run', track: 'habit', habit: { perWeek: 40, log: ['2026-12-01', 'nope', '2026-12-01'] } }]);
+  assert.deepEqual(h.habit, { perWeek: 3, log: ['2026-12-01'] });
+  const [s] = R.routineGoalsClean([{ title: 'Job', track: 'steps', steps: [{ text: 'A' }, { text: '' }] }]);
+  assert.equal(s.steps.length, 1); assert.ok(s.steps[0].id);
+  const [p] = R.routineGoalsClean([{ title: 'Plain', track: 'weird', money: { target: 5 } }]);
+  assert.equal(p.track, undefined); assert.equal(p.money, undefined);
+});
+
+test('goals: the next step becomes a linked to-do; ticking it moves the goal on', () => {
+  const g = { id: 'g', title: 'New job', area: 'career', next: 'Update resume' };
+  const t = R.routineGoalTodo(g, '2026-12-07');
+  assert.deepEqual({ text: t.text, area: t.area, goal: t.goal, when: t.when }, { text: 'Update resume', area: 'career', goal: 'g', when: 'week' });
+  const after = R.routineGoalTodoDone([{ ...g, nextTodo: t.id }, { id: 'o', title: 'Other' }], t, '2026-12-08');
+  assert.equal(after[0].next, undefined); assert.equal(after[0].nextDone, '2026-12-08'); assert.equal(after[0].nextTodo, undefined);
+  assert.deepEqual(after[1], { id: 'o', title: 'Other' });
+  const m = { id: 'm', title: 'Ship it', area: 'career', track: 'steps', steps: [{ id: 's1', text: 'Draft', done: '2026-12-01' }, { id: 's2', text: 'Review' }] };
+  assert.deepEqual(R.routineGoalNext(m), { text: 'Review', step: 's2' });
+  const mt = R.routineGoalTodo(m, '2026-12-07');
+  assert.equal(mt.step, 's2');
+  const m2 = R.routineGoalTodoDone([m], mt, '2026-12-09')[0];
+  assert.equal(m2.steps[1].done, '2026-12-09'); assert.equal(R.routineGoalNext(m2), null);
+  assert.equal(R.routineGoalTodo({ id: 'x', title: 'X' }, '2026-12-07'), null);
+  assert.deepEqual(R.routineGoalTodoDone([g], { id: 'z', text: 'z' }, '2026-12-08'), [g]); // not linked
 });
 
 console.log(`\n${n} day routine tests passed`);

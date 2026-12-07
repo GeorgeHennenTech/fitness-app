@@ -593,13 +593,139 @@ function routineDailySync(prev, next, srcId) {
     return { ...t, items };
   }) };
 }
-function routineGoalsClean(raw) {
-  return (Array.isArray(raw) ? raw : []).map((g) => ({ id: String(g?.id || routineUid('g')), kind: ROUTINE_GOAL_KINDS.some(([k]) => k === g?.kind) ? g.kind : 'short', title: String(g?.title ?? '').trim(), mins: routineMins(g?.mins), ...(/^\d{4}-\d{2}-\d{2}$/.test(String(g?.due || '')) ? { due: g.due } : {}), ...(g?.done ? { done: String(g.done) } : {}) })).filter((g) => g.title);
+// Life areas, shared by to-dos and goals. Editable; colours come from ROUTINE_COLORS.
+const ROUTINE_AREAS_DEFAULT = [
+  { id: 'money', name: 'Money', color: 'green' }, { id: 'career', name: 'Career', color: 'blue' },
+  { id: 'health', name: 'Health & fitness', color: 'orange' }, { id: 'home', name: 'Home', color: 'teal' },
+  { id: 'people', name: 'People', color: 'pink' }, { id: 'admin', name: 'Admin', color: 'gray' },
+  { id: 'growth', name: 'Growth & dreams', color: 'violet' },
+];
+const ROUTINE_AREA_ID_RE = /^[a-z0-9-]{1,24}$/;
+function routineAreasClean(raw) {
+  if (!Array.isArray(raw)) return ROUTINE_AREAS_DEFAULT.map((a) => ({ ...a }));
+  const seen = new Set(), out = [];
+  for (const a of raw) {
+    const name = String(a?.name ?? '').trim().slice(0, 30), id = String(a?.id || '');
+    if (!name || !ROUTINE_AREA_ID_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name, color: ROUTINE_COLORS.some(([k]) => k === a?.color) ? a.color : 'gray' });
+    if (out.length >= 12) break;
+  }
+  return out;
 }
-// to-do: { id, text, mins?, done? (date), group? ('must'|'could'; none = should), energy? ('low'|'high'),
-//         due? ('YYYY-MM-DD'), repeat? ({ n, unit: day|week|month|year }), amount? (dollars, for bills),
-//         added? (date it went on the list) }
-const ROUTINE_TODO_GROUPS = [['must', 'Must do'], ['should', 'Should do'], ['could', 'Could do']];
+function routineAreaNew(areas, name) {
+  const n = String(name || '').trim().slice(0, 30);
+  if (!n) return null;
+  const base = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 18) || 'area';
+  let id = base, i = 2;
+  while ((areas || []).some((a) => a.id === id)) id = `${base}-${i++}`;
+  const used = new Set((areas || []).map((a) => a.color));
+  const color = (ROUTINE_COLORS.find(([k]) => !used.has(k)) || ROUTINE_COLORS[0])[0];
+  return { id, name: n, color };
+}
+// How a goal is tracked. Each kind shows its own progress.
+const ROUTINE_GOAL_TRACKS = [['none', 'Just the goal'], ['money', 'Money'], ['number', 'A number'], ['habit', 'A habit'], ['steps', 'Milestones']];
+const routineNum = (v, max = 1e9) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && Math.abs(n) < max && String(v ?? '').trim() !== '' ? n : null; };
+function routineGoalsClean(raw) {
+  return (Array.isArray(raw) ? raw : []).map((g) => {
+    const out = { id: String(g?.id || routineUid('g')), kind: ROUTINE_GOAL_KINDS.some(([k]) => k === g?.kind) ? g.kind : 'short', title: String(g?.title ?? '').trim(), mins: routineMins(g?.mins) };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(g?.due || ''))) out.due = g.due;
+    if (g?.done) out.done = String(g.done);
+    if (ROUTINE_AREA_ID_RE.test(String(g?.area || ''))) out.area = g.area;
+    const why = String(g?.why ?? '').trim().slice(0, 300); if (why) out.why = why;
+    const next = String(g?.next ?? '').trim().slice(0, 200); if (next) out.next = next;
+    if (g?.nextTodo) out.nextTodo = String(g.nextTodo);
+    if (ROUTINE_DATE_RE.test(String(g?.nextDone || ''))) out.nextDone = g.nextDone;
+    const track = ROUTINE_GOAL_TRACKS.some(([k]) => k === g?.track) ? g.track : 'none';
+    if (track === 'money') { out.track = track; out.money = { target: Math.max(0, routineNum(g?.money?.target) ?? 0), saved: Math.max(0, routineNum(g?.money?.saved) ?? 0) }; }
+    if (track === 'number') {
+      const n = g?.number || {};
+      out.track = track;
+      out.number = { start: routineNum(n.start), target: routineNum(n.target), current: routineNum(n.current), unit: String(n.unit ?? '').trim().slice(0, 12), ...(n.useWeight ? { useWeight: true } : {}) };
+    }
+    if (track === 'habit') {
+      const per = Math.round(Number(g?.habit?.perWeek));
+      const log = [...new Set((Array.isArray(g?.habit?.log) ? g.habit.log : []).filter((d) => ROUTINE_DATE_RE.test(String(d))))].sort().slice(-400);
+      out.track = track; out.habit = { perWeek: per >= 1 && per <= 14 ? per : 3, log };
+    }
+    if (track === 'steps') {
+      out.track = track;
+      out.steps = (Array.isArray(g?.steps) ? g.steps : []).map((x) => ({ id: String(x?.id || routineUid('m')), text: String(x?.text ?? '').trim().slice(0, 120), ...(x?.done ? { done: String(x.done) } : {}) })).filter((x) => x.text).slice(0, 30);
+    }
+    return out;
+  }).filter((g) => g.title);
+}
+// The week a date belongs to, Sunday first.
+function routineWeekOf(dateStr) { const wd = new Date(`${dateStr}T12:00:00Z`).getUTCDay(); return routineDateAdd(dateStr, -wd, 'day'); }
+// Progress for a tracked goal: { pct (0-1 or null), text, pace? } or null for plain goals.
+// weight: your latest body weight, for number goals that follow it.
+function routineGoalProgress(g, todayStr, weight) {
+  const weeksLeft = g?.due ? routineDaysUntil(g.due, todayStr) / 7 : null;
+  const fmt$ = (v) => `$${Math.round(v).toLocaleString('en-US')}`;
+  if (g?.track === 'money') {
+    const { target, saved } = g.money || {};
+    if (!(target > 0)) return { pct: null, text: 'Set a target amount' };
+    const left = Math.max(0, target - saved);
+    const pace = left > 0 && weeksLeft != null ? (weeksLeft > 0 ? `${fmt$(Math.ceil(left / Math.max(weeksLeft, 1 / 7)))} a week to make ${g.due.slice(5).replace('-', '/')}` : 'past the due date') : null;
+    return { pct: Math.min(1, saved / target), text: `${fmt$(saved)} of ${fmt$(target)}${left > 0 ? ` · ${fmt$(left)} to go` : ' · reached'}`, pace };
+  }
+  if (g?.track === 'number') {
+    const n = g.number || {}, unit = n.unit ? ` ${n.unit}` : '';
+    const cur = n.useWeight && weight > 0 ? Math.round(weight * 10) / 10 : n.current;
+    if (n.target == null || n.start == null || cur == null || n.target === n.start) return { pct: null, text: 'Set a start, a target and where you are now' };
+    const pct = Math.max(0, Math.min(1, (cur - n.start) / (n.target - n.start)));
+    const left = n.target - cur, toward = Math.sign(n.target - n.start) === Math.sign(left);
+    const pace = toward && left !== 0 && weeksLeft != null ? (weeksLeft > 0 ? `${left > 0 ? '+' : '−'}${Math.abs(Math.round((left / Math.max(weeksLeft, 1 / 7)) * 10) / 10)}${unit} a week to make ${g.due.slice(5).replace('-', '/')}` : 'past the due date') : null;
+    return { pct, text: `${cur}${unit} now · target ${n.target}${unit} (started ${n.start})`, pace };
+  }
+  if (g?.track === 'habit') {
+    const { perWeek, log } = g.habit || { perWeek: 3, log: [] };
+    const wk = routineWeekOf(todayStr), count = (w) => log.filter((d) => routineWeekOf(d) === w).length;
+    const now = count(wk);
+    let streak = now >= perWeek ? 1 : 0;
+    for (let w = routineDateAdd(wk, -1, 'week'); count(w) >= perWeek; w = routineDateAdd(w, -1, 'week')) streak++;
+    return { pct: Math.min(1, now / perWeek), text: `${now} of ${perWeek} this week${streak ? ` · ${streak} week${streak === 1 ? '' : 's'} in a row` : ''}`, doneToday: log.includes(todayStr) };
+  }
+  if (g?.track === 'steps') {
+    const st = g.steps || [];
+    if (!st.length) return { pct: null, text: 'Add the milestones' };
+    const d = st.filter((x) => x.done).length;
+    return { pct: d / st.length, text: `${d} of ${st.length} milestones` };
+  }
+  return null;
+}
+// The goal's next step: the first open milestone, else the step you wrote.
+function routineGoalNext(g) {
+  if (g?.track === 'steps') { const m = (g.steps || []).find((x) => !x.done); return m ? { text: m.text, step: m.id } : null; }
+  return g?.next ? { text: g.next } : null;
+}
+// The next step as a to-do in the goal's area, linked back to the goal.
+function routineGoalTodo(g, date) {
+  const nx = routineGoalNext(g);
+  if (!nx) return null;
+  return routineTodoClean({ text: nx.text, area: g.area, goal: g.id, ...(nx.step ? { step: nx.step } : {}), when: 'week', added: date });
+}
+// A linked to-do was ticked: tick its milestone, or clear the written step and ask for the next.
+function routineGoalTodoDone(goals, todo, date) {
+  if (!todo?.goal) return goals;
+  return (goals || []).map((g) => {
+    if (g.id !== todo.goal) return g;
+    const out = { ...g }; delete out.nextTodo;
+    if (todo.step && g.track === 'steps') out.steps = (g.steps || []).map((x) => (x.id === todo.step ? { ...x, done: date } : x));
+    else if (out.next === todo.text || !todo.step) { delete out.next; out.nextDone = date; }
+    return out;
+  });
+}
+// to-do: { id, text, mins?, done? (date), star? (one of the few that matter this week),
+//         area? (a life area id), where? (phone|computer|errand|home), when? (today|week|someday),
+//         energy? ('low'|'high'), due? ('YYYY-MM-DD'), repeat? ({ n, unit: day|week|month|year }),
+//         amount? (dollars, for bills), added? (date it went on the list), goal?/step? (from a goal's next step) }
+// Old lists used group must/should/could: must becomes a star.
+const ROUTINE_WHERE = [['phone', 'Phone'], ['computer', 'Computer'], ['errand', 'Errands'], ['home', 'At home']];
+const ROUTINE_WHEN = [['today', 'Today'], ['week', 'This week'], ['someday', 'Someday']];
+const ROUTINE_SIZES = [['quick', 'Quick', '5 min or less'], ['medium', 'Medium', 'up to an hour'], ['project', 'Project', 'over an hour']];
+const ROUTINE_LENGTHS = [5, 15, 30, 60, 120];
+const ROUTINE_VIEWS = [['area', 'Area'], ['where', 'Where'], ['size', 'Size'], ['when', 'When']];
 const ROUTINE_TODO_ENERGY = [['low', 'Low energy'], ['high', 'High energy']];
 const ROUTINE_REPEAT_UNITS = [['day', 'day'], ['week', 'week'], ['month', 'month'], ['year', 'year']];
 const ROUTINE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -607,7 +733,12 @@ function routineTodoClean(t) {
   const text = String(t?.text ?? '').trim();
   if (!text) return null;
   const out = { id: String(t?.id || routineUid('d')), text };
-  if (t?.group === 'must' || t?.group === 'could') out.group = t.group; // no group = Should do
+  if (t?.star || t?.group === 'must') out.star = true;
+  if (ROUTINE_AREA_ID_RE.test(String(t?.area || ''))) out.area = t.area;
+  if (ROUTINE_WHERE.some(([k]) => k === t?.where)) out.where = t.where;
+  if (ROUTINE_WHEN.some(([k]) => k === t?.when)) out.when = t.when;
+  if (t?.goal) out.goal = String(t.goal);
+  if (t?.step) out.step = String(t.step);
   if (routineMins(t?.mins)) out.mins = routineMins(t.mins);
   if (t?.done) out.done = String(t.done);
   if (ROUTINE_TODO_ENERGY.some(([k]) => k === t?.energy)) out.energy = t.energy;
@@ -661,15 +792,39 @@ function routineEnergyFit(t, energy) {
   return null;
 }
 const CHECKIN_LOW_ENERGY = 2;
-// Open to-dos in the order to show: Must, Should, Could; your order inside each group.
-function routineTodoGroups(todos) {
-  const open = (todos || []).filter((t) => !t.done);
-  return ROUTINE_TODO_GROUPS.map(([k, label]) => ({ k, label, items: open.filter((t) => (t.group || 'should') === k) }));
+// Size comes from the length: '' when no length is set.
+function routineTodoSize(t) { const m = t?.mins; return !m ? '' : m <= 5 ? 'quick' : m <= 60 ? 'medium' : 'project'; }
+// When: a due date decides it (due by today = Today, within 6 days = This week, later = Someday);
+// otherwise what you picked, and This week if you picked nothing.
+function routineTodoWhen(t, todayStr) {
+  if (t?.due) { const d = routineDaysUntil(t.due, todayStr); return d <= 0 ? 'today' : d <= 6 ? 'week' : 'someday'; }
+  return t?.when || 'week';
 }
-// Moves an open to-do up (-1), down (+1) or to the top ('top') within its group;
-// done ones and other groups stay put.
-function routineTodoMove(todos, id, dir) {
-  const list = [...(todos || [])], me = list.find((t) => t.id === id), grp = (t) => t.group || 'should';
+function routineTodoKey(t, by, todayStr, areaIds) {
+  if (by === 'where') return t.where || '';
+  if (by === 'size') return routineTodoSize(t);
+  if (by === 'when') return routineTodoWhen(t, todayStr);
+  return t.area && (!areaIds || areaIds.includes(t.area)) ? t.area : '';
+}
+// Open to-dos split into sections for a view (area | where | size | when); your order inside each.
+function routineTodoSections(todos, by, areas, todayStr) {
+  const open = (todos || []).filter((t) => !t.done), ids = (areas || []).map((a) => a.id);
+  const keys = by === 'where' ? [...ROUTINE_WHERE.map(([k, l]) => [k, l]), ['', 'Anywhere']]
+    : by === 'size' ? [...ROUTINE_SIZES.map(([k, l, d]) => [k, `${l} · ${d}`]), ['', 'No length set']]
+    : by === 'when' ? ROUTINE_WHEN
+    : [...(areas || []).map((a) => [a.id, a.name]), ['', 'No area']];
+  return keys.map(([k, label]) => ({ k, label, items: open.filter((t) => routineTodoKey(t, by, todayStr, ids) === k) })).filter((x) => x.items.length);
+}
+// Open to-dos, starred first, then due soonest, then Today, then your order.
+function routineTodoFocus(todos, todayStr) {
+  const rank = { today: 0, week: 1, someday: 2 };
+  return (todos || []).map((t, i) => ({ t, i })).filter(({ t }) => !t.done).sort((a, b) =>
+    (b.t.star ? 1 : 0) - (a.t.star ? 1 : 0) || (a.t.due || '9999').localeCompare(b.t.due || '9999') || rank[routineTodoWhen(a.t, todayStr)] - rank[routineTodoWhen(b.t, todayStr)] || a.i - b.i).map(({ t }) => t);
+}
+// Moves an open to-do up (-1), down (+1) or to the top ('top') among those sharing its key
+// (its section in the current view); done ones and other sections stay put.
+function routineTodoMove(todos, id, dir, key = () => '') {
+  const list = [...(todos || [])], me = list.find((t) => t.id === id), grp = key;
   const open = list.map((t, i) => (!t.done && me && grp(t) === grp(me) ? i : -1)).filter((i) => i >= 0);
   const at = open.findIndex((i) => list[i].id === id);
   if (at < 0) return list;
@@ -682,7 +837,7 @@ function routineTodoMove(todos, id, dir) {
 }
 // The Sunday review. Looks back over the 7 days ending today and ahead over the next 7.
 // checkins: { date: { sleep, energy } }; workoutDates: dates with a logged set.
-function routineWeekSummary({ todos, checkins, workoutDates, todayStr }) {
+function routineWeekSummary({ todos, checkins, workoutDates, todayStr, goals, areas }) {
   const from = routineDateAdd(todayStr, -6, 'day'), ahead = routineDateAdd(todayStr, 7, 'day');
   const inWeek = (d) => d >= from && d <= todayStr;
   const done = (todos || []).filter((t) => t.done && inWeek(t.done));
@@ -696,7 +851,20 @@ function routineWeekSummary({ todos, checkins, workoutDates, todayStr }) {
     workouts: [...new Set((workoutDates || []).filter(inWeek))].length,
     sleep: avg(vals('sleep')), energy: avg(vals('energy')),
     upcoming, billTotal: Math.round(upcoming.reduce((x, t) => x + (t.amount || 0), 0) * 100) / 100,
+    ...routineAreaWeek({ done, open, goals, areas, inWeek }),
   };
+}
+// Per area: to-dos done this week (plus habit days and milestones ticked), what's open and the
+// open goals. quiet = areas with something going on but nothing done this week.
+function routineAreaWeek({ done, open, goals, areas, inWeek }) {
+  const liveGoals = (goals || []).filter((g) => !g.done);
+  const byArea = (areas || []).map((a) => {
+    const g = liveGoals.filter((x) => x.area === a.id);
+    const habitDays = g.reduce((n, x) => n + (x.habit?.log || []).filter(inWeek).length, 0);
+    const steps = g.reduce((n, x) => n + (x.steps || []).filter((m) => m.done && inWeek(m.done)).length, 0);
+    return { id: a.id, name: a.name, color: a.color, done: done.filter((t) => t.area === a.id).length + habitDays + steps, open: open.filter((t) => t.area === a.id).length, goals: g.length };
+  });
+  return { byArea, quiet: byArea.filter((a) => a.done === 0 && (a.open > 0 || a.goals > 0)) };
 }
 // The week a review belongs to: the most recent Sunday (today, if today is Sunday). A review
 // done late, on a Monday, still counts for the weekend before and doesn't skip next Sunday's.
@@ -917,7 +1085,7 @@ function routineRuleText(r) {
 function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
   const dayN = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${todayStr}T12:00:00Z`)) / 86400000) : null);
   const pool = [
-    ...(todos || []).filter((t) => !t.done).map((t) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, group: t.group || 'should', due: t.due, fit: routineEnergyFit(t, energy) })),
+    ...(todos || []).filter((t) => !t.done).map((t) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, star: !!t.star, when: t.due ? '' : (t.when || 'week'), due: t.due, fit: routineEnergyFit(t, energy) })),
     ...(goals || []).filter((g) => !g.done).map((g) => ({ id: g.id, src: g.kind, title: g.title, mins: g.mins || ROUTINE_SUGGEST[g.kind] || 30, due: g.due })),
   ];
   const picks = [];
@@ -927,8 +1095,10 @@ function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
     if (use < ROUTINE_SUGGEST.minUse) continue;
     let score = { todo: 2, win: 1.8, short: 1.2, long: 1 }[p.src] || 1;
     const why = [use < p.mins ? `${routineSpan(use)} of it fits` : `fits in ${routineSpan(use)}`];
-    // Must-do to-dos get a lift, could-do ones drop a little; energy matches today's check-in.
-    if (p.group === 'must') { score += 1.5; why.push('must do'); } else if (p.group === 'could') score -= 0.5;
+    // Starred to-dos get a lift, Today ones a smaller one, Someday ones drop a little;
+    // energy matches today's check-in.
+    if (p.star) { score += 1.5; why.push('starred'); }
+    if (p.when === 'today') { score += 1; why.push('for today'); } else if (p.when === 'someday') score -= 0.5;
     if (p.fit === 'fits') { score += 1; why.push(energy <= CHECKIN_LOW_ENERGY ? 'easy on a low-energy day' : 'good use of high energy'); }
     else if (p.fit === 'heavy') { score -= 1.5; why.push('hard on a low-energy day'); }
     const dd = dayN(p.due);
@@ -19592,12 +19762,14 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   const [goals, setGoalsRaw] = useState([]);
   const [todos, setTodosRaw] = useState([]);
   const [notes, setNotesRaw] = useState([]);
+  const [areas, setAreasRaw] = useState(() => routineAreasClean(null));
   const [editTpl, setEditTpl] = useState(null);
   useEffect(() => {
     let on = true;
     (async () => {
-      const [st, g, t, nt] = await Promise.all([storage.get('routine:state'), storage.get('routine:goals'), storage.get('routine:todos'), storage.get('routine:notes')]);
+      const [st, g, t, nt, ar] = await Promise.all([storage.get('routine:state'), storage.get('routine:goals'), storage.get('routine:todos'), storage.get('routine:notes'), storage.get('routine:areas')]);
       if (!on) return;
+      setAreasRaw(routineAreasClean(ar));
       const clean = routineStateClean(st);
       setStateRaw(clean); if (!st || !st.wakeRow) await storage.set('routine:state', clean);
       setGoalsRaw(routineGoalsClean(g)); setTodosRaw(routineTodosClean(t));
@@ -19611,6 +19783,19 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   const setGoals = (fn) => setGoalsRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:goals', next); return next; });
   const setTodos = (fn) => setTodosRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:todos', next); return next; });
   const setNotes = (fn) => setNotesRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:notes', next); return next; });
+  const setAreas = (fn) => setAreasRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:areas', next); return next; });
+  // Ticking a to-do; one that came from a goal's next step moves that goal on.
+  const tickTodo = (id, when) => {
+    const t = todos.find((x) => x.id === id);
+    setTodos((cur) => routineTodoTick(cur, id, when));
+    if (t && !t.done && t.goal) setGoals((cur) => routineGoalTodoDone(cur, t, when));
+  };
+  const addGoalTodo = (g) => {
+    const t = routineGoalTodo(g, today());
+    if (!t) return;
+    setTodos((cur) => [...cur, t]);
+    setGoals((cur) => cur.map((x) => (x.id === g.id ? { ...x, nextTodo: t.id } : x)));
+  };
   if (!state) return <div className="text-stone-500 text-sm py-10 text-center">Loading your day…</div>;
   return (
     <div data-day-view>
@@ -19620,14 +19805,14 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
             className={`-mb-px pb-2 pt-0.5 text-[13px] border-b-2 ${view === id ? 'border-amber-400 text-stone-50 font-semibold' : 'border-transparent text-stone-500'}`}>{text}</button>
         ))}
       </div>
-      {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} notes={notes} setNotes={setNotes} goTab={goTab} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
-      {view === 'goals' && <DayGoalsNotes notes={notes} setNotes={setNotes} goals={goals} setGoals={setGoals} />}
+      {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} tickTodo={tickTodo} areas={areas} setAreas={setAreas} notes={notes} setNotes={setNotes} goTab={goTab} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
+      {view === 'goals' && <DayGoalsNotes notes={notes} setNotes={setNotes} goals={goals} setGoals={setGoals} areas={areas} todos={todos} addGoalTodo={addGoalTodo} />}
       {view === 'routines' && <DayRoutines state={state} setState={setState} editTpl={editTpl} setEditTpl={setEditTpl} />}
     </div>
   );
 }
 
-function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, notes, setNotes, goTab, onEdit }) {
+function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, tickTodo, areas, setAreas, notes, setNotes, goTab, onEdit }) {
   const isToday = date === today();
   const [log, setLogRaw] = useState(null);
   const [linked, setLinked] = useState({ meals: {}, workout: null, supps: false, suppN: '', sizes: {} });
@@ -19822,7 +20007,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const lateTotal = (L.delays || []).reduce((t, d2) => t + (d2.mins || 0), 0);
   const pick = (blockId, ids, on) => saveLog((cur) => { const p = { ...(cur.picks || {}) }; const l = new Set(p[blockId] || []); for (const id of ids) { if (on) l.add(id); else l.delete(id); } p[blockId] = [...l]; return { ...cur, picks: p }; });
   const finish = (sid, src) => {
-    if (src === 'todo') setTodos((cur) => routineTodoTick(cur, sid, date));
+    if (src === 'todo') tickTodo(sid, date);
     else setGoals((cur) => cur.map((g) => (g.id === sid ? { ...g, done: g.done ? undefined : date } : g)));
   };
   const addAlt = (itemId) => {
@@ -20195,9 +20380,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
 
       {!timed.some((x) => x.kind === 'supps' && !x.skipped) && <SupplementsCard date={date} onChange={suppSet} />}
       {(reviewOpen || (date === today() && new Date(`${date}T12:00:00Z`).getUTCDay() === 0 && reviewDone != null && reviewDone !== routineReviewWeek(date))) && (
-        <WeekReviewCard todos={todos} setTodos={setTodos} date={date} checkins={ck.map} onDone={() => { const wk = routineReviewWeek(date); storage.set('routine:review', { week: wk, at: Date.now() }); setReviewDone(wk); setReviewOpen(false); }} onClose={reviewOpen ? () => setReviewOpen(false) : null} />
+        <WeekReviewCard todos={todos} setTodos={setTodos} date={date} checkins={ck.map} goals={goals} areas={areas} onDone={() => { const wk = routineReviewWeek(date); storage.set('routine:review', { week: wk, at: Date.now() }); setReviewDone(wk); setReviewOpen(false); }} onClose={reviewOpen ? () => setReviewOpen(false) : null} />
       )}
-      <DayTodos todos={todos} setTodos={setTodos} date={date} open={todoOpen} setOpen={setTodoOpen} energy={ci?.energy} onReview={() => setReviewOpen(true)} />
+      <DayTodos todos={todos} setTodos={setTodos} tickTodo={tickTodo} areas={areas} setAreas={setAreas} goals={goals} date={date} open={todoOpen} setOpen={setTodoOpen} energy={ci?.energy} onReview={() => setReviewOpen(true)} />
 
       {showReview && (
         <details className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2.5 mb-4" data-day-review>
@@ -20271,7 +20456,7 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
   }
   const m = bodyGoals?.macros?.[dayType] || bodyGoals?.macros?.rest;
   const nEx = calendarDone(session, null).total;
-  const openTodos = routineTodoGroups(todos).flatMap((g) => g.items); // must-dos first
+  const openTodos = routineTodoFocus(todos, date); // starred first
   const rough = checkinRough(ci, goal);
   const top = (streaks || []).filter((r) => r.n > 0).sort((a, b) => b.n - a.n).slice(0, 4);
   const line = (Icon, tone, text, action) => (
@@ -20333,7 +20518,7 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
 
 // The Sunday review: the week behind, the week ahead, and what to carry. Shows on Sundays
 // until you finish it, and any day from the to-do list's "Weekly review" link.
-function WeekReviewCard({ todos, setTodos, date, checkins, onDone, onClose }) {
+function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone, onClose }) {
   const [workoutDates, setWorkoutDates] = useState(null);
   useEffect(() => {
     let on = true;
@@ -20348,20 +20533,16 @@ function WeekReviewCard({ todos, setTodos, date, checkins, onDone, onClose }) {
     })().catch(() => on && setWorkoutDates([]));
     return () => { on = false; };
   }, [date]);
-  const w = routineWeekSummary({ todos, checkins, workoutDates: workoutDates || [], todayStr: date });
-  const setGroup = (id, group) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean({ ...x, group }) : x)));
-  const must = w.open.filter((t) => t.group === 'must');
+  const w = routineWeekSummary({ todos, checkins, workoutDates: workoutDates || [], todayStr: date, goals, areas });
+  const setTodo = (id, fn) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean(fn({ ...x })) || x : x)));
+  const starred = w.open.filter((t) => t.star);
   const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[10px] text-stone-500">{label}</div></div>;
-  const groupBtns = (t) => (
-    <span className="flex gap-1 shrink-0">
-      {ROUTINE_TODO_GROUPS.map(([k, label]) => <button key={k} onClick={() => setGroup(t.id, k)} aria-pressed={(t.group || 'should') === k} aria-label={`${label}: ${t.text}`} className={`text-[10px] rounded px-1.5 py-0.5 border ${(t.group || 'should') === k ? TODO_TONE[k].chip : 'border-stone-700 text-stone-500'}`}>{label.split(' ')[0]}</button>)}
-    </span>
-  );
+  const starBtn = (t) => <button onClick={() => setTodo(t.id, (x) => ({ ...x, star: !x.star }))} aria-pressed={!!t.star} aria-label={`${t.star ? 'Unstar' : 'Star'} ${t.text}`} data-week-review-star className={`shrink-0 p-1 ${t.star ? 'text-amber-300' : 'text-stone-600'}`}><Star size={14} fill={t.star ? 'currentColor' : 'none'} /></button>;
   return (
     <div className="rounded-xl border border-violet-400/40 bg-violet-400/5 p-3 mb-3" data-week-review>
       <div className="flex items-center gap-2 mb-2">
         <IcReview size={15} className="text-violet-300 shrink-0" />
-        <span className="flex-1"><span className="block text-[13px] text-stone-100">Weekly review</span><span className="block text-[11px] text-stone-500">About 10 minutes: look back, look ahead, pick your must-dos</span></span>
+        <span className="flex-1"><span className="block text-[13px] text-stone-100">Weekly review</span><span className="block text-[11px] text-stone-500">About 10 minutes: look back, look ahead, star what matters</span></span>
         {onClose && <button onClick={onClose} aria-label="Close weekly review" className="text-stone-500 p-1"><X size={15} /></button>}
       </div>
       <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1">1 · The last 7 days</div>
@@ -20369,99 +20550,159 @@ function WeekReviewCard({ todos, setTodos, date, checkins, onDone, onClose }) {
         {stat(w.done.length, w.done.length === 1 ? 'to-do done' : 'to-dos done')}{stat(workoutDates ? w.workouts : null, w.workouts === 1 ? 'workout' : 'workouts')}{stat(w.sleep, 'avg sleep h')}{stat(w.energy, 'avg energy')}
       </div>
       {w.done.length > 0 && <div className="text-[12px] text-stone-400 leading-snug mb-2">Done: {w.done.map((t) => t.text).join(', ')}.</div>}
-      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">2 · Coming due in the next 7 days</div>
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">2 · Your areas this week</div>
+      {w.byArea.some((a) => a.done || a.open || a.goals) ? (
+        <div className="mb-1" data-week-review-areas>
+          <div className="flex flex-wrap gap-1 mb-1">
+            {w.byArea.filter((a) => a.done || a.open || a.goals).map((a) => (
+              <span key={a.id} className="text-[11px] rounded-full px-2 py-0.5 border" style={{ borderColor: `rgb(${todoAreaRgb(a.color)} / 0.5)`, color: `rgb(${todoAreaRgb(a.color)})` }} data-week-review-area={a.id}>{a.name} · {a.done} done</span>
+            ))}
+          </div>
+          {w.quiet.length > 0
+            ? <div className="text-[12px] text-amber-200 leading-snug" data-week-review-quiet>Nothing done for {todoList(w.quiet.map((a) => a.name))} this week. Pick one small thing for {w.quiet.length === 1 ? 'it' : 'each'}, or decide it can wait.</div>
+            : <div className="text-[12px] text-stone-500">Every area with something going on got some attention.</div>}
+        </div>
+      ) : <div className="text-[12px] text-stone-500 mb-1">Give to-dos and goals an area and this shows where your week went.</div>}
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">3 · Coming due in the next 7 days</div>
       {w.upcoming.length ? (
         <div className="space-y-1 mb-1" data-week-review-upcoming>
           {w.upcoming.map((t) => { const d = routineTodoDue(t, date); return <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="flex-1 min-w-0 truncate text-stone-200">{t.text}</span>{Number(t.amount) > 0 && <span className="mono text-stone-300">{todoMoney(Number(t.amount))}</span>}<span className={`mono text-[10px] border rounded px-1 ${TODO_DUE_TONE[d.tone]}`}>{d.text}</span></div>; })}
           {w.billTotal > 0 && <div className="text-[12px] text-stone-300 pt-1 border-t border-stone-800" data-week-review-bills>Bills due: <span className="mono">{todoMoney(w.billTotal)}</span></div>}
         </div>
       ) : <div className="text-[12px] text-stone-500 mb-1">Nothing with a due date. Give bills and deadlines a due date (tap a to-do) and they show here.</div>}
-      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">3 · Stuck for a week or more</div>
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">4 · Stuck for a week or more</div>
       {w.stale.length ? (
         <div className="space-y-1.5 mb-1" data-week-review-stale>
-          <div className="text-[11px] text-stone-500 leading-snug">Make it a must-do, push it to could-do, or drop it. Dropping is fine.</div>
-          {w.stale.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="flex-1 min-w-0 text-stone-200 leading-snug">{t.text} <span className="text-stone-500 whitespace-nowrap">· {t.age} days</span></span>{groupBtns(t)}<button onClick={() => setTodos((cur) => cur.filter((x) => x.id !== t.id))} aria-label={`Drop ${t.text}`} className="text-[10px] text-rose-300 border border-rose-400/40 rounded px-1.5 py-0.5">Drop</button></div>)}
+          <div className="text-[11px] text-stone-500 leading-snug">Star it, move it to Someday, or drop it. Dropping is fine.</div>
+          {w.stale.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="flex-1 min-w-0 text-stone-200 leading-snug">{t.text} <span className="text-stone-500 whitespace-nowrap">· {t.age} days</span></span>{starBtn(t)}<button onClick={() => setTodo(t.id, (x) => ({ ...x, when: 'someday' }))} aria-pressed={!t.due && t.when === 'someday'} className={`text-[10px] rounded px-1.5 py-0.5 border ${!t.due && t.when === 'someday' ? 'border-sky-400/60 text-sky-200' : 'border-stone-700 text-stone-400'}`}>Someday</button><button onClick={() => setTodos((cur) => cur.filter((x) => x.id !== t.id))} aria-label={`Drop ${t.text}`} className="text-[10px] text-rose-300 border border-rose-400/40 rounded px-1.5 py-0.5">Drop</button></div>)}
         </div>
       ) : <div className="text-[12px] text-stone-500 mb-1">Nothing has sat on your list for a week.</div>}
-      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">4 · Pick up to 3 must-dos for this week</div>
-      <div className={`text-[11px] mb-1 ${must.length > 3 ? 'text-amber-300' : 'text-stone-500'}`} data-week-review-must>{must.length} must-do{must.length === 1 ? '' : 's'} now{must.length > 3 ? '. More than 3 and none of them stand out: move some down.' : '.'}</div>
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">5 · Star up to 3 for this week</div>
+      <div className={`text-[11px] mb-1 ${starred.length > 3 ? 'text-amber-300' : 'text-stone-500'}`} data-week-review-starred>{starred.length} starred{starred.length > 3 ? '. More than 3 and none of them stand out: unstar some.' : '.'}</div>
       {w.open.length ? (
         <div className="space-y-1 mb-2 max-h-56 overflow-y-auto">
-          {w.open.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className={`w-1.5 h-1.5 rounded-full shrink-0 ${TODO_TONE[t.group || 'should'].dot}`} /><span className="flex-1 min-w-0 truncate text-stone-200">{t.text}</span>{groupBtns(t)}</div>)}
+          {w.open.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: `rgb(${todoAreaRgb(areas.find((a) => a.id === t.area)?.color)})` }} /><span className="flex-1 min-w-0 truncate text-stone-200">{t.text}</span>{starBtn(t)}</div>)}
         </div>
       ) : <div className="text-[12px] text-stone-500 mb-2">Your list is empty.</div>}
       <button onClick={onDone} data-week-review-done className="w-full mt-1 rounded-md bg-violet-400/90 text-stone-950 text-[13px] font-semibold py-2">Finish review</button>
     </div>
   );
 }
-// Colours for the to-do groups and due labels.
-const TODO_TONE = {
-  must: { dot: 'bg-rose-400', bar: 'border-l-rose-400', text: 'text-rose-300', chip: 'border-rose-400/60 bg-rose-400/10 text-rose-200' },
-  should: { dot: 'bg-amber-400', bar: 'border-l-amber-400', text: 'text-amber-300', chip: 'border-amber-400/60 bg-amber-400/10 text-amber-200' },
-  could: { dot: 'bg-sky-400', bar: 'border-l-sky-400', text: 'text-sky-300', chip: 'border-sky-400/60 bg-sky-400/10 text-sky-200' },
-};
+// Colours for due labels; area colours come from ROUTINE_COLORS.
 const TODO_DUE_TONE = { over: 'text-rose-300 border-rose-400/50', soon: 'text-amber-300 border-amber-400/50', later: 'text-stone-400 border-stone-700' };
+const todoAreaRgb = (color) => (ROUTINE_COLORS.find(([k]) => k === color) || ROUTINE_COLORS[0])[1];
+const todoList = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+const TODO_WHERE_ICON = { phone: IcPhone, computer: IcLaptop, errand: IcCar, home: IcHome };
 const todoRepeatText = (r) => (r ? (r.n === 1 ? { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' }[r.unit] : `every ${r.n} ${r.unit}s`) : '');
 const todoMoney = (v) => `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-function DayTodos({ todos, setTodos, date, open = true, setOpen, energy, onReview }) {
+// Chips to pick an area, a place, a length, a when and a star. Used when adding and editing.
+function TodoPickers({ v, set, areas, dueSet }) {
+  const chip = (on) => `text-[11px] rounded-full px-2.5 py-1 border ${on ? 'border-stone-300 bg-stone-700 text-stone-50' : 'border-stone-700 text-stone-400'}`;
+  const row = (label, children) => <div className="flex items-start gap-2"><span className="w-14 shrink-0 pt-1 text-[11px] text-stone-500">{label}</span><div className="flex flex-wrap gap-1 flex-1 min-w-0">{children}</div></div>;
+  const toggle = (k, val) => set(v[k] === val ? { ...v, [k]: undefined } : { ...v, [k]: val });
+  return (
+    <div className="space-y-1.5" data-todo-pickers>
+      {row('Area', areas.map((a) => {
+        const on = v.area === a.id, rgb = todoAreaRgb(a.color);
+        return <button key={a.id} onClick={() => toggle('area', a.id)} aria-pressed={on} data-todo-pick-area={a.id} className="text-[11px] rounded-full px-2.5 py-1 border" style={on ? { background: `rgb(${rgb} / 0.18)`, borderColor: `rgb(${rgb})`, color: `rgb(${rgb})` } : { borderColor: `rgb(${rgb} / 0.35)`, color: 'rgb(168 162 158)' }}>{a.name}</button>;
+      }))}
+      {row('Where', ROUTINE_WHERE.map(([k, label]) => { const Ic = TODO_WHERE_ICON[k]; return <button key={k} onClick={() => toggle('where', k)} aria-pressed={v.where === k} data-todo-pick-where={k} className={`${chip(v.where === k)} inline-flex items-center gap-1`}><Ic size={11} />{label}</button>; }))}
+      {row('How long', ROUTINE_LENGTHS.map((m) => <button key={m} onClick={() => toggle('mins', m)} aria-pressed={v.mins === m} data-todo-pick-mins={m} className={chip(v.mins === m)}>{m >= 120 ? '2h+' : routineSpan(m)}</button>))}
+      {row('When', dueSet
+        ? <span className="text-[11px] text-stone-500 pt-1">Set by the due date</span>
+        : ROUTINE_WHEN.map(([k, label]) => <button key={k} onClick={() => toggle('when', k)} aria-pressed={(v.when || 'week') === k} data-todo-pick-when={k} className={chip((v.when || 'week') === k)}>{label}</button>))}
+      {row('', <button onClick={() => set({ ...v, star: !v.star })} aria-pressed={!!v.star} data-todo-pick-star className={`${chip(!!v.star)} inline-flex items-center gap-1`}><Star size={11} className={v.star ? 'text-amber-300' : ''} fill={v.star ? 'currentColor' : 'none'} /> {v.star ? 'Starred for this week' : 'Star for this week'}</button>)}
+    </div>
+  );
+}
+// Edit your life areas: rename, recolour, add, remove.
+function TodoAreasEditor({ areas, setAreas, onClose }) {
+  const [name, setName] = useState('');
+  const add = () => { const a = routineAreaNew(areas, name); if (a) { setAreas([...areas, a]); setName(''); } };
+  return (
+    <div className="rounded-lg border border-stone-800 bg-stone-950/60 p-2 mb-2 space-y-1.5" data-todo-areas-edit>
+      {areas.map((a, i) => (
+        <div key={a.id} className="flex items-center gap-1.5">
+          <button onClick={() => { const at = ROUTINE_COLORS.findIndex(([k]) => k === a.color); setAreas(areas.map((x) => (x.id === a.id ? { ...x, color: ROUTINE_COLORS[(at + 1) % ROUTINE_COLORS.length][0] } : x))); }} aria-label={`Change ${a.name} colour`} className="w-6 h-6 rounded-full shrink-0 border border-stone-700" style={{ background: `rgb(${todoAreaRgb(a.color)})` }} />
+          <input value={a.name} onChange={(e) => setAreas(areas.map((x) => (x.id === a.id ? { ...x, name: e.target.value } : x)))} onBlur={() => setAreas(areas.map((x) => (x.id === a.id ? { ...x, name: x.name.trim() || 'Area' } : x)))} aria-label="Area name" className={`${DAY_FIELD_FIT} flex-1 text-[13px] py-1`} />
+          <button onClick={() => setAreas(areas.filter((x) => x.id !== a.id))} aria-label={`Remove ${a.name}`} className="text-stone-500 p-1"><Trash2 size={13} /></button>
+        </div>
+      ))}
+      <div className="flex gap-1.5">
+        <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="New area, e.g. Side gig" aria-label="New area" data-todo-area-new className={`${DAY_FIELD_FIT} flex-1 text-[13px] py-1`} />
+        <button onClick={add} className="px-3 rounded-md bg-stone-800 text-stone-200 text-[12px]">Add</button>
+      </div>
+      <div className="flex justify-between items-center"><span className="text-[11px] text-stone-500">Tap a dot to change its colour. Removing an area leaves its to-dos under No area.</span><button onClick={onClose} className="text-[12px] text-stone-300 underline underline-offset-2 shrink-0 ml-2">Done</button></div>
+    </div>
+  );
+}
+function DayTodos({ todos, setTodos, tickTodo, date, open = true, setOpen, energy, onReview, areas, setAreas, goals }) {
   const [text, setText] = useState('');
-  const [newGroup, setNewGroup] = useState('should');
+  const [draft, setDraft] = useState({});
   const [editId, setEditId] = useState(null);
   const [showDone, setShowDone] = useState(false);
+  const [view, setViewRaw] = useState('area');
+  const [areasEdit, setAreasEdit] = useState(false);
+  useEffect(() => { storage.get('ui:todoView').then((v) => { if (ROUTINE_VIEWS.some(([k]) => k === v)) setViewRaw(v); }); }, []);
+  const setView = (v) => { setViewRaw(v); storage.set('ui:todoView', v); };
   const openList = todos.filter((t) => !t.done), doneList = todos.filter((t) => t.done);
-  const groups = routineTodoGroups(todos);
+  const areaIds = areas.map((a) => a.id), areaOf = (id) => areas.find((a) => a.id === id);
+  const sections = routineTodoSections(todos, view, areas, date);
   const lowDay = energy >= 1 && energy <= CHECKIN_LOW_ENERGY, highDay = energy >= 4;
   const add = () => {
     const t = text.trim(); if (!t) return;
-    const m = /\s+~?(\d{1,3})\s*m(?:in)?$/i.exec(t);
-    setTodos((cur) => [...cur, routineTodoClean({ text: m ? t.slice(0, m.index).trim() : t, ...(m ? { mins: +m[1] } : {}), group: newGroup, added: date })]);
-    setText('');
+    const m = /\s+~?(\d{1,3})\s*m(?:in)?$/i.exec(t); // "Call dentist 15m" still sets the length
+    setTodos((cur) => [...cur, routineTodoClean({ ...draft, text: m ? t.slice(0, m.index).trim() : t, ...(m ? { mins: +m[1] } : {}), added: date })]);
+    setText(''); setDraft({ area: draft.area, where: draft.where, when: draft.when }); // keep the place and area for the next one
   };
   const edit = (id, fn) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean(fn({ ...x })) || x : x)));
   // While typing, keep the raw text (spaces, "12."); tidy it when the field loses focus.
   const editRaw = (id, k, v) => setTodos((cur) => cur.map((x) => (x.id === id ? { ...x, [k]: v } : x)));
   const tidy = (id, fallback) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean(x) || { ...x, text: fallback } : x)));
   if (!open) {
-    const must = groups[0].items.length;
+    const stars = openList.filter((t) => t.star).length;
     return (
       <button onClick={() => setOpen(true)} aria-expanded={false} data-day-todos="closed" className="w-full mb-3 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2.5 flex items-center gap-2 text-left">
         <ListTodo size={14} className="text-amber-400 shrink-0" /><span className="text-[13px] text-stone-100">To-do</span>
-        <span className="flex-1 min-w-0 truncate text-[12px] text-stone-500">{openList.length ? groups.flatMap((g) => g.items).map((t) => t.text).join(' · ') : 'Nothing on it'}</span>
-        {must > 0 && <span className="mono text-[11px] text-rose-300 shrink-0" data-day-todos-must>{must} must</span>}
+        <span className="flex-1 min-w-0 truncate text-[12px] text-stone-500">{openList.length ? routineTodoFocus(todos, date).map((t) => t.text).join(' · ') : 'Nothing on it'}</span>
+        {stars > 0 && <span className="mono text-[11px] text-amber-300 shrink-0 inline-flex items-center gap-0.5" data-day-todos-stars><Star size={11} fill="currentColor" />{stars}</span>}
         <span className="mono text-[12px] text-stone-400 shrink-0">{openList.length}</span><ChevronDown size={14} className="text-stone-600 shrink-0" />
       </button>
     );
   }
   const chip = (on, tone) => `text-[11px] rounded-full px-2.5 py-1 border ${on ? tone : 'border-stone-700 text-stone-400'}`;
+  const key = (t) => routineTodoKey(t, view, date, areaIds);
   const row = (t, i, list) => {
-    const due = routineTodoDue(t, date), fit = routineEnergyFit(t, energy), g = t.group || 'should', isEdit = editId === t.id;
+    const due = routineTodoDue(t, date), fit = routineEnergyFit(t, energy), isEdit = editId === t.id, a = areaOf(t.area), rgb = a ? todoAreaRgb(a.color) : null;
+    const WIc = t.where ? TODO_WHERE_ICON[t.where] : null, goal = t.goal ? (goals || []).find((g) => g.id === t.goal) : null;
     return (
-      <div key={t.id} className={`border-l-2 ${TODO_TONE[g].bar} pl-2 py-1`} data-day-todo={t.id} data-day-todo-group={g}>
+      <div key={t.id} className="border-l-2 pl-2 py-1" style={{ borderLeftColor: rgb ? `rgb(${rgb})` : 'rgb(68 64 60)' }} data-day-todo={t.id} data-day-todo-area={t.area || ''}>
         <div className="flex items-center gap-2">
-          <button onClick={() => setTodos((cur) => routineTodoTick(cur, t.id, date))} role="checkbox" aria-checked={false} aria-label={`${t.text} done`} className="w-5 h-5 rounded border border-stone-600 shrink-0" />
+          <button onClick={() => tickTodo(t.id, date)} role="checkbox" aria-checked={false} aria-label={`${t.text} done`} className="w-5 h-5 rounded border border-stone-600 shrink-0" />
           <button onClick={() => setEditId(isEdit ? null : t.id)} aria-expanded={isEdit} data-day-todo-edit className="flex-1 min-w-0 text-left">
             <span className="block text-[13px] text-stone-100 truncate">{t.text}</span>
-            {(due || Number(t.amount) > 0 || t.repeat || t.energy || t.mins) && (
-              <span className="flex flex-wrap items-center gap-1 mt-0.5">
-                {due && <span className={`mono text-[10px] border rounded px-1 ${TODO_DUE_TONE[due.tone]}`} data-day-todo-due={due.tone}>{due.text}</span>}
-                {Number(t.amount) > 0 && <span className="mono text-[10px] text-stone-300 border border-stone-700 rounded px-1" data-day-todo-amount>{todoMoney(Number(t.amount))}</span>}
-                {t.repeat && <span className="mono text-[10px] text-stone-400 inline-flex items-center gap-0.5"><IcRepeat size={10} />{todoRepeatText(t.repeat)}</span>}
-                {t.energy && <span className={`text-[10px] inline-flex items-center gap-0.5 rounded px-1 border ${fit === 'fits' ? 'text-emerald-300 border-emerald-400/50' : fit === 'heavy' ? 'text-stone-500 border-stone-700' : 'text-stone-400 border-stone-700'}`} data-day-todo-energy={t.energy} data-day-todo-fit={fit || ''}>{t.energy === 'low' ? <IcBatteryLow size={11} /> : <IcBatteryFull size={11} />}{t.energy === 'low' ? 'low energy' : 'high energy'}</span>}
-                {t.mins && <span className="mono text-[10px] text-stone-500">{routineSpan(t.mins)}</span>}
-              </span>
-            )}
+            <span className="flex flex-wrap items-center gap-1 mt-0.5">
+              {a && view !== 'area' && <span className="text-[10px]" style={{ color: `rgb(${rgb})` }}>{a.name}</span>}
+              {WIc && view !== 'where' && <span className="text-[10px] text-stone-400 inline-flex items-center gap-0.5"><WIc size={10} />{ROUTINE_WHERE.find(([k]) => k === t.where)[1]}</span>}
+              {t.mins && <span className="mono text-[10px] text-stone-500">{routineSpan(t.mins)}</span>}
+              {!t.due && t.when && t.when !== 'week' && view !== 'when' && <span className="text-[10px] text-stone-400">{t.when === 'today' ? 'today' : 'someday'}</span>}
+              {due && <span className={`mono text-[10px] border rounded px-1 ${TODO_DUE_TONE[due.tone]}`} data-day-todo-due={due.tone}>{due.text}</span>}
+              {Number(t.amount) > 0 && <span className="mono text-[10px] text-stone-300 border border-stone-700 rounded px-1" data-day-todo-amount>{todoMoney(Number(t.amount))}</span>}
+              {t.repeat && <span className="mono text-[10px] text-stone-400 inline-flex items-center gap-0.5"><IcRepeat size={10} />{todoRepeatText(t.repeat)}</span>}
+              {t.energy && <span className={`text-[10px] inline-flex items-center gap-0.5 rounded px-1 border ${fit === 'fits' ? 'text-emerald-300 border-emerald-400/50' : fit === 'heavy' ? 'text-stone-500 border-stone-700' : 'text-stone-400 border-stone-700'}`} data-day-todo-energy={t.energy} data-day-todo-fit={fit || ''}>{t.energy === 'low' ? <IcBatteryLow size={11} /> : <IcBatteryFull size={11} />}{t.energy === 'low' ? 'low energy' : 'high energy'}</span>}
+              {goal && <span className="text-[10px] text-violet-300 inline-flex items-center gap-0.5"><Target size={10} />{goal.title}</span>}
+            </span>
           </button>
+          <button onClick={() => edit(t.id, (x) => ({ ...x, star: !x.star }))} aria-pressed={!!t.star} aria-label={`${t.star ? 'Unstar' : 'Star'} ${t.text}`} data-day-todo-star className={`shrink-0 p-1 ${t.star ? 'text-amber-300' : 'text-stone-600'}`}><Star size={15} fill={t.star ? 'currentColor' : 'none'} /></button>
           {list.length > 1 && <>
-            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, -1))} disabled={i === 0} aria-label={`Move ${t.text} up`} data-day-todo-up className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowUp size={14} /></button>
-            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, 1))} disabled={i === list.length - 1} aria-label={`Move ${t.text} down`} data-day-todo-down className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowDown size={14} /></button>
+            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, -1, key))} disabled={i === 0} aria-label={`Move ${t.text} up`} data-day-todo-up className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowUp size={14} /></button>
+            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, 1, key))} disabled={i === list.length - 1} aria-label={`Move ${t.text} down`} data-day-todo-down className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowDown size={14} /></button>
           </>}
         </div>
         {isEdit && (
           <div className="mt-2 mb-1 ml-7 space-y-2 text-[12px]" data-day-todo-panel>
             <input value={t.text} onChange={(e) => editRaw(t.id, 'text', e.target.value)} onBlur={() => tidy(t.id, 'To-do')} aria-label="To-do text" className={`${DAY_FIELD_FIT} w-full text-[13px]`} />
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Group">
-              {ROUTINE_TODO_GROUPS.map(([k, label]) => <button key={k} onClick={() => edit(t.id, (x) => ({ ...x, group: k }))} aria-pressed={g === k} data-day-todo-set-group={k} className={chip(g === k, TODO_TONE[k].chip)}>{label}</button>)}
-            </div>
+            <TodoPickers v={t} set={(nv) => edit(t.id, () => { const y = { ...nv }; for (const k of ['area', 'where', 'mins', 'when']) if (y[k] === undefined) delete y[k]; return y; })} areas={areas} dueSet={!!t.due} />
             <div className="flex flex-wrap gap-1" role="group" aria-label="Energy it takes">
               {[['', 'Any energy'], ...ROUTINE_TODO_ENERGY].map(([k, label]) => <button key={k || 'any'} onClick={() => edit(t.id, (x) => { const y = { ...x }; if (k) y.energy = k; else delete y.energy; return y; })} aria-pressed={(t.energy || '') === k} data-day-todo-set-energy={k || 'any'} className={chip((t.energy || '') === k, 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200')}>{label}</button>)}
             </div>
@@ -20474,16 +20715,27 @@ function DayTodos({ todos, setTodos, date, open = true, setOpen, energy, onRevie
               <select value={t.repeat ? `${t.repeat.n}:${t.repeat.unit}` : ''} onChange={(e) => edit(t.id, (x) => { const y = { ...x }; const v = e.target.value; if (!v) delete y.repeat; else { const [n, unit] = v.split(':'); y.repeat = { n: +n, unit }; if (!y.due) y.due = date; } return y; })} data-day-todo-set-repeat className={`${DAY_FIELD_FIT} text-[12px] py-1`}>
                 <option value="">Never</option>
                 {[['1:day', 'Every day'], ['1:week', 'Every week'], ['2:week', 'Every 2 weeks'], ['1:month', 'Every month'], ['3:month', 'Every 3 months'], ['6:month', 'Every 6 months'], ['1:year', 'Every year']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                {t.repeat && ![ '1:day', '1:week', '2:week', '1:month', '3:month', '6:month', '1:year'].includes(`${t.repeat.n}:${t.repeat.unit}`) && <option value={`${t.repeat.n}:${t.repeat.unit}`}>{todoRepeatText(t.repeat)}</option>}
+                {t.repeat && !['1:day', '1:week', '2:week', '1:month', '3:month', '6:month', '1:year'].includes(`${t.repeat.n}:${t.repeat.unit}`) && <option value={`${t.repeat.n}:${t.repeat.unit}`}>{todoRepeatText(t.repeat)}</option>}
               </select>
             </div>
-            {t.repeat && <div className="text-[11px] text-stone-500 leading-snug">When you tick it off, the next one goes on your list, due {todoRepeatText(t.repeat).replace('every ', 'every ')} after this one{t.due ? ` (${routineDateAdd(t.due, t.repeat.n, t.repeat.unit)})` : ''}.</div>}
+            {t.repeat && <div className="text-[11px] text-stone-500 leading-snug">When you tick it off, the next one goes on your list, due {todoRepeatText(t.repeat)} after this one{t.due ? ` (${routineDateAdd(t.due, t.repeat.n, t.repeat.unit)})` : ''}.</div>}
+            {goal && <div className="text-[11px] text-violet-300 leading-snug">Next step for your goal "{goal.title}". Ticking it off moves the goal on.</div>}
             <div className="flex justify-between items-center">
               <button onClick={() => setEditId(null)} className="text-[12px] text-stone-300 underline underline-offset-2">Done</button>
               <button onClick={() => { setTodos((cur) => cur.filter((x) => x.id !== t.id)); setEditId(null); }} data-day-todo-delete className="text-[12px] text-rose-300 inline-flex items-center gap-1"><Trash2 size={12} /> Delete</button>
             </div>
           </div>
         )}
+      </div>
+    );
+  };
+  const sectionHead = (s) => {
+    const a = view === 'area' ? areaOf(s.k) : null, rgb = a ? todoAreaRgb(a.color) : null;
+    const Ic = view === 'where' && s.k ? TODO_WHERE_ICON[s.k] : null;
+    return (
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono mb-0.5 text-stone-400" style={rgb ? { color: `rgb(${rgb})` } : undefined}>
+        {view === 'area' && <span className="w-2 h-2 rounded-full" style={{ background: rgb ? `rgb(${rgb})` : 'rgb(87 83 78)' }} />}
+        {Ic && <Ic size={12} />}{s.label}<span className="text-stone-500">{s.items.length}</span>
       </div>
     );
   };
@@ -20494,31 +20746,40 @@ function DayTodos({ todos, setTodos, date, open = true, setOpen, energy, onRevie
         <span className="mono text-[12px] text-stone-400">{openList.length} open</span><ChevronDown size={14} className="text-stone-600 rotate-180" />
       </button>
       {(lowDay || highDay) && openList.some((t) => t.energy) && (
-        <div className={`text-[11px] leading-snug mb-2 rounded-md px-2 py-1.5 border ${lowDay ? 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200' : 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200'}`} data-day-todo-energy-note>
+        <div className="text-[11px] leading-snug mb-2 rounded-md px-2 py-1.5 border border-emerald-400/30 bg-emerald-400/5 text-emerald-200" data-day-todo-energy-note>
           {lowDay ? `Low energy today (${energy}/5 at check-in). The low-energy to-dos are marked green; leave the heavy ones for a better day if they can wait.` : `Good energy today (${energy}/5). The high-energy to-dos are marked green: a good day for them.`}
         </div>
       )}
-      <div className="flex gap-1 mb-1.5" role="group" aria-label="Group for new to-dos">
-        {ROUTINE_TODO_GROUPS.map(([k, label]) => <button key={k} onClick={() => setNewGroup(k)} aria-pressed={newGroup === k} data-day-todo-new-group={k} className={chip(newGroup === k, TODO_TONE[k].chip)}>{label}</button>)}
-      </div>
-      <div className="flex gap-1.5 mb-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Add a to-do (add 20m for its length)" aria-label="New to-do" data-day-todo-input className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px]`} />
+      <div className="flex gap-1.5 mb-1.5">
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="New to-do" aria-label="New to-do" data-day-todo-input className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px]`} />
         <button onClick={add} aria-label="Add to-do" data-day-todo-add className="shrink-0 px-3 rounded-md bg-amber-400 text-stone-950"><Plus size={16} /></button>
       </div>
-      {groups.filter((g) => g.items.length).map((g) => (
-        <div key={g.k} className="mb-2" data-day-todo-groupbox={g.k}>
-          <div className={`flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono mb-0.5 ${TODO_TONE[g.k].text}`}><span className={`w-2 h-2 rounded-full ${TODO_TONE[g.k].dot}`} />{g.label}<span className="text-stone-500">{g.items.length}</span></div>
-          {g.items.map((t, i) => row(t, i, g.items))}
+      {text.trim() && (
+        <div className="mb-2 rounded-lg border border-stone-800 bg-stone-950/50 p-2" data-day-todo-new>
+          <TodoPickers v={draft} set={setDraft} areas={areas} dueSet={false} />
+          <div className="text-[11px] text-stone-500 leading-snug mt-1.5">All optional. A length lets free-time blocks suggest it when it fits. Due dates and the rest are in the to-do once it's added: tap it.</div>
+        </div>
+      )}
+      {openList.length > 0 && (
+        <div className="ios-seg mb-2" role="tablist" aria-label="Sort to-dos by">
+          {ROUTINE_VIEWS.map(([k, label]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} data-day-todo-view={k} className={`ios-seg-item text-[12px] ${view === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{label}</button>)}
+        </div>
+      )}
+      {view === 'area' && (areasEdit ? <TodoAreasEditor areas={areas} setAreas={setAreas} onClose={() => setAreasEdit(false)} /> : openList.length > 0 && <div className="flex justify-end -mt-1 mb-1"><button onClick={() => setAreasEdit(true)} data-todo-areas-open className="text-[11px] text-stone-400 underline underline-offset-2">Edit areas</button></div>)}
+      {sections.map((s) => (
+        <div key={s.k || 'none'} className="mb-2" data-day-todo-section={s.k || 'none'}>
+          {sectionHead(s)}
+          {s.items.map((t, i) => row(t, i, s.items))}
         </div>
       ))}
-      {openList.length > 0 && <div className="text-[11px] text-stone-500 mb-1">Tap a to-do to change its group, energy, due date, amount or repeat.</div>}
+      {openList.length > 0 && <div className="text-[11px] text-stone-500 mb-1">Tap a to-do to change its area, place, length, due date, amount or repeat. ★ marks the few that matter this week.</div>}
       {doneList.length > 0 && (
         <div className="mt-1.5">
           <button onClick={() => setShowDone(!showDone)} className="text-[11px] text-stone-500 underline underline-offset-2">{showDone ? 'Hide' : 'Show'} {doneList.length} done</button>
           {showDone && <>
             {doneList.map((t) => (
               <div key={t.id} className="flex items-center gap-2 py-1">
-                <button onClick={() => setTodos((cur) => routineTodoTick(cur, t.id, date))} role="checkbox" aria-checked aria-label={`${t.text} not done`} className="w-5 h-5 rounded border bg-emerald-400 border-emerald-400 text-stone-950 flex items-center justify-center shrink-0"><Check size={12} strokeWidth={3} /></button>
+                <button onClick={() => tickTodo(t.id, date)} role="checkbox" aria-checked aria-label={`${t.text} not done`} className="w-5 h-5 rounded border bg-emerald-400 border-emerald-400 text-stone-950 flex items-center justify-center shrink-0"><Check size={12} strokeWidth={3} /></button>
                 <span className="flex-1 min-w-0 text-[13px] text-stone-500 line-through truncate">{t.text}</span>
               </div>
             ))}
@@ -20581,7 +20842,7 @@ const DayAddOpen = ({ onClick, text, data }) => (
 );
 
 // Goals & notes tab: one list at a time.
-function DayGoalsNotes({ notes, setNotes, goals, setGoals }) {
+function DayGoalsNotes({ notes, setNotes, goals, setGoals, areas, todos, addGoalTodo }) {
   const [part, setPart] = useState('notes');
   const nNotes = notes.filter((n) => n.kind === 'keep' || routineNoteOn(n, today())).length;
   const nGoals = goals.filter((g) => !g.done).length;
@@ -20592,7 +20853,7 @@ function DayGoalsNotes({ notes, setNotes, goals, setGoals }) {
           <button key={k} role="tab" aria-selected={part === k} onClick={() => setPart(k)} data-day-gn={k} className={`ios-seg-item text-[13px] ${part === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text}{n ? ` · ${n}` : ''}</button>
         ))}
       </div>
-      {part === 'notes' ? <DayNotes notes={notes} setNotes={setNotes} /> : <DayGoals goals={goals} setGoals={setGoals} />}
+      {part === 'notes' ? <DayNotes notes={notes} setNotes={setNotes} /> : <DayGoals goals={goals} setGoals={setGoals} areas={areas} todos={todos} addGoalTodo={addGoalTodo} />}
     </div>
   );
 }
@@ -20682,38 +20943,132 @@ function DayNotes({ notes, setNotes }) {
   );
 }
 
-function DayGoals({ goals, setGoals }) {
-  const [draft, setDraft] = useState({ kind: 'short', title: '', mins: '', due: '' });
+// What each way of tracking a goal does, shown when you pick it.
+const GOAL_TRACK_HELP = {
+  none: 'No numbers. Good for goals like "be more patient". Write why it matters and the next step.',
+  money: 'A target and how much you have. Shows a progress bar and, with a due date, how much a week gets you there.',
+  number: 'Any number with a start and a target: body weight, books read, pages written. Can follow your weigh-ins.',
+  habit: 'Something you do a few times a week. Tap "Did it today" and it counts the week and your streak of weeks.',
+  steps: 'A checklist of milestones. The first open one is your next step, and it can go on your to-do list.',
+};
+function GoalBar({ pct, rgb }) {
+  if (pct == null) return null;
+  return <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden mt-1"><div className="h-full rounded-full" style={{ width: `${Math.round(pct * 100)}%`, background: rgb ? `rgb(${rgb})` : 'rgb(52 211 153)' }} /></div>;
+}
+function DayGoals({ goals, setGoals, areas, todos, addGoalTodo }) {
+  const bodyComp = useBodyComp();
+  const weight = bodyComp?.weight || null;
+  const blank = { kind: 'short', title: '', mins: '', due: '', area: '', track: 'none' };
+  const [draft, setDraft] = useState(blank);
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState(null);
   const [showDone, setShowDone] = useState(false);
+  const [stepText, setStepText] = useState('');
+  const todayStr = today();
+  const areaOf = (id) => areas.find((a) => a.id === id);
   const add = () => {
     const title = draft.title.trim(); if (!title) return;
-    setGoals((cur) => [...cur, { id: routineUid('g'), kind: draft.kind, title, mins: routineMins(draft.mins), ...(draft.due ? { due: draft.due } : {}) }]);
-    setDraft({ ...draft, title: '', mins: '', due: '' });
+    const id = routineUid('g');
+    setGoals((cur) => routineGoalsClean([...cur, { id, kind: draft.kind, title, mins: draft.mins, ...(draft.due ? { due: draft.due } : {}), ...(draft.area ? { area: draft.area } : {}), track: draft.track }]));
+    setDraft({ ...blank, kind: draft.kind });
     setAdding(false);
+    setOpen(id); // straight into its details so the numbers and next step get filled in
   };
   const edit = (id, fn) => setGoals((cur) => cur.map((g) => (g.id === id ? fn({ ...g }) : g)));
+  const tidy = (id) => setGoals((cur) => routineGoalsClean(cur));
   const doneList = goals.filter((g) => g.done);
   const typed = draft.title.trim().length > 0;
+  const areaChips = (val, set) => (
+    <div className="flex flex-wrap gap-1">
+      {areas.map((a) => { const on = val === a.id, rgb = todoAreaRgb(a.color); return <button key={a.id} onClick={() => set(on ? '' : a.id)} aria-pressed={on} data-goal-area={a.id} className="text-[11px] rounded-full px-2.5 py-1 border" style={on ? { background: `rgb(${rgb} / 0.18)`, borderColor: `rgb(${rgb})`, color: `rgb(${rgb})` } : { borderColor: `rgb(${rgb} / 0.35)`, color: 'rgb(168 162 158)' }}>{a.name}</button>; })}
+    </div>
+  );
+  const trackSelect = (val, set) => (
+    <div>
+      <div className="flex flex-wrap gap-1">
+        {ROUTINE_GOAL_TRACKS.map(([k, label]) => <button key={k} onClick={() => set(k)} aria-pressed={val === k} data-goal-track={k} className={`text-[11px] rounded-full px-2.5 py-1 border ${val === k ? 'border-stone-300 bg-stone-700 text-stone-50' : 'border-stone-700 text-stone-400'}`}>{label}</button>)}
+      </div>
+      <div className="text-[11px] text-stone-500 leading-snug mt-1">{GOAL_TRACK_HELP[val || 'none']}</div>
+    </div>
+  );
   const addForm = !adding ? <DayAddOpen onClick={() => setAdding(true)} text="Add goal" data="data-day-goal-open" /> : (
-    <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-4" data-day-goal-add>
-      <div className="ios-seg mb-2" role="tablist" aria-label="Kind">
+    <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-4 space-y-2" data-day-goal-add>
+      <div className="ios-seg" role="tablist" aria-label="Kind">
         {ROUTINE_GOAL_KINDS.map(([k, text]) => <button key={k} role="tab" aria-selected={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })} data-day-goal-kind={k} className={`ios-seg-item text-[12px] ${draft.kind === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text.replace(' goals', '')}</button>)}
       </div>
-      <input autoFocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder={draft.kind === 'long' ? 'e.g. Reach 200 lb lean' : draft.kind === 'short' ? 'e.g. Finish the resume' : 'e.g. Book the dentist'} aria-label="Goal" data-day-goal-title className={DAY_FIELD} />
-      {typed && (
-        <div className="grid grid-cols-2 gap-2 mt-2">
-          <label className="block min-w-0"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={draft.mins} onChange={(e) => setDraft({ ...draft, mins: e.target.value })} placeholder={String(ROUTINE_SUGGEST[draft.kind])} data-day-goal-mins className={DAY_ROW_FIELD} /></label>
+      <input autoFocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder={draft.kind === 'long' ? 'e.g. Build a $5,000 emergency fund' : draft.kind === 'short' ? 'e.g. Finish the resume' : 'e.g. Book the dentist'} aria-label="Goal" data-day-goal-title className={DAY_FIELD} />
+      {typed && <>
+        <div><span className={DAY_LABEL}>Area</span>{areaChips(draft.area, (v) => setDraft({ ...draft, area: v }))}</div>
+        <div><span className={DAY_LABEL}>Track it as</span>{trackSelect(draft.track, (v) => setDraft({ ...draft, track: v }))}</div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block min-w-0"><span className={DAY_LABEL}>Minutes a session</span><input type="number" inputMode="numeric" value={draft.mins} onChange={(e) => setDraft({ ...draft, mins: e.target.value })} placeholder={String(ROUTINE_SUGGEST[draft.kind])} data-day-goal-mins className={DAY_ROW_FIELD} /></label>
           <label className="block min-w-0"><span className={DAY_LABEL}>Due</span><input type="date" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} data-day-goal-due className={DAY_ROW_FIELD} /></label>
         </div>
-      )}
-      <div className="flex justify-end gap-2 mt-2">
-        <button onClick={() => { setAdding(false); setDraft({ ...draft, title: '', mins: '', due: '' }); }} className={`${DAY_ROW_BTN} text-stone-300`}>Cancel</button>
+      </>}
+      <div className="flex justify-end gap-2">
+        <button onClick={() => { setAdding(false); setDraft(blank); }} className={`${DAY_ROW_BTN} text-stone-300`}>Cancel</button>
         <button onClick={add} disabled={!typed} data-day-goal-add-btn className={`${DAY_ADD_BTN} disabled:opacity-40`}>Add</button>
       </div>
     </div>
   );
+  const numField = (label, value, onChange, data, extra = {}) => (
+    <label className="block min-w-0"><span className={DAY_LABEL}>{label}</span><input type="number" inputMode="decimal" value={value ?? ''} onChange={(e) => onChange(e.target.value)} onBlur={() => tidy()} {...{ [data]: true }} {...extra} className={DAY_ROW_FIELD} /></label>
+  );
+  // The parts that differ by how the goal is tracked.
+  const trackFields = (g) => {
+    if (g.track === 'money') return (
+      <div className="grid grid-cols-2 gap-2">
+        {numField('Target $', g.money?.target, (v) => edit(g.id, (x) => ({ ...x, money: { ...x.money, target: v } })), 'data-goal-money-target')}
+        {numField('Have now $', g.money?.saved, (v) => edit(g.id, (x) => ({ ...x, money: { ...x.money, saved: v } })), 'data-goal-money-saved')}
+      </div>
+    );
+    if (g.track === 'number') return (
+      <div className="space-y-2">
+        <div className="grid grid-cols-4 gap-2">
+          {numField('Start', g.number?.start, (v) => edit(g.id, (x) => ({ ...x, number: { ...x.number, start: v } })), 'data-goal-num-start')}
+          {numField('Target', g.number?.target, (v) => edit(g.id, (x) => ({ ...x, number: { ...x.number, target: v } })), 'data-goal-num-target')}
+          {g.number?.useWeight ? <div className="min-w-0"><span className={DAY_LABEL}>Now</span><div className="h-10 flex items-center text-[13px] text-stone-300 mono">{weight ? Math.round(weight * 10) / 10 : '—'}</div></div>
+            : numField('Now', g.number?.current, (v) => edit(g.id, (x) => ({ ...x, number: { ...x.number, current: v } })), 'data-goal-num-current')}
+          <label className="block min-w-0"><span className={DAY_LABEL}>Unit</span><input value={g.number?.unit || ''} onChange={(e) => edit(g.id, (x) => ({ ...x, number: { ...x.number, unit: e.target.value } }))} placeholder="lb" className={DAY_ROW_FIELD} /></label>
+        </div>
+        <label className="flex items-center gap-2 text-[12px] text-stone-300"><input type="checkbox" checked={!!g.number?.useWeight} onChange={(e) => edit(g.id, (x) => ({ ...x, number: { ...x.number, unit: x.number?.unit || 'lb', useWeight: e.target.checked } }))} data-goal-num-weight /> Follow my body weight (from my weigh-ins)</label>
+      </div>
+    );
+    if (g.track === 'habit') return (
+      <label className="flex items-center gap-2 text-[12px] text-stone-300">Times a week
+        <input type="number" inputMode="numeric" min="1" max="14" value={g.habit?.perWeek ?? 3} onChange={(e) => edit(g.id, (x) => ({ ...x, habit: { ...x.habit, perWeek: e.target.value } }))} onBlur={() => tidy()} data-goal-habit-per className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1`} />
+      </label>
+    );
+    if (g.track === 'steps') return (
+      <div className="space-y-1" data-goal-steps>
+        {(g.steps || []).map((m) => (
+          <div key={m.id} className="flex items-center gap-2">
+            <button onClick={() => edit(g.id, (x) => ({ ...x, steps: x.steps.map((y) => (y.id === m.id ? (y.done ? { id: y.id, text: y.text } : { ...y, done: todayStr }) : y)) }))} role="checkbox" aria-checked={!!m.done} aria-label={`${m.text} done`} className={`w-5 h-5 rounded border shrink-0 flex items-center justify-center ${m.done ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600'}`}>{m.done && <Check size={12} strokeWidth={3} />}</button>
+            <span className={`flex-1 min-w-0 text-[13px] ${m.done ? 'text-stone-500 line-through' : 'text-stone-200'}`}>{m.text}</span>
+            <button onClick={() => edit(g.id, (x) => ({ ...x, steps: x.steps.filter((y) => y.id !== m.id) }))} aria-label={`Remove ${m.text}`} className="text-stone-500 p-1"><Trash2 size={12} /></button>
+          </div>
+        ))}
+        <div className="flex gap-1.5">
+          <input value={stepText} onChange={(e) => setStepText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && stepText.trim()) { edit(g.id, (x) => ({ ...x, steps: [...(x.steps || []), { id: routineUid('m'), text: stepText.trim() }] })); setStepText(''); } }} placeholder="Add a milestone" aria-label="New milestone" data-goal-step-input className={`${DAY_FIELD_FIT} flex-1 text-[13px] py-1`} />
+          <button onClick={() => { if (stepText.trim()) { edit(g.id, (x) => ({ ...x, steps: [...(x.steps || []), { id: routineUid('m'), text: stepText.trim() }] })); setStepText(''); } }} data-goal-step-add className="px-3 rounded-md bg-stone-800 text-stone-200 text-[12px]">Add</button>
+        </div>
+      </div>
+    );
+    return null;
+  };
+  // Next step: what it is, and whether it's on the to-do list.
+  const nextBlock = (g) => {
+    const nx = routineGoalNext(g), linked = g.nextTodo ? todos.find((t) => t.id === g.nextTodo && !t.done) : null;
+    return (
+      <div className="rounded-lg border border-violet-400/30 bg-violet-400/5 p-2 space-y-1.5" data-goal-next>
+        <div className="text-[11px] uppercase tracking-wider mono text-violet-300">Next step</div>
+        {g.track !== 'steps' && <input value={g.next || ''} onChange={(e) => edit(g.id, (x) => { const y = { ...x, next: e.target.value }; delete y.nextDone; return y; })} placeholder={g.nextDone ? 'Done! What comes after it?' : 'The very next thing you can do, e.g. "Email Sam about the role"'} aria-label="Next step" data-goal-next-input className={`${DAY_FIELD} text-[13px]`} />}
+        {g.track === 'steps' && <div className="text-[13px] text-stone-200">{nx ? nx.text : 'All milestones done.'}</div>}
+        {linked ? <div className="text-[11px] text-violet-200" data-goal-next-linked>On your to-do list. Ticking it off there moves this goal on.</div>
+          : nx && <button onClick={() => addGoalTodo(g)} data-goal-next-add className="text-[12px] text-violet-200 border border-violet-400/40 rounded-md px-2.5 py-1 inline-flex items-center gap-1"><Plus size={12} /> Put it on my to-do list</button>}
+      </div>
+    );
+  };
   const openN = goals.filter((g) => !g.done).length;
   return (
     <div data-day-goals>
@@ -20726,22 +21081,35 @@ function DayGoals({ goals, setGoals }) {
             <div className="flex items-center gap-1.5 mb-1.5 text-[11px] uppercase tracking-wider mono text-stone-400">{k === 'long' ? <Flag size={13} /> : k === 'short' ? <Goal size={13} /> : <Trophy size={13} />} {text} <span className="text-stone-600">{list.length}</span></div>
             <div className="rounded-xl border border-stone-800 bg-stone-900 overflow-hidden">
               {list.map((g) => {
-                const isOpen = open === g.id;
+                const isOpen = open === g.id, a = areaOf(g.area), rgb = a ? todoAreaRgb(a.color) : null;
+                const pr = routineGoalProgress(g, todayStr, weight), nx = routineGoalNext(g);
                 return (
-                  <div key={g.id} className="border-b border-stone-800 last:border-b-0" data-day-goal={g.id}>
+                  <div key={g.id} className="border-b border-stone-800 last:border-b-0 border-l-2" style={{ borderLeftColor: rgb ? `rgb(${rgb})` : 'transparent' }} data-day-goal={g.id}>
                     <div className="flex items-center gap-2 px-3 py-2">
                       <button onClick={() => edit(g.id, (x) => ({ ...x, done: today() }))} role="checkbox" aria-checked={false} aria-label={`${g.title} done`} className="w-5 h-5 rounded border border-stone-600 shrink-0" />
-                      <button onClick={() => setOpen(isOpen ? null : g.id)} aria-expanded={isOpen} className="flex-1 min-w-0 text-left">
+                      <button onClick={() => { setOpen(isOpen ? null : g.id); setStepText(''); }} aria-expanded={isOpen} className="flex-1 min-w-0 text-left">
                         <span className="block text-[13px] text-stone-100 truncate">{g.title}</span>
-                        <span className="block text-[11px] text-stone-500">{routineSpan(g.mins || ROUTINE_SUGGEST[g.kind])}{k === 'win' ? '' : ' a session'}{g.due ? ` · due ${fmtDate(g.due)}` : ''}</span>
+                        <span className="block text-[11px] text-stone-500 truncate">{[a?.name, pr?.text, g.due ? `due ${fmtDate(g.due)}` : null].filter(Boolean).join(' · ') || `${routineSpan(g.mins || ROUTINE_SUGGEST[g.kind])}${k === 'win' ? '' : ' a session'}`}</span>
+                        {pr?.pace && <span className="block text-[11px] text-stone-400" data-goal-pace>{pr.pace}</span>}
+                        <GoalBar pct={pr?.pct} rgb={rgb} />
+                        {!isOpen && nx && <span className="block text-[11px] text-violet-300 truncate mt-0.5">Next: {nx.text}</span>}
+                        {!isOpen && !nx && g.nextDone && <span className="block text-[11px] text-violet-300 mt-0.5">Next step done. What comes after it?</span>}
                       </button>
-                      <ChevronDown size={14} className={`text-stone-600 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                      {g.track === 'habit' && (
+                        <button onClick={() => edit(g.id, (x) => { const log = x.habit?.log || []; return { ...x, habit: { ...x.habit, log: log.includes(todayStr) ? log.filter((d) => d !== todayStr) : [...log, todayStr].sort() } }; })} aria-pressed={!!pr?.doneToday} data-goal-habit-today className={`shrink-0 text-[11px] rounded-md px-2 py-1 border ${pr?.doneToday ? 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200' : 'border-stone-700 text-stone-300'}`}>{pr?.doneToday ? 'Done today' : 'Did it today'}</button>
+                      )}
+                      <ChevronDown size={14} className={`text-stone-600 transition-transform shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
                     </div>
                     {isOpen && (
-                      <div className="px-3 pb-3 space-y-2">
+                      <div className="px-3 pb-3 space-y-2.5" data-goal-panel>
                         <input value={g.title} onChange={(e) => edit(g.id, (x) => ({ ...x, title: e.target.value }))} aria-label="Goal" className={DAY_FIELD} />
+                        <div><span className={DAY_LABEL}>Area</span>{areaChips(g.area || '', (v) => edit(g.id, (x) => { const y = { ...x }; if (v) y.area = v; else delete y.area; return y; }))}</div>
+                        <div><span className={DAY_LABEL}>Track it as</span>{trackSelect(g.track || 'none', (v) => setGoals((cur) => routineGoalsClean(cur.map((x) => (x.id === g.id ? { ...x, track: v } : x)))))}</div>
+                        {trackFields(g)}
+                        {nextBlock(g)}
+                        <label className="block"><span className={DAY_LABEL}>Why it matters</span><textarea value={g.why || ''} onChange={(e) => edit(g.id, (x) => ({ ...x, why: e.target.value }))} rows={2} placeholder="So future you remembers on a hard day" data-goal-why className={`${DAY_FIELD} text-[13px]`} /></label>
                         <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                          <label className="block min-w-0"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={g.mins || ''} onChange={(e) => edit(g.id, (x) => ({ ...x, mins: routineMins(e.target.value) }))} className={DAY_ROW_FIELD} /></label>
+                          <label className="block min-w-0"><span className={DAY_LABEL}>Minutes a session</span><input type="number" inputMode="numeric" value={g.mins || ''} onChange={(e) => edit(g.id, (x) => ({ ...x, mins: routineMins(e.target.value) }))} className={DAY_ROW_FIELD} /></label>
                           <label className="block min-w-0"><span className={DAY_LABEL}>Due</span><input type="date" value={g.due || ''} onChange={(e) => edit(g.id, (x) => { const n = { ...x }; if (e.target.value) n.due = e.target.value; else delete n.due; return n; })} className={DAY_ROW_FIELD} /></label>
                           <button onClick={() => setGoals((cur) => cur.filter((x) => x.id !== g.id))} className={`${DAY_ROW_BTN} text-rose-300`}>Delete</button>
                         </div>
