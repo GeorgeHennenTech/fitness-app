@@ -99,7 +99,10 @@ Return STRICT JSON only — no markdown, no commentary — in this exact shape:
       "protein": number,
       "carbs": number,
       "fat": number,
-      "basis": "how you identified/sized it, under 8 words"
+      "basis": "how you identified/sized it, under 8 words",
+      "brand": "brand name if this is a packaged product whose brand you can see or that was named, else empty string",
+      "product": "product name without the brand, e.g. 'Vanilla Greek Yogurt', else empty string",
+      "servings": number
     }
   ],
   "cal": number,
@@ -108,7 +111,8 @@ Return STRICT JSON only — no markdown, no commentary — in this exact shape:
   "fat": number,
   "confidence": "high" | "medium" | "low",
   "note": "one short sentence on assumptions, or empty string",
-  "micros": { "<key>": number }
+  "micros": { "<key>": number },
+  "label": null
 }
 
 Rules for items:
@@ -118,10 +122,11 @@ Rules for items:
 - Each item's macros are for the weight you stated, NOT per 100g.
 - The top-level cal/protein/carbs/fat MUST equal the sum of the items. Add them up and check before answering.
 - Calories for each item should roughly reconcile with its own macros (4/4/9 per g of protein/carb/fat).
+- "brand"/"product": only for packaged, branded foods (visible packaging or logo, or the brand named in the text). Never guess a brand for home-cooked or loose food. "servings" is how many of the package's labelled servings this item is (e.g. 1 container, 2 bars); 0 when there is no brand.
 
 Other rules:
 - Estimate for the SINGLE serving/meal described (e.g. one Cava bowl as ordered), not the whole menu. Account for words like "double" or "extra".
-- If a published nutrition panel is visible in an image, read the ACTUAL numbers rather than estimating. In that case return ONE item representing the product, with the panel's serving size and numbers, and set confidence to "high".
+- If a published nutrition panel is visible in an image, read the ACTUAL numbers rather than estimating. In that case return ONE item representing the product, with the panel's serving size and numbers, and set confidence to "high". Also set "label" to {"serving": "the panel's serving size as printed", "cal": number, "protein": number, "carbs": number, "fat": number} for ONE labelled serving; otherwise "label" is null.
 - "name": concise, e.g. "Cava chicken bowl" — don't dump the whole description.
 - Round all macros to whole numbers.
 - "confidence": "high" only for nutrition panels or precisely stated portions. "medium" for a clear photo of a recognizable dish. "low" when portions are ambiguous, food is obscured, or a sauce/oil quantity is a guess.
@@ -228,6 +233,7 @@ export default async function handler(req, res) {
             carbs: n(i.carbs),
             fat: n(i.fat),
             basis: String(i.basis || '').trim(),
+            ...(String(i.brand || '').trim() ? { brand: String(i.brand).trim().slice(0, 60), product: String(i.product || '').trim().slice(0, 80), servings: Math.max(0, Math.round((parseFloat(i.servings) || 0) * 100) / 100) } : {}),
           }))
           .filter((i) => i.name)
           .slice(0, 12)
@@ -275,6 +281,9 @@ export default async function handler(req, res) {
       note: String(parsed.note || '').trim(),
       items,
       micros: cleanMicros(parsed.micros), // whole-meal estimate, or null
+      label: parsed.label && typeof parsed.label === 'object' && conf === 'high'
+        ? { serving: String(parsed.label.serving || '').trim().slice(0, 80), cal: n(parsed.label.cal), protein: Math.max(0, Math.round((parseFloat(parsed.label.protein) || 0) * 10) / 10), carbs: Math.max(0, Math.round((parseFloat(parsed.label.carbs) || 0) * 10) / 10), fat: Math.max(0, Math.round((parseFloat(parsed.label.fat) || 0) * 10) / 10) }
+        : null, // one labelled serving when a nutrition panel was read
     });
   } catch (e) {
     return res.status(502).json({ error: e?.message || 'Estimate failed' });

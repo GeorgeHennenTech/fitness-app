@@ -34548,6 +34548,222 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
   );
 }
 
+// >>> CALORIE CHECK
+// Weekly calorie check: compares the weight trend with what you logged, works
+// out maintenance, and suggests moving every day type's calories by the same
+// amount (carbs take the change; protein and fat stay). Pure; lifted by
+// tests/calorie-check.test.mjs.
+const CAL_CHECK = { windowDays: 21, minWeighIns: 4, minSpanDays: 14, minFoodDays: 10, maxNoise: 0.5, step: 150, minGap: 75, calPerLb: 3500 };
+function calCheckDays(a, b) { return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000); }
+function calCheckWeek(todayStr) {
+  const d = new Date(`${todayStr}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - d.getUTCDay());
+  return d.toISOString().slice(0, 10);
+}
+// weights: [{date, weight}], intake: {date: cal}, macros: {lift, cardio, rest},
+// types: the 7 day types of the week, lossMin/lossMax: lb a week from Settings.
+function calorieCheck({ weights, intake, macros, types, lossMin, lossMax, phase, todayStr, bmr }) {
+  const C = CAL_CHECK;
+  if (phase === 'bulk') return { ready: false, reason: 'You are in a bulk. This check is built for losing or holding weight.' };
+  const inWin = (d) => typeof d === 'string' && calCheckDays(d, todayStr) >= 0 && calCheckDays(d, todayStr) < C.windowDays;
+  const byDate = {};
+  for (const w of weights || []) { const v = Number(w?.weight); if (inWin(w?.date) && v > 0) byDate[w.date] = v; }
+  const pts = Object.keys(byDate).sort().map((date) => ({ date, weight: byDate[date] }));
+  const food = Object.entries(intake || {}).filter(([d, c]) => inWin(d) && d < todayStr && Number(c) > 0);
+  if (pts.length < C.minWeighIns) return { ready: false, reason: `Needs ${C.minWeighIns} weigh-ins in the last ${C.windowDays} days. You have ${pts.length}.` };
+  const span = calCheckDays(pts[0].date, pts[pts.length - 1].date);
+  if (span < C.minSpanDays) return { ready: false, reason: `Your weigh-ins need to cover ${C.minSpanDays} days. They cover ${span}.` };
+  if (food.length < C.minFoodDays) return { ready: false, reason: `Needs ${C.minFoodDays} days of logged food in the last ${C.windowDays}. You have ${food.length}.` };
+  // Straight-line fit through every weigh-in, so one salty day moves it less than the endpoints would.
+  const xs = pts.map((p) => calCheckDays(pts[0].date, p.date)), ys = pts.map((p) => p.weight), n = pts.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  const sxx = xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+  const slope = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / sxx;
+  const res = ys.reduce((a, y, i) => a + (y - (my + slope * (xs[i] - mx))) ** 2, 0);
+  const noise = n > 2 ? Math.sqrt(res / (n - 2) / sxx) * 7 : 0;
+  const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
+  const trend = { from: r1(my + slope * (0 - mx)), to: r1(my + slope * (span - mx)), weighIns: n, days: span, perWeek: r2(slope * 7), noise: r2(noise) };
+  if (noise > C.maxNoise) return { ready: false, reason: `Your weigh-ins bounce around too much to trust yet (±${r2(noise)} lb a week). A few more will settle it.`, trend };
+  const avgIntake = Math.round(food.reduce((a, [, c]) => a + Number(c), 0) / food.length);
+  const lossPerWeek = -slope * 7;
+  const fromTrend = Math.round((lossPerWeek * C.calPerLb) / 7);
+  const maintenance = avgIntake + fromTrend;
+  const goalLoss = phase === 'maintain' ? 0 : ((Number(lossMin) || 0) + (Number(lossMax) || Number(lossMin) || 0)) / 2;
+  const goalDeficit = Math.round((goalLoss * C.calPerLb) / 7);
+  const wantAvg = maintenance - goalDeficit;
+  const week = (types || []).filter((t) => macros?.[t]);
+  const currentAvg = week.length ? Math.round(week.reduce((a, t) => a + (Number(macros[t].cal) || 0), 0) / week.length) : 0;
+  const gap = wantAvg - currentAvg;
+  const out = { ready: true, trend, food: { days: food.length, window: C.windowDays, avg: avgIntake }, lossPerWeek: r2(lossPerWeek), fromTrend, maintenance, goal: { min: Number(lossMin) || 0, max: Number(lossMax) || 0, used: r2(goalLoss), deficit: goalDeficit, maintain: phase === 'maintain' }, wantAvg, currentAvg, gap, suggest: null, capped: false, floored: false };
+  if (Math.abs(gap) < C.minGap) return out;
+  let delta = Math.sign(gap) * Math.min(C.step, Math.round(Math.abs(gap) / 10) * 10);
+  out.capped = Math.abs(gap) > C.step;
+  if (delta < 0 && bmr > 0) {
+    const lowest = Math.min(...['lift', 'cardio', 'rest'].filter((t) => macros?.[t]).map((t) => Number(macros[t].cal) || 0));
+    const room = Math.floor((lowest - bmr) / 10) * 10;
+    if (room < -delta) { out.floored = true; delta = -Math.max(0, room); }
+    if (delta === 0) return out;
+  }
+  const next = {};
+  for (const t of Object.keys(macros || {})) {
+    const m = macros[t] || {};
+    next[t] = { ...m, cal: (Number(m.cal) || 0) + delta, carbs: Math.max(0, Math.round(Number(m.carbs) || 0) + Math.round(delta / 4)) };
+  }
+  out.suggest = { delta, carbs: Math.round(delta / 4), macros: next };
+  return out;
+}
+// <<< CALORIE CHECK
+
+// >>> BRAND MATCH
+// Photo and description estimates name packaged foods by brand. These swap the
+// AI's guess for the product's label numbers from Open Food Facts when the
+// product clearly matches. Pure; lifted by tests/brand-match.test.mjs.
+const BRAND_STOP = new Set(['the', 'and', 'with', 'of', 'a', 'an', 'in', 'oz', 'g', 'ml', 'fl', 'pack', 'flavor', 'flavored']);
+function brandTokens(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').split(' ')
+    .filter((w) => w.length > 1 && !BRAND_STOP.has(w)).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+}
+// Best search result for an item, or null. Every brand word must appear, and at
+// least half of the product words.
+function brandMatchPick(item, results) {
+  const brand = brandTokens(item?.brand);
+  if (!brand.length || !Array.isArray(results)) return null;
+  const prod = brandTokens(item?.product || item?.name).filter((w) => !brand.includes(w));
+  let best = null, bestScore = 0;
+  for (const r of results) {
+    if (!(Number(r?.cal) > 0)) continue;
+    const have = new Set(brandTokens(r.name));
+    if (!brand.every((w) => have.has(w))) continue;
+    const score = prod.length ? prod.filter((w) => have.has(w)).length / prod.length : 1;
+    if (score >= 0.5 && score > bestScore) { best = r; bestScore = score; }
+  }
+  return best;
+}
+const BRAND_KEYS = ['cal', 'protein', 'carbs', 'fat'];
+function brandApplyMatch(item, r) {
+  const servings = Number(item?.servings) > 0 ? Math.round(Number(item.servings) * 100) / 100 : 1;
+  const label = Object.fromEntries(BRAND_KEYS.map((k) => [k, Math.round((Number(r[k]) || 0) * servings)]));
+  const ai = Object.fromEntries(BRAND_KEYS.map((k) => [k, Number(item?.[k]) || 0]));
+  return { ...item, ...label, matched: { name: String(r.name || ''), serving: String(r.serving || ''), servings, label, ai, using: 'label' } };
+}
+function brandUse(item, which) {
+  const m = item?.matched;
+  if (!m || !m[which]) return item;
+  return { ...item, ...m[which], matched: { ...m, using: which } };
+}
+function brandTotals(items) {
+  return (items || []).reduce((a, i) => ({ cal: a.cal + (i.cal || 0), protein: a.protein + (i.protein || 0), carbs: a.carbs + (i.carbs || 0), fat: a.fat + (i.fat || 0) }), { cal: 0, protein: 0, carbs: 0, fat: 0 });
+}
+// A read nutrition label as a saved food: one labelled serving. Micros came for
+// the whole estimate, so they're scaled to that serving by calories.
+function labelFood(label, name, micros, estCal) {
+  if (!label || !String(name || '').trim()) return null;
+  const food = { name: String(name).trim().slice(0, 80), serving: String(label.serving || '1 serving').slice(0, 80) };
+  for (const k of BRAND_KEYS) food[k] = Math.max(0, Math.round((Number(label[k]) || 0) * (k === 'cal' ? 1 : 10)) / (k === 'cal' ? 1 : 10));
+  if (!(food.cal > 0 || food.protein > 0 || food.carbs > 0 || food.fat > 0)) return null;
+  if (micros && estCal > 0) {
+    const ratio = food.cal / estCal, out = {};
+    for (const [k, v] of Object.entries(micros)) if (Number(v) > 0) out[k] = Math.round(Number(v) * ratio * 100) / 100;
+    if (Object.keys(out).length) food.micros = out;
+  }
+  return food;
+}
+// <<< BRAND MATCH
+
+// Weekly calorie check card on Fuel. Shows once a week (Sunday-based) when the
+// weigh-ins and food log are good enough to trust, with every step of the math.
+// Accepting moves each day type's calories (carbs take it); Settings stays the source.
+async function loadCalorieCheck() {
+  const todayStr = today();
+  const from = addDays(todayStr, -(CAL_CHECK.windowDays - 1));
+  const byDate = {};
+  for (const k of await storage.list('body:')) { const e = await storage.get(k); const w = parseFloat(e?.weight); if (e?.date >= from && w > 0) byDate[e.date] = w; }
+  for (const k of await storage.list('scan:')) { const e = await storage.get(k); const w = parseFloat(e?.weight); if (e?.date >= from && w > 0 && !byDate[e.date]) byDate[e.date] = w; }
+  const intake = {};
+  for (const k of await storage.list('nutrition:')) {
+    const date = k.split(':')[1];
+    if (!date || date < from) continue;
+    const list = await storage.get(k);
+    if (Array.isArray(list)) { const cal = list.reduce((a, e) => a + (parseFloat(e?.cal) || 0), 0); if (cal > 0) intake[date] = cal; }
+  }
+  const [phase, seen, bmrCalc] = await Promise.all([storage.get('training:phase'), storage.get('cal:check'), loadCalcBmr()]);
+  return { todayStr, weights: Object.entries(byDate).map(([date, weight]) => ({ date, weight })), intake, phase: phase || 'recomp', seen, bmr: bmrCalc?.kcal || null };
+}
+function CalorieCheckCard({ bmr }) {
+  const goals = useGoals();
+  const [input, setInput] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { let on = true; loadCalorieCheck().then((v) => { if (on) setInput(v); }).catch(() => {}); return () => { on = false; }; }, []);
+  if (!input) return null;
+  const week = calCheckWeek(input.todayStr);
+  if (input.seen?.week === week) return null;
+  const types = [1, 2, 3, 4, 5, 6, 7].map((d) => SCHEDULE[d]?.type).filter(Boolean);
+  const r = calorieCheck({ weights: input.weights, intake: input.intake, macros: goals.macros, types, lossMin: goals.weeklyLossMin, lossMax: goals.weeklyLossMax, phase: input.phase, todayStr: input.todayStr, bmr: bmr || input.bmr });
+  if (!r.ready) return null;
+  const s = r.suggest;
+  const fmt = (v) => Math.round(v).toLocaleString('en-US');
+  const sign = (v) => (v > 0 ? `+${fmt(v)}` : v < 0 ? `−${fmt(-v)}` : '0');
+  const lb = (v) => `${parseFloat(Math.abs(v).toFixed(2))} lb`;
+  const finish = async (accept) => {
+    if (accept && s) {
+      const g = { ...GOALS, macros: s.macros };
+      await storage.set('goals:active', g);
+      setActiveGoals(g);
+    }
+    const seen = { week, action: accept && s ? 'accepted' : 'dismissed', delta: s ? s.delta : 0, at: input.todayStr };
+    await storage.set('cal:check', seen);
+    setInput({ ...input, seen });
+  };
+  const trendWord = r.trend.perWeek < 0 ? 'losing' : r.trend.perWeek > 0 ? 'gaining' : 'holding';
+  const goalText = r.goal.maintain ? 'hold your weight (you are in Maintain)' : `lose ${r.goal.min}–${r.goal.max} lb a week (Settings), so it aims for the middle: ${r.goal.used} lb`;
+  const days = ['lift', 'cardio', 'rest'].filter((t) => goals.macros?.[t] && s?.macros?.[t]);
+  return (
+    <div className="bg-stone-900 border border-sky-400/40 rounded-xl p-4 mb-3" data-cal-check={s ? 'suggest' : 'ok'}>
+      <div className="text-[11px] uppercase tracking-wider text-sky-300 mono mb-1">Weekly calorie check</div>
+      <div className="text-[14px] text-stone-100 font-semibold leading-snug">
+        {s ? `Suggest ${sign(s.delta)} cal a day on every day type` : 'You are on track. No change this week.'}
+      </div>
+      <div className="text-[12px] text-stone-400 mt-1 leading-snug">
+        {r.trend.perWeek === 0 ? 'Your weight is holding steady' : `You are ${trendWord} ${lb(r.trend.perWeek)} a week`}{s ? `; your goal is ${r.goal.maintain ? 'to hold steady' : `about ${lb(r.goal.used)} a week`}.` : ', close to your goal.'}
+      </div>
+      <button onClick={() => setOpen(!open)} data-cal-check-why className="mt-2 text-[12px] text-sky-300 flex items-center gap-1">
+        <ChevronDown size={13} className={open ? 'rotate-180' : ''} /> {open ? 'Hide the math' : 'Show exactly why'}
+      </button>
+      {open && (
+        <ol className="mt-2 space-y-2 text-[12px] text-stone-300 leading-snug list-decimal pl-4" data-cal-check-steps>
+          <li><b>Weight trend.</b> A straight line through your {r.trend.weighIns} weigh-ins over {r.trend.days} days goes from {r.trend.from} to {r.trend.to} lb: {trendWord} {lb(r.trend.perWeek)} a week (give or take {lb(r.trend.noise)}). A line through every weigh-in moves less from one salty day than comparing two weigh-ins would.</li>
+          <li><b>What you ate.</b> You logged food on {r.food.days} of the last {r.food.window} days (today left out because it isn't over), averaging {fmt(r.food.avg)} cal on those days.</li>
+          <li><b>Maintenance.</b> A pound of body weight is counted as about 3,500 cal. {lb(r.lossPerWeek)} a week × 3,500 ÷ 7 = {fmt(Math.abs(r.fromTrend))} cal a day {r.fromTrend >= 0 ? 'more' : 'less'} than you ate. {fmt(r.food.avg)} {r.fromTrend >= 0 ? '+' : '−'} {fmt(Math.abs(r.fromTrend))} = <b>{fmt(r.maintenance)} cal</b> a day to hold your weight.</li>
+          <li><b>Your goal.</b> You set: {goalText}. {r.goal.deficit > 0 ? `That is ${r.goal.used} × 3,500 ÷ 7 = ${fmt(r.goal.deficit)} cal a day under maintenance: ` : ''}{fmt(r.maintenance)}{r.goal.deficit > 0 ? ` − ${fmt(r.goal.deficit)}` : ''} = <b>{fmt(r.wantAvg)} cal</b> a day on average.</li>
+          <li><b>Your targets now.</b> Across your 7-day schedule they average <b>{fmt(r.currentAvg)} cal</b> a day. The gap is {sign(r.gap)} cal.</li>
+          {s && <li><b>The change.</b> {r.capped ? `The gap is bigger than 150, so it moves 150 this week. Small weekly steps keep one noisy week from swinging your food a lot; if the gap is real, next week will show it again.` : `The gap is under 150, so it moves the full ${fmt(Math.abs(s.delta))} (rounded to 10).`}{r.floored ? ' It stops at your BMR, so no day goes below it.' : ''} Every day type moves by the same {sign(s.delta)} cal. Carbs take the change ({sign(s.carbs)} g); protein and fat stay where they are.</li>}
+          <li className="text-stone-400"><b>What it assumes.</b> The days you logged are complete. Missed snacks or drinks make maintenance look lower than it really is, and the check would then cut too much.</li>
+        </ol>
+      )}
+      {s && (
+        <div className="mt-3 bg-stone-950/60 border border-stone-800 rounded-lg divide-y divide-stone-800/70" data-cal-check-table>
+          {days.map((t) => (
+            <div key={t} className="flex items-center justify-between px-2.5 py-1.5 text-[12px]">
+              <span className="text-stone-300 capitalize">{t} day</span>
+              <span className="mono tabular text-stone-200">{fmt(goals.macros[t].cal)} → <b>{fmt(s.macros[t].cal)}</b> cal · carbs {fmt(goals.macros[t].carbs)} → {fmt(s.macros[t].carbs)} g</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2 mt-3">
+        {s ? (
+          <>
+            <button onClick={() => finish(false)} data-cal-check-skip className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Not this week</button>
+            <button onClick={() => finish(true)} data-cal-check-accept className="flex-[2] bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[12px]">Accept {sign(s.delta)} cal</button>
+          </>
+        ) : (
+          <button onClick={() => finish(false)} data-cal-check-ok className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Got it</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   useSchedule(); // subscribe to schedule swaps
   const goals = useGoals();
@@ -34586,6 +34802,10 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const [estimateConfidence, setEstimateConfidence] = useState(null);
   const [estimateRange, setEstimateRange] = useState(null); // per-macro [lo,hi] on lower-confidence estimates
   const [estimateMicros, setEstimateMicros] = useState(null); // whole-meal micros from the AI estimate
+  // A read nutrition label (one serving), so it can be saved as a food.
+  const [estimateLabel, setEstimateLabel] = useState(null);
+  const [labelSaved, setLabelSaved] = useState(false);
+  const [brandBusy, setBrandBusy] = useState(false); // looking up label numbers for branded items
   // Saved foods/meals micronutrient backfill progress.
   const [savedMicro, setSavedMicro] = useState(null); // null | { done, total } | { error }
   // Which logged entry has its stored breakdown open in Today's Log.
@@ -34653,6 +34873,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     setEstimateRange(null);
     setEstimateMicros(null);
     setEstimateConfidence(null);
+    setEstimateLabel(null);
+    setLabelSaved(false);
     try {
       const res = await fetch('/api/estimate-meal', {
         method: 'POST',
@@ -34690,12 +34912,49 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       setEstimateConfidence(data.confidence || null);
       setEstimateRange(data.range || null);
       setEstimateMicros(cleanMicros(data.micros) || null);
+      setEstimateLabel(data.label && typeof data.label === 'object' ? data.label : null);
       setEstimateMode(null);
       setEstimateText('');
+      // Packaged foods: swap the AI's guess for the product's label numbers.
+      // Not for restaurant lookups or a label that was just read.
+      if (body.mode !== 'restaurant' && !data.label && Array.isArray(data.items)) matchBranded(data.items);
     } catch (e) {
       setEstimateError(e.message || 'Estimate failed');
       setEstimateMode('error');
     }
+  };
+
+  // Swap the breakdown for new rows. The meal fields follow only if they still
+  // hold the old totals (an edit by hand wins), and the likely range moves too.
+  const swapEstimateItems = (prev, next) => {
+    const a = brandTotals(prev), b = brandTotals(next);
+    setEstimateItems(next);
+    setMeal((m) => (+m.cal === a.cal && +m.protein === a.protein && +m.carbs === a.carbs && +m.fat === a.fat)
+      ? { ...m, cal: String(b.cal), protein: String(b.protein), carbs: String(b.carbs), fat: String(b.fat) } : m);
+    setEstimateRange((r) => (r ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [Math.max(0, v[0] + (b[k] - a[k])), Math.max(0, v[1] + (b[k] - a[k]))]])) : r));
+  };
+  const matchBranded = async (items) => {
+    const idx = items.map((it, i) => (it?.brand ? i : -1)).filter((i) => i >= 0).slice(0, 4);
+    if (!idx.length) return;
+    setBrandBusy(true);
+    const out = [...items];
+    await Promise.all(idx.map(async (i) => {
+      try {
+        const r = brandMatchPick(items[i], await searchOpenFoodFacts(`${items[i].brand} ${items[i].product || items[i].name}`));
+        if (r) out[i] = brandApplyMatch(items[i], r);
+      } catch (e) { /* no match: keep the AI's numbers */ }
+    }));
+    setBrandBusy(false);
+    if (out.some((x, i) => x !== items[i])) swapEstimateItems(items, out);
+  };
+  const pickBrandRow = (i, which) => swapEstimateItems(estimateItems, estimateItems.map((x, j) => (j === i ? brandUse(x, which) : x)));
+  const saveLabelFood = async () => {
+    const food = labelFood(estimateLabel, meal.name, estimateMicros, brandTotals(estimateItems).cal);
+    if (!food) return;
+    const id = `food-${Date.now()}`;
+    await storage.set(`food:${id}`, { id, ...food });
+    setFoods((prev) => [...prev, { id, ...food }].sort((a, b) => a.name.localeCompare(b.name)));
+    setLabelSaved(true);
   };
 
   const handleMealPhoto = async (file) => {
@@ -34901,6 +35160,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     setEstimateRange(null);
     setEstimateMicros(null);
     setEstimateConfidence(null);
+    setEstimateLabel(null);
+    setLabelSaved(false);
   };
 
   const logFromLibrary = (item, mult, unit, amount, baseEntries) => {
@@ -35125,6 +35386,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     setEstimateRange(null);
     setEstimateMicros(null);
     setEstimateConfidence(null);
+    setEstimateLabel(null);
+    setLabelSaved(false);
   };
 
   return (
@@ -35167,6 +35430,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         </div>
       )}
 
+      {isToday && <CalorieCheckCard bmr={bmrFloor} />}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3">
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
           {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
@@ -35727,6 +35991,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                         </span>
                       )}
                     </div>
+                    {brandBusy && (
+                      <div className="px-2.5 py-1.5 text-[11px] text-stone-400 border-b border-stone-800 flex items-center gap-1.5" data-brand-busy>
+                        <Loader2 size={11} className="animate-spin" /> Looking up label numbers for packaged foods…
+                      </div>
+                    )}
                     <div className="divide-y divide-stone-800/70">
                       {estimateItems.map((it, i) => (
                         <div key={i} className="px-2.5 py-1.5">
@@ -35742,6 +36011,19 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                           </div>
                           {it.basis && (
                             <div className="text-[11px] text-stone-600 leading-snug mt-0.5">{it.basis}</div>
+                          )}
+                          {it.matched && (
+                            <div className="mt-1 flex items-start justify-between gap-2" data-brand-match={it.matched.using}>
+                              <div className={`text-[11px] leading-snug ${it.matched.using === 'label' ? 'text-emerald-300' : 'text-stone-400'}`}>
+                                {it.matched.using === 'label'
+                                  ? <>Label numbers: {it.matched.name}{it.matched.serving ? `, ${it.matched.servings !== 1 ? `${it.matched.servings} × ` : ''}${it.matched.serving}` : ''} (Open Food Facts)</>
+                                  : <>Using the AI guess. Label found: {it.matched.name} ({it.matched.label.cal} cal)</>}
+                              </div>
+                              <button onClick={() => pickBrandRow(i, it.matched.using === 'label' ? 'ai' : 'label')} data-brand-toggle
+                                className="shrink-0 text-[11px] text-stone-300 border border-stone-700 rounded px-1.5 py-0.5">
+                                {it.matched.using === 'label' ? 'Use AI guess' : 'Use label'}
+                              </button>
+                            </div>
                           )}
                         </div>
                       ))}
@@ -35773,6 +36055,23 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                           Logs the midpoint. Adjust the numbers below if you know better.
                         </div>
                       </div>
+                    )}
+                  </div>
+                )}
+                {estimateLabel && (
+                  <div className="bg-stone-950/60 border border-stone-800 rounded-lg px-2.5 py-2 mb-3" data-label-save>
+                    {labelSaved ? (
+                      <div className="text-[12px] text-emerald-300 flex items-center gap-1.5" data-label-saved><Check size={13} /> Saved to your foods. Next time, find it under Saved.</div>
+                    ) : (
+                      <>
+                        <div className="text-[11px] text-stone-400 leading-snug mb-1.5">
+                          Label read: {estimateLabel.serving || '1 serving'} = {estimateLabel.cal} cal · {estimateLabel.protein}p · {estimateLabel.carbs}c · {estimateLabel.fat}f. Save it so next time you just tap it. It uses the name below.
+                        </div>
+                        <button onClick={saveLabelFood} disabled={!meal.name.trim()} data-label-save-btn
+                          className="w-full bg-stone-800 border border-emerald-400/40 text-emerald-200 rounded py-1.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40">
+                          <BookMarked size={13} /> Save as a food
+                        </button>
+                      </>
                     )}
                   </div>
                 )}
