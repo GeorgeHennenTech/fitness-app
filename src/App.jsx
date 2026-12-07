@@ -30509,6 +30509,15 @@ function computeProgression(exercise, history, phase) {
   };
 }
 
+// The effort for a first session: a written range as is ("8-9"), else that RPE up to
+// one higher, never past 10 (RPE 10 is the top of the scale: no reps left).
+function firstRpeText(rpe) {
+  const raw = String(rpe ?? '').trim();
+  if (/^\d+(\.\d+)?\s*-\s*\d+(\.\d+)?$/.test(raw)) return `RPE ${raw.replace(/\s+/g, '')}`;
+  const r = Math.min(10, Number(raw) || 7);
+  return r >= 10 ? 'RPE 10 (no reps left)' : `RPE ${r}-${Math.min(10, r + 1)}`;
+}
+
 function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, completed, onToggleComplete, phase = 'recomp' }) {
   const [expanded, setExpanded] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -30724,7 +30733,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           ) : (
             exercise.track && (
               <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2 mb-3 text-[12px] mono text-stone-500">
-                First time logging — start light, find a weight that lets you hit {exercise.reps} reps at RPE {Number(exercise.rpe) || 7}-{(Number(exercise.rpe) || 7) + 1}.
+                First time logging — start light, find a weight that lets you hit {exercise.reps} reps at {firstRpeText(exercise.rpe)}.
               </div>
             )
           )}
