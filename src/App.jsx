@@ -4891,6 +4891,49 @@ function rankCounts(rows) {
   const c = [0, 0, 0, 0, 0]; for (const r of rows || []) if (r.kind !== 'personal' && r.tier != null && r.tier >= 0) c[r.tier]++; return c;
 }
 // <<< LIFT RANKS
+
+// >>> LIFT NOTES
+// Notes per lift, tested by tests/lift-notes.test.mjs. Kept in lift:notes as
+// { [lift name]: [note] }, note = { id, kind, text, added ('YYYY-MM-DD'), src?, who? }.
+//  - kind 'next': a reminder for next session ("go up to 185", "elbows in"). It shows
+//    on the lift's row in the workout until you tick it off.
+//  - kind 'tip': kept until you delete it: cues, or a study's finding (src is its link,
+//    who its citation).
+const LIFT_NOTE_KINDS = [['next', 'Next time'], ['tip', 'Tip']];
+const LIFT_NOTE_MAX = 500;
+function liftNoteClean(raw) {
+  const text = String(raw?.text ?? '').trim().slice(0, LIFT_NOTE_MAX);
+  if (!text) return null;
+  const out = { id: String(raw?.id || `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`), kind: raw?.kind === 'next' ? 'next' : 'tip', text, added: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.added || '')) ? raw.added : '' };
+  if (/^https?:\/\//.test(String(raw?.src || ''))) out.src = String(raw.src);
+  if (raw?.who) out.who = String(raw.who).slice(0, 160);
+  return out;
+}
+function liftNotesClean(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [name, list] of Object.entries(raw)) {
+    const l = (Array.isArray(list) ? list : []).map(liftNoteClean).filter(Boolean);
+    if (name && l.length) out[name] = l;
+  }
+  return out;
+}
+// A study note is added once: the same link on the same lift is not added again.
+function liftNotesAdd(all, name, note) {
+  const n = liftNoteClean(note), list = all?.[name] || [];
+  if (!n || !name || (n.src && list.some((x) => x.src === n.src))) return all;
+  return { ...all, [name]: [...list, n] };
+}
+function liftNotesRemove(all, name, id) {
+  const list = (all?.[name] || []).filter((x) => x.id !== id), out = { ...all };
+  if (list.length) out[name] = list; else delete out[name];
+  return out;
+}
+// Next-time notes first, newest first; then tips in the order added.
+function liftNotesFor(all, name) {
+  const l = all?.[name] || [];
+  return [...l.filter((x) => x.kind === 'next').reverse(), ...l.filter((x) => x.kind === 'tip')];
+}
+// <<< LIFT NOTES
 // >>> BODY EXTRAS
 // Pure helpers for the Body tab, lifted by tests/body-extras.test.mjs.
 // Four checkpoints between the baseline and target weight in Body goals, each
@@ -30542,8 +30585,8 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
         <div className={`w-full px-3 py-2.5 flex items-center gap-3 ${hasGuide ? 'hover:bg-stone-800/20' : ''} transition-colors`}>
           <CheckButton />
           <button
-            onClick={() => hasGuide && setGuideOpen(!guideOpen)}
-            disabled={!hasGuide}
+            onClick={() => setGuideOpen(!guideOpen)}
+            aria-expanded={guideOpen}
             className="flex-1 flex items-center justify-between text-left"
           >
             <div>
@@ -30553,16 +30596,18 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               </div>
               {exercise.note && <div className="text-[12px] text-stone-500 mt-0.5">{exercise.note}</div>}
               {exercise.rampNote && <div className="text-[12px] text-emerald-300/90 mt-0.5" data-ramp-note>{exercise.rampNote}</div>}
+              <LiftNextLine name={exercise.name} />
             </div>
             <div className="mono text-xs text-stone-500 text-right flex items-center gap-2">
               <div>{exercise.sets}×{exercise.reps}</div>
-              {hasGuide && <ChevronDown size={12} className={`transition-transform ${guideOpen ? 'rotate-180' : ''}`} />}
+              <ChevronDown size={12} className={`transition-transform ${guideOpen ? 'rotate-180' : ''}`} />
             </div>
           </button>
         </div>
-        {guideOpen && hasGuide && (
+        {guideOpen && (
           <div className="px-3 pb-3">
-            <FormGuide exerciseName={exercise.name} />
+            <LiftNotes name={exercise.name} />
+            {hasGuide && <FormGuide exerciseName={exercise.name} />}
           </div>
         )}
       </div>
@@ -30582,6 +30627,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           <div className="flex-1">
             <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.name}</div>
             {exercise.rampNote && <div className="text-[11px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
+            <LiftNextLine name={exercise.name} />
             <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
               {exercise.scheme ? <span data-scheme-line>{schemeSummary(exercise.scheme)}</span> : <span>{exercise.sets}×{exercise.reps}</span>}
               {exOneSide(exercise) && <><span>·</span><span data-one-side>each side</span></>}
@@ -30611,6 +30657,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               <ul className="list-disc pl-4 space-y-0.5 text-[12px] text-stone-300 leading-snug">{String(exercise.progressNote).split('\n').filter(Boolean).map((l, i) => <li key={i}>{l}</li>)}</ul>
             </div>
           )}
+          <LiftNotes name={exercise.name} />
           <FormGuide exerciseName={exercise.name} />
 
           {/* Last-time / today recommendation panel */}
@@ -30758,6 +30805,82 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
     </div>
   );
 }
+// ---- Lift notes: shared store and the notes box on each lift ----
+let _liftNotes = null; const _liftNoteListeners = new Set();
+function useLiftNotes() {
+  const [all, setAll] = useState(_liftNotes || {});
+  useEffect(() => {
+    _liftNoteListeners.add(setAll);
+    if (!_liftNotes) storage.get('lift:notes').then((v) => { _liftNotes = liftNotesClean(v); _liftNoteListeners.forEach((fn) => fn(_liftNotes)); }).catch(() => {});
+    return () => { _liftNoteListeners.delete(setAll); };
+  }, []);
+  const change = (fn) => { const next = fn(_liftNotes || {}); _liftNotes = next; storage.set('lift:notes', next).catch(() => {}); _liftNoteListeners.forEach((f) => f(next)); };
+  return [all, change];
+}
+// The next-time reminders, one line under the lift's name.
+function LiftNextLine({ name }) {
+  const [all] = useLiftNotes();
+  const next = liftNotesFor(all, name).filter((x) => x.kind === 'next');
+  if (!next.length) return null;
+  return <div className="text-[11px] text-amber-300 mt-0.5 leading-snug" data-lift-next-line>Next time: {next[0].text}{next.length > 1 ? ` (+${next.length - 1} more)` : ''}</div>;
+}
+function LiftNotes({ name }) {
+  const [all, change] = useLiftNotes();
+  const [kind, setKind] = useState('next');
+  const [text, setText] = useState('');
+  const [research, setResearch] = useState(false);
+  const notes = liftNotesFor(all, name);
+  const pinned = new Set(notes.map((x) => x.src).filter(Boolean));
+  const studies = liftStudies(name).filter((st) => !pinned.has(liftStudyUrl(st)));
+  const add = () => { if (!text.trim()) return; change((a) => liftNotesAdd(a, name, { kind, text, added: today() })); setText(''); };
+  return (
+    <div className="mb-3 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2" data-lift-notes={name}>
+      <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1">Your notes</div>
+      {notes.length > 0 && (
+        <div className="space-y-1.5 mb-2">
+          {notes.map((n) => (
+            <div key={n.id} className="flex items-start gap-2 text-[12px] leading-snug" data-lift-note={n.kind}>
+              {n.kind === 'next'
+                ? <button onClick={() => change((a) => liftNotesRemove(a, name, n.id))} aria-label="Done, remove this reminder" data-lift-note-done className="shrink-0 mt-px w-[18px] h-[18px] rounded-full border-2 border-amber-400/70 flex items-center justify-center text-transparent hover:text-amber-300"><Check size={11} strokeWidth={3} /></button>
+                : <Lightbulb size={14} className="shrink-0 mt-0.5 text-sky-300" />}
+              <span className="flex-1 min-w-0">
+                <span className={n.kind === 'next' ? 'text-amber-200' : 'text-stone-200'}>{n.kind === 'next' && <span className="mono text-[10px] uppercase tracking-wider text-amber-400 mr-1">Next time</span>}{n.text}</span>
+                {n.src && <a href={n.src} target="_blank" rel="noopener noreferrer" className="block text-[11px] text-sky-300 underline underline-offset-2 break-all">{n.who ? `${n.who} · ` : ''}{n.src.replace(/^https?:\/\//, '')}</a>}
+              </span>
+              {n.kind === 'tip' && <button onClick={() => change((a) => liftNotesRemove(a, name, n.id))} aria-label="Delete note" data-lift-note-delete className="shrink-0 text-stone-600 hover:text-stone-300 p-0.5"><X size={13} /></button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-1 mb-1.5" role="group" aria-label="Kind of note">
+        {LIFT_NOTE_KINDS.map(([k, label]) => <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k} data-lift-note-kind={k} className={`text-[11px] rounded-full px-2.5 py-1 border ${kind === k ? 'border-amber-400/60 bg-amber-400/10 text-amber-200' : 'border-stone-700 text-stone-400'}`}>{label}</button>)}
+      </div>
+      <div className="flex gap-1.5">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={LIFT_NOTE_MAX} data-lift-note-input
+          placeholder={kind === 'next' ? 'e.g. Go up to 185. Shows on this lift until you tick it off.' : 'e.g. Pause in the stretch at the bottom'}
+          className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-[13px] text-stone-100 focus:border-amber-400 focus:outline-none resize-none" />
+        <button onClick={add} disabled={!text.trim()} data-lift-note-add className="shrink-0 self-end text-[12px] mono text-amber-400 border border-amber-400/40 rounded px-2.5 py-1.5 disabled:opacity-40">Add</button>
+      </div>
+      {studies.length > 0 && (
+        <div className="mt-2">
+          <button onClick={() => setResearch(!research)} aria-expanded={research} data-lift-note-research className="text-[11px] text-sky-300 underline underline-offset-2">{research ? 'Hide research' : `Add from research (${studies.length})`}</button>
+          {research && (
+            <div className="mt-1.5 space-y-2">
+              {studies.map((st) => (
+                <div key={liftStudyUrl(st)} className="text-[12px] leading-snug flex items-start gap-2" data-lift-note-study>
+                  <span className="flex-1 min-w-0"><span className="text-stone-200">{st.found}</span><span className="block text-[11px] text-stone-500">{st.who} · {st.how}</span></span>
+                  <button onClick={() => change((a) => liftNotesAdd(a, name, { kind: 'tip', text: st.found, src: liftStudyUrl(st), who: st.who, added: today() }))} data-lift-note-pin className="shrink-0 text-[11px] mono text-sky-300 border border-sky-400/40 rounded px-2 py-1">Add</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
 
 // ============================================================================
 // BODY VIEW — weight, measurements, trendline
