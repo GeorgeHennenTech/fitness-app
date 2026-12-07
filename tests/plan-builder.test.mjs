@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PLAN BUILDER'), b = src.indexOf('// <<< PLAN BUILDER');
 assert.ok(a >= 0 && b > a, 'could not find the PLAN BUILDER block');
-const P = new Function(`${src.slice(a, b)}\nreturn { setSplitText, planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate, planWeeksClean, planWeeksAt, planDeloadClean, planPasteParse, planPasteSlots, planPasteApply };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { rpeToRir, rirToRpe, setSplitText, planBlank, planBlankDay, planReps, planExercise, planClean, planSummary, planProblems, planFolders, planEdit, planMove, planMoveExercise, planCopyDay, planVolumeRows, pickerList, planRampClean, planRampWeek, planRampSetsAt, planRampSteps, planRampText, planRampApply, planRampBase, planExerciseLine, planRampStatus, planSupersetGroups, planSupersetLabels, planTargetsClean, planTargetsMerge, VOLUME_STUDIES, planWeekApply, planWeekNumber, planWeekDate, planWeeksClean, planWeeksAt, planDeloadClean, planPasteParse, planPasteSlots, planPasteApply };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -192,8 +192,8 @@ test('last set to failure: kept on lifts you log, dropped elsewhere', () => {
   const [a, b, c] = plan[1].blocks[0].exercises;
   assert.equal(a.toFailure, true); assert.equal(b.toFailure, undefined); assert.equal(c.toFailure, undefined);
   assert.equal(plan[1].blocks[1].exercises[0].toFailure, undefined); // a warm-up is not logged, so there is no last set to push
-  assert.equal(P.planExerciseLine(a), '3 × 10-12 · RPE 8 · last set to failure');
-  assert.equal(P.planExerciseLine(c), '3 × 8 · RPE 8');
+  assert.equal(P.planExerciseLine(a), '3 × 10-12 · RIR 2 · last set to failure');
+  assert.equal(P.planExerciseLine(c), '3 × 8 · RIR 2');
   // it survives a save and the ramp, and rides along with a written set scheme
   assert.equal(P.planClean(plan, () => false, '2026-12-01')[1].blocks[0].exercises[0].toFailure, true);
   const sch = P.planClean({ 1: { name: 'A', type: 'lift', blocks: [{ name: 'Main', exercises: [{ name: 'Flat Barbell Bench Press', toFailure: true, scheme: { groups: [{ name: 'Heavy', sets: 2, reps: '3-5' }, { name: 'Lighter', sets: 2, reps: '6-8', basis: 'pcttop', pct: 87.5 }] } }] }] } }, () => false, '2026-12-01')[1].blocks[0].exercises[0];
@@ -246,7 +246,7 @@ test('exercises that join later: hidden until their week, then shown', () => {
   const plan = P.planClean(draft, soft, '2026-12-01');
   assert.equal(plan.start, '2026-12-01');
   assert.deepEqual(plan[3].blocks[0].exercises.map((e) => e.startWeek), [undefined, 3]); assert.equal(plan[3].blocks[1].exercises[0].startWeek, 3);
-  assert.equal(P.planExerciseLine(plan[3].blocks[0].exercises[1]), '2 × 12-15 · RPE 8 · ramps to 4 · from week 3');
+  assert.equal(P.planExerciseLine(plan[3].blocks[0].exercises[1]), '2 × 12-15 · RIR 2 · ramps to 4 · from week 3');
   assert.equal(P.planWeekNumber('2026-12-01', '2026-12-01'), 1); assert.equal(P.planWeekNumber('2026-12-01', '2026-12-15'), 3); assert.equal(P.planWeekNumber(null, '2026-12-15'), 1);
   assert.equal(P.planWeekDate('2026-12-01', 3), '2026-12-15'); assert.equal(P.planWeekDate('2026-12-01', 1), '2026-12-01');
   // weeks 1 and 2: the later lifts are left out, a block left empty goes, and the day lists what is coming
@@ -270,8 +270,12 @@ test('exercises that join later: hidden until their week, then shown', () => {
 });
 
 test('the one-line summary of an exercise row', () => {
-  assert.equal(P.planExerciseLine({ sets: 3, reps: '10-12', rpe: '8', ramp: { to: 6 } }), '3 × 10-12 · RPE 8 · ramps to 6');
+  assert.equal(P.planExerciseLine({ sets: 3, reps: '10-12', rpe: '8', ramp: { to: 6 } }), '3 × 10-12 · RIR 2 · ramps to 6');
   assert.equal(P.planExerciseLine({ sets: 1, reps: '20 min', track: false, rpe: '8' }), '1 × 20 min');
+  // Effort is stored as RPE and shown as RIR (10 - RPE).
+  assert.equal(P.rpeToRir('8'), '2'); assert.equal(P.rpeToRir('10'), '0'); assert.equal(P.rpeToRir('9.5'), '0.5');
+  assert.equal(P.rpeToRir('8-9'), '1-2'); assert.equal(P.rpeToRir(''), ''); assert.equal(P.rpeToRir('12'), ''); assert.equal(P.rpeToRir('abc'), '');
+  assert.equal(P.rirToRpe('2'), '8'); assert.equal(P.rirToRpe('1-2'), '8-9'); assert.equal(P.rirToRpe('0'), '10'); assert.equal(P.rirToRpe('1-'), '');
   assert.equal(P.planExerciseLine({}), '1 × 10');
 });
 
@@ -443,8 +447,8 @@ test('week lists are tidied, and replace ramps and start weeks', () => {
   assert.deepEqual(P.planDeloadClean([6, '4', 6, 0, 99]), [4, 6]); assert.equal(P.planDeloadClean([]), null);
   const e = P.planExercise({ name: 'Row', sets: 3, reps: '8-10', weeks: [0, 3, 4], startWeek: 3, ramp: { from: 2, to: 4, weeks: 3 }, progressNote: '  add 5 lb  ' }, false, false, '2026-12-02');
   assert.deepEqual(e.weeks, [0, 3, 4]); assert.equal(e.sets, 3); assert.equal(e.ramp, undefined); assert.equal(e.startWeek, undefined); assert.equal(e.progressNote, 'add 5 lb');
-  assert.equal(P.planExerciseLine(e), '3–4 sets × 8-10 · RPE 8 · sets by week · from week 2');
-  assert.equal(P.planExerciseLine({ sets: 4, reps: '8', rpe: '8', weeks: [4, 4, 4, 4, 5, 3, 5, 5, 5, 5] }), '3–5 sets × 8 · RPE 8 · sets by week');
+  assert.equal(P.planExerciseLine(e), '3–4 sets × 8-10 · RIR 2 · sets by week · from week 2');
+  assert.equal(P.planExerciseLine({ sets: 4, reps: '8', rpe: '8', weeks: [4, 4, 4, 4, 5, 3, 5, 5, 5, 5] }), '3–5 sets × 8 · RIR 2 · sets by week');
   assert.equal(P.planExerciseLine({ sets: 4, reps: '8', weeks: [0, 4, 4] }), '4 sets × 8 · from week 2');
   assert.equal(P.planExercise({ name: 'Row', weeks: [], progressNote: ' ' }).weeks, undefined);
 });

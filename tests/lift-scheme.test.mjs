@@ -116,7 +116,7 @@ test('reading a pasted scheme: the worked example comes out as written', () => {
 test('reading a pasted scheme: gym shorthand, percent of 1RM, and rest for everything', () => {
   const r = S.schemeParse('2 warm-up sets\n3x5 @ 80% of 1RM, RPE 8\n2 x 8-10 at 65%\nRest 2 min between sets');
   assert.equal(r.scheme.warmups, 2);
-  assert.deepEqual(r.scheme.groups.map((g) => [g.name, g.sets, g.reps, g.basis, g.pct, g.rest, g.effort]), [['Main', 3, '5', 'pct1rm', 80, 120, 'RPE 8'], ['Group 2', 2, '8-10', 'pct1rm', 65, 120, '']]);
+  assert.deepEqual(r.scheme.groups.map((g) => [g.name, g.sets, g.reps, g.basis, g.pct, g.rest, g.effort]), [['Main', 3, '5', 'pct1rm', 80, 120, '2 reps in reserve'], ['Group 2', 2, '8-10', 'pct1rm', 65, 120, '']]);
   assert.deepEqual(r.skipped, []);
   // a plain percent after a working-weight group means percent of that group
   const b = S.schemeParse('4 sets of 6 reps. Rest 90 seconds.\n2 back-off sets of 10-12 at 80%.\nAdd 10 lbs when you get all your reps. Take off 15 lb if you miss.');

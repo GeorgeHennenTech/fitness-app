@@ -3368,8 +3368,9 @@ function _tryParseExerciseRow(name, sets, reps, notes, blockName) {
 
   const track = _inferTrack(blockName, name);
   let rpe;
-  const rpeMatch = cleanNotes.match(/RPE\s*([\d\-–—]+)/i);
+  const rpeMatch = cleanNotes.match(/RPE\s*([\d\-–—]+)/i), rirMatch = cleanNotes.match(/RIR\s*([\d\-–—]+)/i);
   if (rpeMatch) rpe = rpeMatch[1].replace(/[–—]/g, '-');
+  else if (rirMatch && rirToRpe(rirMatch[1])) rpe = rirToRpe(rirMatch[1]);
   const progression = _inferProgression(name, track);
 
   return {
@@ -4196,6 +4197,7 @@ function GoalsEditor() {
           <input type="number" step="0.1" value={form.bfTarget} onChange={(e) => updateRoot('bfTarget', e.target.value)} className={inputClass} />
         </div>
       </div>
+      <div className="text-[11px] text-stone-500 leading-snug -mt-1 mb-3" data-baseline-hint>Baseline is the weight you started from, used only to measure progress toward your target. Your current weight comes from weigh-ins, InBody scans or the weight in the BMR calculator.</div>
       <div className="grid grid-cols-2 gap-2 mb-5">
         <div>
           <label className={labelClass}>Weekly Loss Min (lb)</label>
@@ -5101,6 +5103,17 @@ function OneRepMaxPanel() {
 // tests/plan-builder.test.mjs. A plan is the same shape the app already runs:
 // { 1..7: { name, type, focus, duration, blocks: [{ name, exercises: [...] }] } }.
 const PLAN_TYPES = [['lift', 'Lift'], ['cardio', 'Cardio'], ['rest', 'Rest']];
+// Effort is stored as RPE in the plan (rpe: '8', or a range '8-9') so older plans and
+// imports keep working, but it is shown and typed as RIR, reps in reserve: RIR = 10 - RPE.
+function effortFlip(v) {
+  const raw = String(v ?? '').trim().replace(/[–—]/g, '-');
+  const one = (x) => { const n = Math.min(10, Math.max(0, 10 - Number(x))); return String(Math.round(n * 10) / 10); };
+  let m = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/.exec(raw);
+  if (m) { const a = one(m[1]), b = one(m[2]); return a === b ? a : [a, b].sort((x, y) => Number(x) - Number(y)).join('-'); }
+  m = /^\d+(?:\.\d+)?$/.exec(raw);
+  return m && Number(raw) <= 10 ? one(raw) : '';
+}
+const rpeToRir = effortFlip, rirToRpe = effortFlip;
 function planBlankDay(type = 'rest') {
   return { name: type === 'lift' ? 'Lift' : type === 'cardio' ? 'Cardio' : 'Rest', type, focus: '', duration: type === 'rest' ? 30 : 60, blocks: type === 'rest' ? [] : [{ name: type === 'cardio' ? 'Cardio' : 'Main Lifts', exercises: [] }] };
 }
@@ -5557,7 +5570,7 @@ function planWeekApply(data, todayStr) {
   }
   return any || deload ? out : data;
 }
-// One line for a row in the builder: "3 × 10-12 · RPE 8 · ramps to 6"
+// One line for a row in the builder: "3 × 10-12 · RIR 2 · ramps to 6"
 function planExerciseLine(e) {
   const sc = schemeClean(e?.scheme);
   if (sc) return `${schemeSummary(sc)}${e.toFailure ? ' · last set to failure' : ''}${Number(e?.startWeek) > 1 ? ` · from week ${Number(e.startWeek)}` : ''}`;
@@ -5567,7 +5580,7 @@ function planExerciseLine(e) {
   const on = wk ? wk.filter((n) => n > 0) : [];
   const lo = on.length ? Math.min(...on) : 0, hi = on.length ? Math.max(...on) : 0, lead = wk ? wk.findIndex((n) => n > 0) : -1;
   const parts = [wk ? `${lo === hi ? lo : `${lo}–${hi}`} sets × ${reps}` : `${e?.sets || 1} × ${reps}`];
-  if (e?.rpe && e.track !== false) parts.push(`RPE ${e.rpe}`);
+  if (e?.rpe && e.track !== false && rpeToRir(e.rpe)) parts.push(`RIR ${rpeToRir(e.rpe)}`);
   if (wk && lo !== hi) parts.push('sets by week');
   if (lead > 0) parts.push(`from week ${lead + 1}`);
   if (e?.ramp?.to > 0) parts.push(`ramps to ${e.ramp.to}`);
@@ -5707,7 +5720,7 @@ function schemeParse(text) {
       else if (plain) { const of1rm = first || raw.groups[0].basis === 'pct1rm'; g.basis = of1rm && !/of the (?:top|heavy|first|working)/.test(t) ? 'pct1rm' : 'pcttop'; g.pct = +plain[1]; }
       const short = /(\d(?:\s*-\s*\d)?)\s*reps?\s*(?:short|shy)/.exec(t) || /(\d(?:\s*-\s*\d)?)\s*(?:reps?\s*)?(?:in reserve|from failure|left in the tank)/.exec(t);
       const rpe = /rpe\s*(\d+(?:\.\d)?(?:\s*-\s*\d+(?:\.\d)?)?)/.exec(t), rir = /(\d(?:\s*-\s*\d)?)\s*rir|rir\s*(\d(?:\s*-\s*\d)?)/.exec(t);
-      g.effort = short ? `Stop ${short[1].replace(/\s/g, '')} reps short of failure` : rpe ? `RPE ${rpe[1].replace(/\s/g, '')}` : rir ? `${(rir[1] || rir[2]).replace(/\s/g, '')} reps in reserve` : /to failure/.test(t) ? 'To failure' : '';
+      g.effort = short ? `Stop ${short[1].replace(/\s/g, '')} reps short of failure` : rpe && rpeToRir(rpe[1].replace(/\s/g, '')) ? `${rpeToRir(rpe[1].replace(/\s/g, ''))} reps in reserve` : rir ? `${(rir[1] || rir[2]).replace(/\s/g, '')} reps in reserve` : /to failure/.test(t) ? 'To failure' : '';
       raw.groups.push(g); cur = g; hit = true;
       understood.push(`${g.name}: ${g.sets} × ${g.reps}${g.basis === 'pct1rm' ? ` at ${g.pct}% of 1RM` : g.pct !== 100 ? ` at ${g.pct}% of the first group` : ''}${g.effort ? `, ${g.effort.toLowerCase()}` : ''}`);
     }
@@ -6262,7 +6275,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                           {!ex.scheme && <div className="flex items-end gap-2">
                             <label className="block"><span className={label}>Sets</span><PlanStepper value={ex.sets} onChange={(v) => set((r) => { r.sets = v; })} aria-label="Sets" data-plan-ex-sets /></label>
                             <label className="block flex-1 min-w-0"><span className={label}>Reps or time</span><input value={ex.reps ?? ''} onChange={(e) => set((r) => { r.reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className={`${field} mono`} /></label>
-                            <label className="block w-16"><span className={label}>RPE</span><input value={ex.rpe ?? ''} onChange={(e) => set((r) => { r.rpe = e.target.value; })} placeholder="8" data-plan-ex-rpe className={`${field} mono text-center`} /></label>
+                            <label className="block w-16"><span className={label}>RIR</span><RirInput rpe={ex.rpe} onChange={(v) => set((r) => { r.rpe = v; })} className={`${field} mono text-center`} /></label>
                           </div>}
 
                           {ei < b.exercises.length - 1 && (
@@ -9670,10 +9683,9 @@ async function loadBodyComp() {
     const bf = parseFloat(e.bf);
     cands.push({ date: e.date, source: 'weigh-in', weight: w, bf: bf > 0 ? bf : null, lean: null, bmr: null });
   }
+  // Baseline in Settings → Body goals is your starting weight for goal progress only;
+  // it is not a weigh-in, so it never sets your current weight.
   const goals = await storage.get('goals:active');
-  if (goals?.updatedAt && parseFloat(goals.baseline) > 0) {
-    cands.push({ date: goals.updatedAt, source: 'Settings', weight: parseFloat(goals.baseline), bf: null, lean: null, bmr: null });
-  }
   if (cands.length === 0) return null;
   cands.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   const latest = { ...cands[0] };
@@ -9693,8 +9705,14 @@ async function loadBodyComp() {
   if (!latest.bmr && latest.lean) latest.bmr = Math.round(370 + 21.6 * (latest.lean / LB_PER_KG));
   // The calculator follows the newest scan or weigh-in unless you typed your own numbers.
   try {
-    const synced = bmrFollow(await storage.get('bmr:inputs'), latest);
+    const inputs = await storage.get('bmr:inputs');
+    // Older versions copied Baseline into the calculator. Keep that weight until a
+    // weigh-in or scan newer than it arrives, so calories don't jump back to an old scan.
+    const heldFromBaseline = inputs?.fromBody === 'Settings' && goals?.updatedAt && latest.date <= goals.updatedAt;
+    const synced = heldFromBaseline ? null : bmrFollow(inputs, latest);
     if (synced) await storage.set('bmr:inputs', synced);
+    const cw = bmrNormalize((synced || inputs) || {}).weight;
+    if (cw > 0) latest.calcWeightLb = Math.round(cw * BMR_LB_PER_KG * 10) / 10;
   } catch (e) { /* the calculator just keeps its old numbers */ }
   // A number worked out in Settings → BMR Calculator outranks both.
   const calc = await loadCalcBmr();
@@ -21143,11 +21161,12 @@ function Header({ day, activeDate, onOpenSettings }) {
   useSchedule(); // subscribe to schedule swaps
   const session = SCHEDULE[day];
   const isToday = activeDate === today();
-  // Where you are now → where you're going: newest weigh-in / scan / Settings
-  // weight, and the goal weight from Settings.
+  // Where you are now → where you're going: the BMR calculator's weight (it follows
+  // your newest weigh-in or scan unless you typed your own), else the newest weigh-in
+  // or scan, else the Baseline you started from; and the goal weight from Settings.
   const goals = useGoals();
   const bodyComp = useBodyComp();
-  const fromLb = Math.round(bodyComp?.weight || parseFloat(goals.baseline) || 0);
+  const fromLb = Math.round(bodyComp?.calcWeightLb || bodyComp?.weight || parseFloat(goals.baseline) || 0);
   const toLb = Math.round(parseFloat(goals.target) || 0);
   return (
     <header
@@ -30509,13 +30528,11 @@ function computeProgression(exercise, history, phase) {
   };
 }
 
-// The effort for a first session: a written range as is ("8-9"), else that RPE up to
-// one higher, never past 10 (RPE 10 is the top of the scale: no reps left).
+// The effort for a first session, in reps in reserve. No target means 2-3 in reserve.
 function firstRpeText(rpe) {
-  const raw = String(rpe ?? '').trim();
-  if (/^\d+(\.\d+)?\s*-\s*\d+(\.\d+)?$/.test(raw)) return `RPE ${raw.replace(/\s+/g, '')}`;
-  const r = Math.min(10, Number(raw) || 7);
-  return r >= 10 ? 'RPE 10 (no reps left)' : `RPE ${r}-${Math.min(10, r + 1)}`;
+  const rir = rpeToRir(rpe) || '2-3';
+  if (rir === '0') return 'failure (RIR 0, no clean rep left)';
+  return `RIR ${rir} (${rir} ${rir === '1' ? 'rep' : 'reps'} left in the tank)`;
 }
 
 function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, completed, onToggleComplete, phase = 'recomp' }) {
@@ -30640,7 +30657,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
               {exercise.scheme ? <span data-scheme-line>{schemeSummary(exercise.scheme)}</span> : <span>{exercise.sets}×{exercise.reps}</span>}
               {exOneSide(exercise) && <><span>·</span><span data-one-side>each side</span></>}
-              {exercise.rpe && !exercise.scheme && <><span>·</span><span>RPE {exercise.rpe}</span></>}
+              {exercise.rpe && !exercise.scheme && rpeToRir(exercise.rpe) && <><span>·</span><span data-rir>RIR {rpeToRir(exercise.rpe)}</span></>}
               {exercise.toFailure && <><span>·</span><span className="text-rose-300" data-failure-tag>last set to failure</span></>}
               {suggestion && suggestion.type === 'increase' && (
                 <><span>·</span><span className="text-amber-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} lb</span></>
@@ -30813,6 +30830,13 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
       )}
     </div>
   );
+}
+// Typed as RIR, saved as RPE. Keeps half-typed text ("1-") until it reads as a number.
+function RirInput({ rpe, onChange, className }) {
+  const [text, setText] = useState(rpeToRir(rpe));
+  useEffect(() => { if (rirToRpe(text) !== String(rpe ?? '')) setText(rpeToRir(rpe)); }, [rpe]);
+  return <input value={text} inputMode="decimal" placeholder="2" data-plan-ex-rpe aria-label="Reps in reserve"
+    onChange={(e) => { const v = e.target.value; setText(v); if (!v.trim()) onChange(''); else if (rirToRpe(v)) onChange(rirToRpe(v)); }} className={className} />;
 }
 // ---- Lift notes: shared store and the notes box on each lift ----
 let _liftNotes = null; const _liftNoteListeners = new Set();
