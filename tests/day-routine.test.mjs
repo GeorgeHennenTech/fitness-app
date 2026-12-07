@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -387,6 +387,65 @@ test('wake up is its own row: an old wake-up item becomes Water and Daylight, on
   const again = R.routineStateClean({ ...st, tpls: [{ ...st.tpls[0], items: [...st.tpls[0].items, it('z', 'Wake Sam up', 5)] }] });
   assert.ok(again.tpls[0].items.some((x) => x.id === 'z'));
   assert.deepEqual(R.routineStarter().items.slice(0, 2).map((x) => x.title), ['Water', 'Daylight']);
+});
+
+
+// ---- building a routine ----
+const bt = (items, start = '06:30') => R.routineTimes(items, start, []);
+test('builder: meals outside their usual window are flagged with a time to fix them to', () => {
+  const items = [it('b', 'Breakfast', 20, { kind: 'meal', slot: 'breakfast' }), it('l', 'Lunch', 30, { kind: 'meal', slot: 'lunch' }), it('s', 'Snack', 10, { kind: 'meal', slot: 'snack_1' })];
+  const odd = R.routineMealOdd(bt(items));
+  assert.deepEqual(odd.map((o) => [o.id, o.early, o.fix]), [['l', true, '12:30']]);
+  assert.deepEqual(R.routineMealOdd(bt([it('d', 'Dinner', 40, { kind: 'meal', slot: 'dinner', lock: true, at: '23:00' })])).map((o) => o.early), [false]);
+  assert.deepEqual(R.routineMealOdd(bt([it('l', 'Lunch', 30, { kind: 'meal', slot: 'lunch', lock: true, at: '12:00' })])), []);
+});
+test('builder: the starter routine has every main meal at a normal time', () => {
+  const st = R.routineStarter();
+  assert.deepEqual(R.routineMealOdd(bt(st.items, st.start)), []);
+});
+test('builder: open time shows before fixed-time items', () => {
+  const items = [it('a', 'A', 60), it('w', 'Wind down', 30, { lock: true, at: '22:00' })];
+  assert.deepEqual(R.routineGaps(bt(items)), [{ before: 1, id: 'w', from: 450, to: 1320, mins: 870 }]);
+  assert.deepEqual(R.routineGaps(bt([it('a', 'A', 60), it('b', 'B', 10, { lock: true, at: '07:33' })])), []);
+});
+test('builder: new items go before the fixed items that end the day, or by their own time', () => {
+  const items = [it('a', 'A', 60), it('d', 'Dinner', 40, { lock: true, at: '18:30' }), it('w', 'Wind down', 30, { lock: true, at: '22:00' })];
+  assert.equal(R.routineAddAt(items), 1);
+  assert.equal(R.routineAddAt([it('a', 'A', 60)]), 1);
+  assert.equal(R.routineAddAt([it('w', 'W', 30, { lock: true, at: '22:00' })]), 1);
+  const placed = R.routinePlaceNew(items, '06:30', it('l', 'Lunch', 30, { lock: true, at: '12:30' }));
+  assert.deepEqual(placed.map((x) => x.id), ['a', 'l', 'd', 'w']);
+  assert.deepEqual(R.routinePlaceNew(items, '06:30', it('n', 'New', 30)).map((x) => x.id), ['a', 'n', 'd', 'w']);
+});
+test('builder: fixing an odd meal moves it to where its time falls', () => {
+  const items = [it('l', 'Lunch', 30, { kind: 'meal', slot: 'lunch' }), it('f', 'Focused work', 120), it('w', 'Wind down', 30, { lock: true, at: '22:00' })];
+  const moved = R.routineMoveTo(items, '06:30', 'l', '12:30');
+  assert.deepEqual(moved.map((x) => x.id), ['f', 'l', 'w']);
+  assert.deepEqual([moved[1].lock, moved[1].at], [true, '12:30']);
+  assert.equal(R.routineMoveTo(items, '06:30', 'nope', '12:30'), items);
+});
+test('builder: quick-add offers your other routines first, then common items, nothing already here', () => {
+  const tpls = [
+    { id: 'a', items: [it('w', 'Water', 2), it('x', 'Stretch', 15), it('s', 'Supplements', 5, { kind: 'supps', daily: true }), it('dv', '', 0, { kind: 'divider' })] },
+    { id: 'b', items: [it('w2', 'Water', 2), it('s', 'Supplements', 5, { kind: 'supps', daily: true })] },
+  ];
+  const q = R.routineQuickAdd(tpls, 'b');
+  assert.equal(q[0].title, 'Stretch'); assert.equal(q[0].id, undefined);
+  assert.ok(!q.some((x) => ['water', 'supplements'].includes(x.title.toLowerCase())));
+  assert.ok(q.some((x) => x.title === 'Lunch' && x.at === '12:30'));
+  assert.ok(q.length <= 8);
+});
+test('builder: bedtime and the day strip', () => {
+  assert.equal(R.routineBedtime('06:30', 7), 1410);
+  assert.equal(R.routineBedtime('09:00', 7), 1560);
+  assert.equal(R.routineBedtime('06:30', 0), 1410);
+  const tm = bt([it('a', 'A', 60), it('b', 'B', 30, { lock: true, at: '08:00' }), it('w', 'W', 60, { lock: true, at: '23:00' })]);
+  const sh = R.routineShape(tm, '06:30', 1410);
+  assert.equal(sh.busy, 60 + 30 + 30);
+  assert.equal(sh.open, 1410 - 390 - 120);
+  assert.equal(sh.over, 30);
+  assert.equal(sh.segs.length, 3);
+  assert.ok(Math.abs(sh.segs[0].left) < 1e-9);
 });
 
 console.log(`\n${n} day routine tests passed`);

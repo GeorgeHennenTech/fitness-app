@@ -537,8 +537,9 @@ function routineStarter() {
   const i = (n, kind, title, mins, more) => ({ id: `start${n}`, kind, title, mins, ...more });
   return { id: 'weekday', name: 'Weekday', start: '06:30', items: [
     i('1w', 'task', 'Water', 2, { icon: 'water' }), i('1d', 'task', 'Daylight', 10, { icon: 'sun' }), i(2, 'supps', 'Supplements', 5, { daily: true }), i(3, 'meal', 'Breakfast', 20, { slot: 'breakfast' }),
-    i(4, 'workout', 'Workout', 75), i(5, 'meal', 'Lunch', 30, { slot: 'lunch' }), i(6, 'task', 'Focused work', 120),
-    i(7, 'meal', 'Snack', 10, { slot: 'snack_1' }), i(8, 'free', 'Free time', 90), i(9, 'meal', 'Dinner', 40, { slot: 'dinner' }),
+    i(4, 'workout', 'Workout', 75), i(6, 'task', 'Focused work', 120), i(7, 'meal', 'Snack', 10, { slot: 'snack_1' }),
+    i(5, 'meal', 'Lunch', 30, { slot: 'lunch', lock: true, at: '12:30' }), i(8, 'free', 'Free time', 90),
+    i(9, 'meal', 'Dinner', 40, { slot: 'dinner', lock: true, at: '18:30' }),
     i(10, 'task', 'Wind down, screens off', 30, { lock: true, at: '22:00' })] };
 }
 // Wake up is its own row at the top of Today now (it is the check-in), so an old item like
@@ -916,6 +917,94 @@ function routineNoteReminders(notes, date) {
 // Temporary notes that ended over 30 days ago are dropped.
 function routineNotesPrune(notes, date) {
   return (notes || []).filter((n) => { const e = n.kind === 'keep' ? null : routineNoteEnd(n); return !e || routineDayNum(date) - routineDayNum(e) <= 30; });
+}
+// ---- Building a routine ----
+// Usual clock windows for the main meals: [earliest, latest, suggested time].
+const ROUTINE_MEAL_TIMES = { breakfast: [300, 630, '07:30'], lunch: [690, 870, '12:30'], dinner: [1020, 1260, '18:30'] };
+// Main meals that land outside their usual window (lunch at 8:22am), each with a time to fix it to.
+function routineMealOdd(timed) {
+  return (timed || []).filter((x) => x.kind === 'meal' && !x.skipped && ROUTINE_MEAL_TIMES[x.slot]).flatMap((x) => {
+    const [lo, hi, fix] = ROUTINE_MEAL_TIMES[x.slot]; const s = ((x.start % 1440) + 1440) % 1440;
+    return s >= lo && s <= hi ? [] : [{ id: x.id, title: x.title, slot: x.slot, start: x.start, early: s < lo, fix }];
+  });
+}
+// Open time in a routine: the gap before each fixed-time item, if at least `min` minutes.
+function routineGaps(timed, min = 5) {
+  return (timed || []).flatMap((x, i) => (x.gap >= min ? [{ before: i, id: x.id, from: x.start - x.gap, to: x.start, mins: x.gap }] : []));
+}
+// Where "Add item" puts a new item: before the fixed-time items that close the day (like
+// Wind down), so it lands in open time rather than after bedtime.
+function routineAddAt(items) {
+  let i = items.length;
+  while (i > 0 && items[i - 1].kind !== 'divider' && items[i - 1].lock && items[i - 1].at) i--;
+  return i === 0 ? items.length : i;
+}
+// Where an item fixed at `at` belongs: before the first item that starts after it.
+function routineIndexFor(items, start, at) {
+  const m = routineMin(at); if (m == null) return items.length;
+  const i = routineTimes(items, start, []).findIndex((x) => x.kind !== 'divider' && x.start > m);
+  return i < 0 ? items.length : i;
+}
+// Put a new item in: by its time if it has one, else where "Add item" goes.
+function routinePlaceNew(items, start, item) {
+  const out = [...items];
+  out.splice(item.lock && item.at ? routineIndexFor(items, start, item.at) : routineAddAt(items), 0, item);
+  return out;
+}
+// Fix an item to a time and move it to where that time falls in the list.
+function routineMoveTo(items, start, id, at) {
+  const it = items.find((x) => x.id === id); if (!it || routineMin(at) == null) return items;
+  return routinePlaceNew(items.filter((x) => x.id !== id), start, { ...it, lock: true, at: routineHHMM(routineMin(at)) });
+}
+const ROUTINE_QUICK = [
+  { kind: 'task', title: 'Water', mins: 2, icon: 'water' },
+  { kind: 'meal', title: 'Breakfast', mins: 20, slot: 'breakfast', lock: true, at: '07:30' },
+  { kind: 'workout', title: 'Workout', mins: 60 },
+  { kind: 'meal', title: 'Lunch', mins: 30, slot: 'lunch', lock: true, at: '12:30' },
+  { kind: 'meal', title: 'Snack', mins: 10, slot: 'snack_1' },
+  { kind: 'meal', title: 'Dinner', mins: 40, slot: 'dinner', lock: true, at: '18:30' },
+  { kind: 'supps', title: 'Supplements', mins: 5 },
+  { kind: 'task', title: 'Wind down, screens off', mins: 30, lock: true, at: '22:00' },
+  { kind: 'task', title: 'Walk', mins: 20, icon: 'walk' },
+  { kind: 'task', title: 'Stretch', mins: 10, icon: 'stretch' },
+  { kind: 'task', title: 'Coffee', mins: 5, icon: 'coffee' },
+  { kind: 'task', title: 'Shower', mins: 15, icon: 'shower' },
+  { kind: 'task', title: 'Read', mins: 30, icon: 'read' },
+  { kind: 'task', title: 'Meal prep', mins: 45, icon: 'meal' },
+];
+// Quick-add chips: things from your other routines first, then common ones, minus anything
+// this routine already has (by name). Every-day items are already in every routine.
+function routineQuickAdd(tpls, tplId, max = 8) {
+  const here = (tpls || []).find((t) => t.id === tplId);
+  const seen = new Set((here?.items || []).map((it) => routineKey(it.title)));
+  const out = [];
+  const push = (it) => {
+    const k = routineKey(it.title); if (!k || seen.has(k) || it.kind === 'divider' || it.daily) return; seen.add(k);
+    const c = JSON.parse(JSON.stringify(it)); delete c.id; delete c.pair; out.push(c);
+  };
+  for (const t of tpls || []) if (t.id !== tplId) for (const it of t.items) push(it);
+  for (const it of ROUTINE_QUICK) push(it);
+  return out.slice(0, max);
+}
+// Bedtime that leaves `hours` of sleep before the routine's start (its wake time), in
+// minutes from the start's midnight: 6:30am and 7 h gives 11:30pm (1410).
+function routineBedtime(start, hours) {
+  const s = routineMin(start) ?? 390, h = Number(hours) > 0 ? Number(hours) : 7;
+  return s + 1440 - Math.round(h * 60);
+}
+// The day as a strip from its start to bedtime (or the last item, if later): busy pieces
+// as percentages, how much is planned and open before bedtime, and how far past it the day runs.
+function routineShape(timed, start, bed) {
+  const s = routineMin(start) ?? 390;
+  const live = (timed || []).filter((x) => x.kind !== 'divider' && !x.skipped && x.end > x.start);
+  const last = live.length ? Math.max(...live.map((x) => x.end)) : s;
+  const e = Math.max(bed, last, s + 60), span = e - s;
+  const segs = live.map((x) => ({ id: x.id, left: ((x.start - s) / span) * 100, width: ((x.end - x.start) / span) * 100 }));
+  const iv = live.map((x) => [Math.max(s, x.start), Math.min(bed, x.end)]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+  let busy = 0, curA = null, curB = null;
+  for (const [a, b] of iv) { if (curB == null || a > curB) { if (curB != null) busy += curB - curA; curA = a; curB = b; } else curB = Math.max(curB, b); }
+  if (curB != null) busy += curB - curA;
+  return { from: s, to: e, bed, bedPct: ((bed - s) / span) * 100, segs, busy, open: Math.max(0, bed - s - busy), over: Math.max(0, last - bed), last };
 }
 // <<< DAY ROUTINE
 // >>> OVERLOAD
@@ -18862,6 +18951,7 @@ const DAY_FIELD = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2.5
 // The same field for boxes that set their own width (w-16, flex-1…): w-full would win over it.
 const DAY_FIELD_FIT = DAY_FIELD.replace('w-full ', 'min-w-0 ');
 const DAY_LABEL = 'block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1';
+const DAY_DURS = [5, 10, 15, 30, 45, 60, 90, 120];
 const DAY_KIND_ICON = { task: Check, meal: Utensils, workout: Dumbbell, supps: PillBottle, free: Sparkles };
 // The drawing for each ROUTINE_ICONS key.
 const DAY_ICONS = { task: Check, meal: Utensils, coffee: IcCoffee, drink: IcCupSoda, fruit: Apple, water: IcDroplet, supps: PillBottle, health: IcHeartPulse,
@@ -20159,19 +20249,68 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const dnd = useDragSort((from, to) => editT((t) => { t.items = planMove(t.items, from, to); }));
   const timed = routineTimes(tpl.items, tpl.start, []);
   const titles = [...new Set(state.tpls.flatMap((t) => t.items.map((it) => String(it.title || '').trim())).filter(Boolean))];
-  const newTpl = (copy) => { const id = routineUid('t'); setState((cur) => routineDailySync(null, { ...cur, tpls: [...cur.tpls, copy ? { ...JSON.parse(JSON.stringify(tpl)), id, name: `${tpl.name} copy`, items: (() => { const idMap = new Map(tpl.items.map((it) => [it.id, it.daily ? it.id : routineUid('i')])); return tpl.items.map((it) => { const c = { ...JSON.parse(JSON.stringify(it)), id: idMap.get(it.id) }; if (c.pair) { if (idMap.has(c.pair.id)) c.pair.id = idMap.get(c.pair.id); else delete c.pair; } return c; }); })() } : { id, name: 'New routine', start: '07:00', items: [] }] }, tpl.id)); setEditTpl(id); setOpen(null); };
+  const [fresh, setFresh] = useState(null); // a just-added item to scroll to and type into
+  const [moreFor, setMoreFor] = useState(null); // item whose "More options" are open
+  const [newMenu, setNewMenu] = useState(false);
+  const [undo, setUndo] = useState(null); // { tplId, item, at } after a Remove
+  const [sleepGoal, setSleepGoal] = useState(CHECKIN.sleepGoal);
+  useEffect(() => { let on = true; loadSleepGoal().then((g) => { if (on) setSleepGoal(g); }).catch(() => {}); return () => { on = false; }; }, []);
+  useEffect(() => {
+    if (!fresh) return;
+    const row = document.querySelector(`[data-day-tpl-item="${fresh}"]`);
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row?.querySelector('[data-day-item-title]')?.focus({ preventScroll: true });
+    setFresh(null);
+  }, [fresh]);
+  useEffect(() => { if (!undo) return undefined; const t = setTimeout(() => setUndo(null), 6000); return () => clearTimeout(t); }, [undo]);
+  const bed = routineBedtime(tpl.start, sleepGoal);
+  const shape = routineShape(timed, tpl.start, bed);
+  const gapAt = new Map(routineGaps(timed, 5).map((g) => [g.before, g]));
+  const oddAt = new Map(routineMealOdd(timed).map((o) => [o.id, o]));
+  const quick = routineQuickAdd(state.tpls, tpl.id);
+  const quickAdd = (q) => editT((t) => { t.items = routinePlaceNew(t.items, t.start, { ...JSON.parse(JSON.stringify(q)), id: routineUid('i') }); });
+  const removeItem = (it, i) => { setUndo({ tplId: tpl.id, item: JSON.parse(JSON.stringify(it)), at: i }); editT((t) => { t.items = t.items.filter((y) => y.id !== it.id); }); setOpen(null); };
+  const undoRemove = () => {
+    const u = undo; if (!u) return; setUndo(null);
+    setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => { if (t.id !== u.tplId) return t; const items = [...t.items]; items.splice(Math.min(u.at, items.length), 0, u.item); return { ...t, items: routineFlow(routinePairs(items), t.start, []) }; }) }, u.tplId));
+    setEditTpl(u.tplId); setOpen(u.item.id);
+  };
+  const newTpl = (mode) => { const copy = mode === 'copy'; setNewMenu(false); const id = routineUid('t'); setState((cur) => routineDailySync(null, { ...cur, tpls: [...cur.tpls, copy ? { ...JSON.parse(JSON.stringify(tpl)), id, name: `${tpl.name} copy`, items: (() => { const idMap = new Map(tpl.items.map((it) => [it.id, it.daily ? it.id : routineUid('i')])); return tpl.items.map((it) => { const c = { ...JSON.parse(JSON.stringify(it)), id: idMap.get(it.id) }; if (c.pair) { if (idMap.has(c.pair.id)) c.pair.id = idMap.get(c.pair.id); else delete c.pair; } return c; }); })() } : mode === 'starter' ? { ...routineTplClean(routineStarter()), id, name: 'New routine', items: routineTplClean(routineStarter()).items.filter((it) => !it.daily).map((it) => ({ ...it, id: routineUid('i') })) }
+      : { id, name: 'New routine', start: '07:00', items: [] }] }, tpl.id)); setEditTpl(id); setOpen(null); };
   const delTpl = () => { if (state.tpls.length < 2) return; const rest = state.tpls.filter((t) => t.id !== tpl.id); setState((cur) => { const week = { ...cur.week }; for (const k of Object.keys(week)) if (week[k] === tpl.id) week[k] = rest[0].id; return { ...cur, tpls: cur.tpls.filter((t) => t.id !== tpl.id), week }; }); setEditTpl(rest[0].id); };
-  const addItem = (kind) => { const id = routineUid('i'); editT((t) => { t.items.push(kind === 'free' ? { id, kind: 'free', title: 'Free time', mins: 60 } : kind === 'divider' ? { id, kind: 'divider', title: '', mins: 0 } : { id, kind: 'task', title: '', mins: 30 }); }); setOpen(id); };
+  // at: an index to put it at (Add here, Add after this); otherwise before the items that close the day.
+  const addItem = (kind, at, mins) => {
+    const id = routineUid('i');
+    const item = kind === 'free' ? { id, kind: 'free', title: 'Free time', mins: 60 } : kind === 'divider' ? { id, kind: 'divider', title: '', mins: 0 } : { id, kind: 'task', title: '', mins: mins || 30 };
+    editT((t) => { if (at != null) t.items.splice(at, 0, item); else t.items = routinePlaceNew(t.items, t.start, item); });
+    setOpen(id); setFresh(id);
+  };
   const hasParts = tpl.items.some((it) => it.kind === 'divider');
   const addRule = () => { const r = routineRuleClean({ ...rule, id: routineUid('u') }); if (!r) return; setState((cur) => ({ ...cur, rules: [...(cur.rules || []), r] })); setRule({ ...rule, target: '', text: '', anchor: '' }); setRuleAdding(false); };
   const ruleOk = !!routineRuleClean(rule);
   return (
     <div data-day-routines>
+      {undo && createPortal(
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-28 z-50 flex items-center gap-4 rounded-full bg-stone-800 border border-stone-700 pl-4 pr-2 py-1.5 shadow-lg text-[13px] text-stone-100 max-w-[90vw]" role="status" data-day-undo>
+          <span className="truncate">Removed {undo.item.title || (undo.item.kind === 'divider' ? 'divider' : 'item')}</span>
+          <button onClick={undoRemove} data-day-undo-btn className="font-semibold text-amber-300 px-2 py-1">Undo</button>
+        </div>, document.body)}
       <div className="flex flex-wrap items-center gap-1.5 mb-2" data-day-tpls>
         {state.tpls.map((t) => <button key={t.id} onClick={() => { setEditTpl(t.id); setOpen(null); }} aria-pressed={t.id === tpl.id} data-day-tpl-pick={t.id} className={`text-[12px] rounded-full px-3 py-1.5 border ${t.id === tpl.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{t.name}</button>)}
-        <button onClick={() => newTpl(false)} data-day-tpl-new className="text-[12px] rounded-full px-3 py-1.5 border border-dashed border-stone-700 text-stone-300 flex items-center gap-1"><Plus size={12} /> New</button>
-        <button onClick={() => newTpl(true)} data-day-tpl-copy className="text-[12px] rounded-full px-3 py-1.5 border border-stone-800 text-stone-400 flex items-center gap-1"><Copy size={12} /> Copy</button>
+        <button onClick={() => setNewMenu(!newMenu)} aria-expanded={newMenu} data-day-tpl-new className="text-[12px] rounded-full px-3 py-1.5 border border-dashed border-stone-700 text-stone-300 flex items-center gap-1"><Plus size={12} /> New</button>
       </div>
+      {newMenu && (
+        <div className="rounded-xl border border-stone-800 bg-stone-900 divide-y divide-stone-800 mb-3 text-left" data-day-tpl-new-menu>
+          {[['starter', Sunrise, 'Starter day', 'Wake, meals at normal times, a workout and wind down. Change anything.'],
+            ['copy', Copy, `Copy of ${tpl.name}`, 'Everything in it, to change for other days.'],
+            ['blank', Plus, 'Blank', 'Start from nothing.']].map(([mode, Ic, title, about]) => (
+            <button key={mode} onClick={() => newTpl(mode)} data-day-tpl-new-mode={mode} className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left">
+              <Ic size={15} className="text-stone-400 shrink-0" />
+              <span className="min-w-0"><span className="block text-[13px] text-stone-100">{title}</span><span className="block text-[11px] text-stone-500 leading-snug">{about}</span></span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="rounded-xl border border-amber-400/40 bg-stone-900 overflow-hidden mb-4" data-day-tpl-editor>
         <div className="p-3 border-b border-stone-800">
@@ -20189,6 +20328,18 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             })}
           </div>
           {state.tpls.length > 1 && <div className="text-[11px] text-stone-500 mt-1.5">{DAY_WEEKDAYS.every((w, i) => state.week[i + 1] === tpl.id) ? 'Every day.' : 'Tap a day to use this routine on it.'}</div>}
+          <div className="mt-3" data-day-shape>
+            <div className="relative h-3 rounded-full bg-stone-950 border border-stone-800 overflow-hidden">
+              {shape.segs.map((sg) => { const x = tpl.items.find((y) => y.id === sg.id); const c = x ? routineLook(x, types).color : '142 142 147'; return <div key={sg.id} className="absolute top-0 h-full" style={{ left: `${sg.left}%`, width: `max(2px, ${sg.width}%)`, background: `rgb(${c} / 0.8)` }} />; })}
+              {shape.over > 0 && <div className="absolute top-0 h-full bg-rose-500/30" style={{ left: `${shape.bedPct}%`, right: 0 }} />}
+              <div className="absolute top-0 h-full w-0.5 bg-stone-200" style={{ left: `${Math.min(99.5, shape.bedPct)}%` }} />
+            </div>
+            <div className="flex justify-between gap-2 mono text-[10px] text-stone-500 mt-1">
+              <span>{routineClock(shape.from)}</span>
+              <span data-day-shape-sum>{routineSpan(shape.busy)} planned · {routineSpan(shape.open)} open</span>
+              <span>bed {routineClock(bed)}</span>
+            </div>
+          </div>
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stone-800">
           <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Tap Arrange to move rows'}</span>
@@ -20198,8 +20349,17 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           {tpl.items.map((it, i) => {
             const x = timed[i]; const isOpen = open === it.id; const lk = routineLook(it, types); const Icon = DAY_ICONS[lk.icon] || Check;
             const isDiv = it.kind === 'divider';
+            const gap = !arrange && gapAt.get(i); const odd = !arrange && oddAt.get(it.id);
             return (
-              <div key={it.id} data-drag-row data-day-tpl-item={it.id} data-day-tpl-kind={it.kind} {...(arrange ? dnd.hold(i) : {})} className={`relative border-b border-stone-800 ${isDiv ? 'bg-stone-950/40' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
+              <React.Fragment key={it.id}>
+              {gap && (
+                <div className="flex items-center gap-2 pl-3 pr-2 py-1 border-b border-stone-800 bg-stone-950/40" data-day-gap={it.id}>
+                  <span className="mono text-[11px] text-stone-600 w-[52px] shrink-0">{routineClock(gap.from)}</span>
+                  <span className="flex-1 text-[12px] text-stone-500">{routineSpan(gap.mins)} open</span>
+                  <button onClick={() => addItem('task', i, Math.min(30, gap.mins))} data-day-gap-add className="text-[12px] text-amber-300 flex items-center gap-1 px-1.5 py-1"><Plus size={12} /> Add here</button>
+                </div>
+              )}
+              <div data-drag-row data-day-tpl-item={it.id} data-day-tpl-kind={it.kind} {...(arrange ? dnd.hold(i) : {})} className={`relative border-b border-stone-800 ${isDiv ? 'bg-stone-950/40' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
                 {dnd.lineAt === i && <DayDropLine />}
                 {dnd.lineAt === tpl.items.length && i === tpl.items.length - 1 && <DayDropLine bottom />}
                 <div className={`flex items-center gap-1.5 pr-2.5 ${arrange ? '' : 'pl-3'}`}>
@@ -20217,11 +20377,17 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                   )}
                   <ChevronDown size={15} className={`text-stone-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                 </div>
+                {odd && (
+                  <div className="flex items-center gap-2 pl-[72px] pr-3 pb-2 -mt-0.5" data-day-meal-odd={it.id}>
+                    <span className="flex-1 text-[11px] text-amber-300 leading-snug">{routineClock(odd.start)} is {odd.early ? 'early' : 'late'} for {(ROUTINE_MEALS.find(([k]) => k === odd.slot)?.[1] || 'this meal').toLowerCase()}</span>
+                    <button onClick={() => editT((t) => { t.items = routineMoveTo(t.items, t.start, it.id, odd.fix); })} data-day-meal-fix className="shrink-0 text-[11px] text-amber-300 border border-amber-400/40 rounded-full px-2.5 py-1">Set to {routineClock(routineMin(odd.fix))}</button>
+                  </div>
+                )}
                 {isOpen && isDiv && (
                   <div className="px-3 pb-3 space-y-2" data-day-tpl-panel>
                     <div className="flex gap-1.5">{ROUTINE_PARTS.map(([t]) => <button key={t} onClick={() => editItem(it.id, (r) => { r.title = t; })} className={`text-[12px] rounded-full px-2.5 py-1 border ${it.title === t ? 'bg-stone-800 border-stone-600 text-stone-100' : 'border-stone-800 text-stone-400'}`}>{t}</button>)}</div>
                     <input value={it.title} onChange={(e) => editItem(it.id, (r) => { r.title = e.target.value; })} placeholder="Heading, e.g. Morning" aria-label="Divider name" data-day-item-title className={DAY_FIELD} />
-                    <button onClick={() => { editT((t) => { t.items = t.items.filter((y) => y.id !== it.id); }); setOpen(null); }} data-day-item-remove className="w-full text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={12} /> Remove divider</button>
+                    <button onClick={() => removeItem(it, i)} data-day-item-remove className="w-full text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={12} /> Remove divider</button>
                   </div>
                 )}
                 {isOpen && !isDiv && (
@@ -20229,25 +20395,21 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                     <input value={it.title} onChange={(e) => editItem(it.id, (r) => { r.title = e.target.value; })} placeholder="What is it?" aria-label="Name" data-day-item-title className={DAY_FIELD} />
                     <div className="grid grid-cols-2 gap-2">
                       <label className="block"><span className={DAY_LABEL}>Kind</span>
-                        <select value={it.type && types.some((t) => t.id === it.type) ? `type:${it.type}` : it.kind} onChange={(e) => editItem(it.id, (r) => { const v = e.target.value; if (v.startsWith('type:')) { r.kind = 'task'; r.type = v.slice(5); delete r.slot; return; } delete r.type; r.kind = v; if (r.kind === 'meal' && !r.slot) r.slot = 'lunch'; if (r.kind === 'workout') delete r.stick; })} data-day-item-kind className={`${DAY_FIELD} text-[13px]`}>
+                        <select value={it.type && types.some((t) => t.id === it.type) ? `type:${it.type}` : it.kind} onChange={(e) => editT((t) => { const r = t.items.find((y) => y.id === it.id); if (!r) return; const v = e.target.value; if (v.startsWith('type:')) { r.kind = 'task'; r.type = v.slice(5); delete r.slot; return; } delete r.type; r.kind = v; if (r.kind === 'workout') delete r.stick; if (r.kind === 'meal') { if (!r.slot) r.slot = 'lunch'; const mt = ROUTINE_MEAL_TIMES[r.slot]; if (mt && !r.lock) t.items = routineMoveTo(t.items, t.start, r.id, mt[2]); } })} data-day-item-kind className={`${DAY_FIELD} text-[13px]`}>
                           {ROUTINE_KINDS.filter(([k]) => k !== 'divider').map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                           {types.length > 0 && <optgroup label="Your types">{types.map((t) => <option key={t.id} value={`type:${t.id}`}>{t.name}</option>)}</optgroup>}
                         </select></label>
                       <label className="block"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={it.mins ?? ''} onChange={(e) => editItem(it.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-item-mins className={DAY_FIELD} /></label>
                     </div>
+                    <div className="flex gap-1 overflow-x-auto -mt-1 pb-0.5" data-day-item-durs>
+                      {DAY_DURS.map((m) => <button key={m} onClick={() => editItem(it.id, (r) => { r.mins = m; })} aria-pressed={it.mins === m} data-day-item-dur={m}
+                        className={`shrink-0 mono text-[11px] rounded-md px-2 py-1 border ${it.mins === m ? 'bg-stone-800 border-stone-600 text-amber-300' : 'border-stone-800 text-stone-400'}`}>{routineSpan(m)}</button>)}
+                    </div>
                     {it.kind === 'meal' && (
                       <label className="block"><span className={DAY_LABEL}>Which meal on the Food tab</span>
-                        <select value={it.slot || ''} onChange={(e) => editItem(it.id, (r) => { r.slot = e.target.value; })} data-day-item-slot className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+                        <select value={it.slot || ''} onChange={(e) => editT((t) => { const r = t.items.find((y) => y.id === it.id); if (!r) return; const prev = ROUTINE_MEAL_TIMES[r.slot]; r.slot = e.target.value; const mt = ROUTINE_MEAL_TIMES[r.slot]; if (mt && (!r.lock || (prev && r.at === prev[2]))) t.items = routineMoveTo(t.items, t.start, r.id, mt[2]); })} data-day-item-slot className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
                         {/^snack_[3-6]$/.test(it.slot || '') && <span className="block text-[11px] text-stone-500 mt-1 leading-snug">Snacks 3 to 6 only get food on days you add them on the Food tab (Add a snack).</span>}</label>
                     )}
-                    <div data-day-item-icon>
-                      <button onClick={() => setIconFor(iconFor === it.id ? null : it.id)} aria-expanded={iconFor === it.id} className="w-full flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
-                        <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: `rgb(${lk.color} / 0.16)`, color: `rgb(${lk.color})` }}><Icon size={15} /></span>
-                        <span className="flex-1 text-[13px] text-stone-100">Icon{it.icon ? '' : <span className="text-stone-500"> · {lk.type ? `from ${lk.type}` : 'default'}</span>}</span>
-                        <ChevronDown size={14} className={`text-stone-600 transition-transform ${iconFor === it.id ? 'rotate-180' : ''}`} />
-                      </button>
-                      {iconFor === it.id && <div className="mt-2"><DayIconGrid value={it.icon || null} tone={lk.color} dflt={`Use the ${lk.type || 'default'} icon`} onPick={(k) => { editItem(it.id, (r) => { if (k) r.icon = k; else delete r.icon; }); setIconFor(null); }} /></div>}
-                    </div>
                     <div className="flex items-end gap-2">
                       <label className="block"><span className={DAY_LABEL}>Starts</span>
                         <input type="time" value={it.lock && it.at ? it.at : routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editItem(it.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} aria-label="Start time" data-day-item-at className={`${DAY_FIELD_FIT} w-[118px]`} /></label>
@@ -20265,6 +20427,20 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                           <span className="block text-[11px] text-stone-500 leading-snug">{it.block ? `Anything that would run into it goes after it (${routineClock(routineMin(it.at))}–${routineClock(routineMin(it.at) + (it.mins || 0))}).` : 'For things like work: what would overlap it moves after it instead.'}</span></span>
                       </button>
                     )}
+                    {(() => { const extras = [it.icon, it.days, it.daily, it.pair || it.stick, it.lateAt, it.steps?.length, it.alts?.length, it.note].filter(Boolean).length; const more = moreFor === it.id; return (
+                    <button onClick={() => setMoreFor(more ? null : it.id)} aria-expanded={more} data-day-item-more className="w-full flex items-center justify-between gap-2 text-left rounded-lg border border-stone-800 px-3 py-2">
+                      <span className="text-[13px] text-stone-200">More options <span className="text-[11px] text-stone-500">· {extras ? `${extras} set` : 'icon, days, steps, note'}</span></span>
+                      <ChevronDown size={14} className={`text-stone-600 transition-transform ${more ? 'rotate-180' : ''}`} />
+                    </button>); })()}
+                    {moreFor === it.id && (<div className="space-y-2.5" data-day-item-more-panel>
+                    <div data-day-item-icon>
+                      <button onClick={() => setIconFor(iconFor === it.id ? null : it.id)} aria-expanded={iconFor === it.id} className="w-full flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
+                        <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: `rgb(${lk.color} / 0.16)`, color: `rgb(${lk.color})` }}><Icon size={15} /></span>
+                        <span className="flex-1 text-[13px] text-stone-100">Icon{it.icon ? '' : <span className="text-stone-500"> · {lk.type ? `from ${lk.type}` : 'default'}</span>}</span>
+                        <ChevronDown size={14} className={`text-stone-600 transition-transform ${iconFor === it.id ? 'rotate-180' : ''}`} />
+                      </button>
+                      {iconFor === it.id && <div className="mt-2"><DayIconGrid value={it.icon || null} tone={lk.color} dflt={`Use the ${lk.type || 'default'} icon`} onPick={(k) => { editItem(it.id, (r) => { if (k) r.icon = k; else delete r.icon; }); setIconFor(null); }} /></div>}
+                    </div>
                     <div data-day-item-days>
                       <span className={DAY_LABEL}>Days {it.days ? '' : '(every day)'}</span>
                       <div className="grid grid-cols-7 gap-1">{ROUTINE_DAYS.map((d, di) => { const on = !it.days || it.days.includes(di + 1); return (
@@ -20323,17 +20499,32 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                       <button onClick={() => editItem(it.id, (r) => { r.alts = [...(r.alts || []), { id: routineUid('a'), title: '', mins: r.mins }]; })} data-day-item-alt-add className="text-[12px] text-sky-300 flex items-center gap-1"><Plus size={12} /> Add an alternative</button>
                     </div>
                     <input value={it.note || ''} onChange={(e) => editItem(it.id, (r) => { r.note = e.target.value || undefined; })} placeholder="Note (optional)" aria-label="Note" className={`${DAY_FIELD} text-[13px]`} />
+                    </div>)}
                     <div className="flex gap-2">
+                      <button onClick={() => addItem('task', i + 1)} data-day-item-add-after className="flex-1 text-[12px] text-amber-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Plus size={12} /> Add after</button>
                       <button onClick={() => { editT((t) => { const dup = { ...JSON.parse(JSON.stringify(it)), id: routineUid('i') }; delete dup.daily; t.items.splice(i + 1, 0, dup); }); }} className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Copy size={12} /> Duplicate</button>
-                      <button onClick={() => { editT((t) => { t.items = t.items.filter((y) => y.id !== it.id); }); setOpen(null); }} data-day-item-remove className="flex-1 text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={12} /> Remove</button>
+                      <button onClick={() => removeItem(it, i)} data-day-item-remove className="flex-1 text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={12} /> Remove</button>
                     </div>
                   </div>
                 )}
               </div>
+              </React.Fragment>
             );
           })}
         </div>
-        <div className="flex">
+        {quick.length > 0 && !arrange && (
+          <div className="px-3 pt-2.5" data-day-quick>
+            <span className={DAY_LABEL}>Quick add</span>
+            <div className="flex gap-1.5 overflow-x-auto pb-2.5">
+              {quick.map((q) => (
+                <button key={q.title} onClick={() => quickAdd(q)} data-day-quick-add={q.title} className="shrink-0 text-[12px] rounded-full pl-2 pr-2.5 py-1 border border-stone-800 text-stone-300 flex items-center gap-1">
+                  <Plus size={11} className="text-stone-500" />{q.title}{q.lock && q.at ? <span className="mono text-[10px] text-stone-500">{routineClock(routineMin(q.at))}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="flex border-t border-stone-800">
           <button onClick={() => addItem('task')} data-day-add-item className="flex-1 py-3 text-[13px] font-semibold text-amber-300 flex items-center justify-center gap-1.5"><Plus size={14} /> Add item</button>
           <button onClick={() => setAddMore(!addMore)} aria-expanded={addMore} data-day-add-more className="px-4 py-3 text-[13px] text-stone-300 border-l border-stone-800 flex items-center gap-1">More <ChevronDown size={13} className={`transition-transform ${addMore ? 'rotate-180' : ''}`} /></button>
         </div>
@@ -20347,7 +20538,9 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           </div>
         )}
         <div className="px-3 py-2 border-t border-stone-800 flex items-center justify-between text-[11px] text-stone-500">
-          <span>Ends about {timed.length ? routineClock(Math.max(...timed.map((y) => y.end))) : routineClock(routineMin(tpl.start))} · {routineSpan(tpl.items.reduce((t, it) => t + (it.mins || 0), 0))} planned</span>
+          <span className="min-w-0" data-day-tpl-end>Ends about {routineClock(shape.last)}{tpl.items.length ? (shape.over > 0
+            ? <span className="block text-rose-300" data-day-bed-over>{routineSpan(shape.over)} past your {routineClock(bed)} bedtime ({sleepGoal} h sleep before {routineClock(routineMin(tpl.start))})</span>
+            : <span className="block">{routineSpan(bed - shape.last)} before your {routineClock(bed)} bedtime</span>) : null}</span>
           {state.tpls.length > 1 && <button onClick={delTpl} data-day-tpl-delete className="text-rose-300 underline underline-offset-2">Delete routine</button>}
         </div>
       </div>
