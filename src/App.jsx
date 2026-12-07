@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview } from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -596,13 +596,81 @@ function routineDailySync(prev, next, srcId) {
 function routineGoalsClean(raw) {
   return (Array.isArray(raw) ? raw : []).map((g) => ({ id: String(g?.id || routineUid('g')), kind: ROUTINE_GOAL_KINDS.some(([k]) => k === g?.kind) ? g.kind : 'short', title: String(g?.title ?? '').trim(), mins: routineMins(g?.mins), ...(/^\d{4}-\d{2}-\d{2}$/.test(String(g?.due || '')) ? { due: g.due } : {}), ...(g?.done ? { done: String(g.done) } : {}) })).filter((g) => g.title);
 }
-function routineTodosClean(raw) {
-  return (Array.isArray(raw) ? raw : []).map((t) => ({ id: String(t?.id || routineUid('d')), text: String(t?.text ?? '').trim(), ...(routineMins(t?.mins) ? { mins: routineMins(t.mins) } : {}), ...(t?.done ? { done: String(t.done) } : {}) })).filter((t) => t.text);
+// to-do: { id, text, mins?, done? (date), group? ('must'|'could'; none = should), energy? ('low'|'high'),
+//         due? ('YYYY-MM-DD'), repeat? ({ n, unit: day|week|month|year }), amount? (dollars, for bills),
+//         added? (date it went on the list) }
+const ROUTINE_TODO_GROUPS = [['must', 'Must do'], ['should', 'Should do'], ['could', 'Could do']];
+const ROUTINE_TODO_ENERGY = [['low', 'Low energy'], ['high', 'High energy']];
+const ROUTINE_REPEAT_UNITS = [['day', 'day'], ['week', 'week'], ['month', 'month'], ['year', 'year']];
+const ROUTINE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function routineTodoClean(t) {
+  const text = String(t?.text ?? '').trim();
+  if (!text) return null;
+  const out = { id: String(t?.id || routineUid('d')), text };
+  if (t?.group === 'must' || t?.group === 'could') out.group = t.group; // no group = Should do
+  if (routineMins(t?.mins)) out.mins = routineMins(t.mins);
+  if (t?.done) out.done = String(t.done);
+  if (ROUTINE_TODO_ENERGY.some(([k]) => k === t?.energy)) out.energy = t.energy;
+  if (ROUTINE_DATE_RE.test(String(t?.due || ''))) out.due = t.due;
+  const n = Math.round(Number(t?.repeat?.n));
+  if (n >= 1 && n <= 365 && ROUTINE_REPEAT_UNITS.some(([k]) => k === t?.repeat?.unit)) out.repeat = { n, unit: t.repeat.unit };
+  const amt = Math.round(Number(t?.amount) * 100) / 100;
+  if (amt > 0 && amt < 1e7) out.amount = amt;
+  if (ROUTINE_DATE_RE.test(String(t?.added || ''))) out.added = t.added;
+  return out;
 }
-// To-dos are kept in order of importance: the first open one matters most. Moves an
-// open to-do up (-1), down (+1) or to the top ('top') among the open ones; done ones stay put.
+function routineTodosClean(raw) {
+  return (Array.isArray(raw) ? raw : []).map(routineTodoClean).filter(Boolean);
+}
+function routineDateAdd(dateStr, n, unit) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (unit === 'day' || unit === 'week') return new Date(Date.UTC(y, m - 1, d + n * (unit === 'week' ? 7 : 1))).toISOString().slice(0, 10);
+  const months = unit === 'year' ? n * 12 : n;
+  const ty = y + Math.floor((m - 1 + months) / 12), tm = ((m - 1 + months) % 12 + 12) % 12;
+  const last = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate(); // the 31st becomes the month's last day
+  return `${ty}-${String(tm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+function routineDaysUntil(dateStr, todayStr) { return Math.round((Date.parse(`${dateStr}T12:00:00Z`) - Date.parse(`${todayStr}T12:00:00Z`)) / 86400000); }
+// Ticking off a repeating to-do puts the next one on the list, due one period after this one was due.
+function routineTodoTick(todos, id, date) {
+  const list = [...(todos || [])], i = list.findIndex((t) => t.id === id);
+  if (i < 0) return list;
+  const t = list[i];
+  if (t.done) { list[i] = { ...t }; delete list[i].done; return list; }
+  list[i] = { ...t, done: date };
+  if (t.repeat) {
+    let due = routineDateAdd(t.due || date, t.repeat.n, t.repeat.unit);
+    while (due <= date) due = routineDateAdd(due, t.repeat.n, t.repeat.unit); // caught up after a long gap
+    const next = { ...t, id: routineUid('d'), due, added: date }; delete next.done;
+    list.splice(i + 1, 0, next);
+  }
+  return list;
+}
+// Due label: { days, text, tone: 'over'|'soon'|'later' } or null.
+function routineTodoDue(t, todayStr) {
+  if (!t?.due) return null;
+  const days = routineDaysUntil(t.due, todayStr);
+  const text = days < 0 ? `${-days}d overdue` : days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : days <= 6 ? `due in ${days}d` : `due ${t.due.slice(5).replace('-', '/')}`;
+  return { days, text, tone: days < 0 ? 'over' : days <= 2 ? 'soon' : 'later' };
+}
+// How a to-do suits today's check-in energy (1-5): 'fits' or 'heavy', or null when it can't tell.
+function routineEnergyFit(t, energy) {
+  if (!t?.energy || !(energy >= 1)) return null;
+  if (energy <= CHECKIN_LOW_ENERGY) return t.energy === 'low' ? 'fits' : 'heavy';
+  if (energy >= 4) return t.energy === 'high' ? 'fits' : null;
+  return null;
+}
+const CHECKIN_LOW_ENERGY = 2;
+// Open to-dos in the order to show: Must, Should, Could; your order inside each group.
+function routineTodoGroups(todos) {
+  const open = (todos || []).filter((t) => !t.done);
+  return ROUTINE_TODO_GROUPS.map(([k, label]) => ({ k, label, items: open.filter((t) => (t.group || 'should') === k) }));
+}
+// Moves an open to-do up (-1), down (+1) or to the top ('top') within its group;
+// done ones and other groups stay put.
 function routineTodoMove(todos, id, dir) {
-  const list = [...(todos || [])], open = list.map((t, i) => (t.done ? -1 : i)).filter((i) => i >= 0);
+  const list = [...(todos || [])], me = list.find((t) => t.id === id), grp = (t) => t.group || 'should';
+  const open = list.map((t, i) => (!t.done && me && grp(t) === grp(me) ? i : -1)).filter((i) => i >= 0);
   const at = open.findIndex((i) => list[i].id === id);
   if (at < 0) return list;
   const to = dir === 'top' ? 0 : at + dir;
@@ -612,6 +680,27 @@ function routineTodoMove(todos, id, dir) {
   open.forEach((slot, k) => { list[slot] = order[k]; });
   return list;
 }
+// The Sunday review. Looks back over the 7 days ending today and ahead over the next 7.
+// checkins: { date: { sleep, energy } }; workoutDates: dates with a logged set.
+function routineWeekSummary({ todos, checkins, workoutDates, todayStr }) {
+  const from = routineDateAdd(todayStr, -6, 'day'), ahead = routineDateAdd(todayStr, 7, 'day');
+  const inWeek = (d) => d >= from && d <= todayStr;
+  const done = (todos || []).filter((t) => t.done && inWeek(t.done));
+  const open = (todos || []).filter((t) => !t.done).map((t) => ({ ...t, age: t.added ? routineDaysUntil(todayStr, t.added) : null }));
+  const vals = (k) => Object.entries(checkins || {}).filter(([d, c]) => inWeek(d) && c?.[k] != null).map(([, c]) => c[k]);
+  const avg = (a) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : null);
+  const upcoming = open.filter((t) => t.due && t.due <= ahead).sort((a, b) => (a.due < b.due ? -1 : 1));
+  return {
+    from, done, open,
+    stale: open.filter((t) => t.age != null && t.age >= 7),
+    workouts: [...new Set((workoutDates || []).filter(inWeek))].length,
+    sleep: avg(vals('sleep')), energy: avg(vals('energy')),
+    upcoming, billTotal: Math.round(upcoming.reduce((x, t) => x + (t.amount || 0), 0) * 100) / 100,
+  };
+}
+// The week a review belongs to: the most recent Sunday (today, if today is Sunday). A review
+// done late, on a Monday, still counts for the weekend before and doesn't skip next Sunday's.
+function routineReviewWeek(todayStr) { const wd = new Date(`${todayStr}T12:00:00Z`).getUTCDay(); return routineDateAdd(todayStr, -wd, 'day'); }
 // The routine a date uses: the one picked for that day, else the one set for its weekday.
 function routineTplFor(state, dateStr, log) {
   const id = log?.tpl && state.tpls.some((t) => t.id === log.tpl) ? log.tpl : state.week[routineWeekday(dateStr)];
@@ -825,10 +914,10 @@ function routineRuleText(r) {
 }
 // What to do with a free block of `mins`: open to-dos, small wins and goals, best first.
 // Done-able things must fit; ongoing goals can take a slice of the time. Also a set that fills it.
-function routineSuggest(mins, goals, todos, todayStr, workedToday) {
+function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
   const dayN = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${todayStr}T12:00:00Z`)) / 86400000) : null);
   const pool = [
-    ...(todos || []).filter((t) => !t.done).map((t, rank) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, rank })),
+    ...(todos || []).filter((t) => !t.done).map((t) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, group: t.group || 'should', due: t.due, fit: routineEnergyFit(t, energy) })),
     ...(goals || []).filter((g) => !g.done).map((g) => ({ id: g.id, src: g.kind, title: g.title, mins: g.mins || ROUTINE_SUGGEST[g.kind] || 30, due: g.due })),
   ];
   const picks = [];
@@ -838,8 +927,10 @@ function routineSuggest(mins, goals, todos, todayStr, workedToday) {
     if (use < ROUTINE_SUGGEST.minUse) continue;
     let score = { todo: 2, win: 1.8, short: 1.2, long: 1 }[p.src] || 1;
     const why = [use < p.mins ? `${routineSpan(use)} of it fits` : `fits in ${routineSpan(use)}`];
-    // Your top three to-dos get a lift: +1.5, +1, +0.5.
-    if (p.rank != null && p.rank < 3) { score += 1.5 - p.rank * 0.5; why.push(`#${p.rank + 1} on your to-do list`); }
+    // Must-do to-dos get a lift, could-do ones drop a little; energy matches today's check-in.
+    if (p.group === 'must') { score += 1.5; why.push('must do'); } else if (p.group === 'could') score -= 0.5;
+    if (p.fit === 'fits') { score += 1; why.push(energy <= CHECKIN_LOW_ENERGY ? 'easy on a low-energy day' : 'good use of high energy'); }
+    else if (p.fit === 'heavy') { score -= 1.5; why.push('hard on a low-energy day'); }
     const dd = dayN(p.due);
     if (dd != null) {
       if (dd < 0) { score += 4; why.push('overdue'); }
@@ -19542,6 +19633,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const [linked, setLinked] = useState({ meals: {}, workout: null, supps: false, suppN: '', sizes: {} });
   const [arrange, setArrange] = useState(false);
   const [todoOpen, setTodoOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewDone, setReviewDone] = useState(null);
+  useEffect(() => { storage.get('routine:review').then((v) => setReviewDone(v?.week || '')).catch(() => setReviewDone('')); }, []);
   const [past, setPast] = useState({});
   const [open, setOpen] = useState(null);
   const [now, setNow] = useState(dayNowMin);
@@ -19728,7 +19822,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const lateTotal = (L.delays || []).reduce((t, d2) => t + (d2.mins || 0), 0);
   const pick = (blockId, ids, on) => saveLog((cur) => { const p = { ...(cur.picks || {}) }; const l = new Set(p[blockId] || []); for (const id of ids) { if (on) l.add(id); else l.delete(id); } p[blockId] = [...l]; return { ...cur, picks: p }; });
   const finish = (sid, src) => {
-    if (src === 'todo') setTodos((cur) => cur.map((t) => (t.id === sid ? { ...t, done: t.done ? undefined : date } : t)));
+    if (src === 'todo') setTodos((cur) => routineTodoTick(cur, sid, date));
     else setGoals((cur) => cur.map((g) => (g.id === sid ? { ...g, done: g.done ? undefined : date } : g)));
   };
   const addAlt = (itemId) => {
@@ -19928,7 +20022,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const streak = x.kind !== 'free' ? routineStreak(x.title, logsAll, date) : 0;
           const overdue = isToday && !isDone && !x.skipped && !isNow && x.end <= now;
           const orig = tpl.items.find((it) => it.id === x.id);
-          const sug = x.kind === 'free' && !x.skipped ? routineSuggest(x.mins, goals, todos, date, worked) : null;
+          const sug = x.kind === 'free' && !x.skipped ? routineSuggest(x.mins, goals, todos, date, worked, ci?.energy) : null;
           const chosen = (L.picks?.[x.id] || []).map((id) => [...todos.map((t) => ({ id: t.id, src: 'todo', title: t.text, done: t.done, mins: t.mins || ROUTINE_SUGGEST.todo })), ...goals.map((g) => ({ id: g.id, src: g.kind, title: g.title, done: g.done, mins: g.mins }))].find((c) => c.id === id)).filter(Boolean);
           // One detail under the name, the most useful one.
           const sub = [];
@@ -20100,7 +20194,10 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
       </div>
 
       {!timed.some((x) => x.kind === 'supps' && !x.skipped) && <SupplementsCard date={date} onChange={suppSet} />}
-      <DayTodos todos={todos} setTodos={setTodos} date={date} open={todoOpen} setOpen={setTodoOpen} />
+      {(reviewOpen || (date === today() && new Date(`${date}T12:00:00Z`).getUTCDay() === 0 && reviewDone != null && reviewDone !== routineReviewWeek(date))) && (
+        <WeekReviewCard todos={todos} setTodos={setTodos} date={date} checkins={ck.map} onDone={() => { const wk = routineReviewWeek(date); storage.set('routine:review', { week: wk, at: Date.now() }); setReviewDone(wk); setReviewOpen(false); }} onClose={reviewOpen ? () => setReviewOpen(false) : null} />
+      )}
+      <DayTodos todos={todos} setTodos={setTodos} date={date} open={todoOpen} setOpen={setTodoOpen} energy={ci?.energy} onReview={() => setReviewOpen(true)} />
 
       {showReview && (
         <details className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-2.5 mb-4" data-day-review>
@@ -20174,7 +20271,7 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
   }
   const m = bodyGoals?.macros?.[dayType] || bodyGoals?.macros?.rest;
   const nEx = calendarDone(session, null).total;
-  const openTodos = (todos || []).filter((t) => !t.done);
+  const openTodos = routineTodoGroups(todos).flatMap((g) => g.items); // must-dos first
   const rough = checkinRough(ci, goal);
   const top = (streaks || []).filter((r) => r.n > 0).sort((a, b) => b.n - a.n).slice(0, 4);
   const line = (Icon, tone, text, action) => (
@@ -20234,51 +20331,194 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
   );
 }
 
-function DayTodos({ todos, setTodos, date, open = true, setOpen }) {
+// The Sunday review: the week behind, the week ahead, and what to carry. Shows on Sundays
+// until you finish it, and any day from the to-do list's "Weekly review" link.
+function WeekReviewCard({ todos, setTodos, date, checkins, onDone, onClose }) {
+  const [workoutDates, setWorkoutDates] = useState(null);
+  useEffect(() => {
+    let on = true;
+    (async () => {
+      const out = [];
+      for (const k of await storage.list('workout:')) {
+        const d = k.split(':')[1]; if (!ROUTINE_DATE_RE.test(d) || d < routineDateAdd(date, -6, 'day') || d > date) continue;
+        const w = await storage.get(k), sets = w?.sets || {};
+        if (Object.keys(sets).some((n) => Array.isArray(sets[n]) && sets[n].some((x) => x?.weight || x?.reps))) out.push(d);
+      }
+      if (on) setWorkoutDates(out);
+    })().catch(() => on && setWorkoutDates([]));
+    return () => { on = false; };
+  }, [date]);
+  const w = routineWeekSummary({ todos, checkins, workoutDates: workoutDates || [], todayStr: date });
+  const setGroup = (id, group) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean({ ...x, group }) : x)));
+  const must = w.open.filter((t) => t.group === 'must');
+  const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[10px] text-stone-500">{label}</div></div>;
+  const groupBtns = (t) => (
+    <span className="flex gap-1 shrink-0">
+      {ROUTINE_TODO_GROUPS.map(([k, label]) => <button key={k} onClick={() => setGroup(t.id, k)} aria-pressed={(t.group || 'should') === k} aria-label={`${label}: ${t.text}`} className={`text-[10px] rounded px-1.5 py-0.5 border ${(t.group || 'should') === k ? TODO_TONE[k].chip : 'border-stone-700 text-stone-500'}`}>{label.split(' ')[0]}</button>)}
+    </span>
+  );
+  return (
+    <div className="rounded-xl border border-violet-400/40 bg-violet-400/5 p-3 mb-3" data-week-review>
+      <div className="flex items-center gap-2 mb-2">
+        <IcReview size={15} className="text-violet-300 shrink-0" />
+        <span className="flex-1"><span className="block text-[13px] text-stone-100">Weekly review</span><span className="block text-[11px] text-stone-500">About 10 minutes: look back, look ahead, pick your must-dos</span></span>
+        {onClose && <button onClick={onClose} aria-label="Close weekly review" className="text-stone-500 p-1"><X size={15} /></button>}
+      </div>
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1">1 · The last 7 days</div>
+      <div className="grid grid-cols-4 gap-1 mb-1.5" data-week-review-stats>
+        {stat(w.done.length, w.done.length === 1 ? 'to-do done' : 'to-dos done')}{stat(workoutDates ? w.workouts : null, w.workouts === 1 ? 'workout' : 'workouts')}{stat(w.sleep, 'avg sleep h')}{stat(w.energy, 'avg energy')}
+      </div>
+      {w.done.length > 0 && <div className="text-[12px] text-stone-400 leading-snug mb-2">Done: {w.done.map((t) => t.text).join(', ')}.</div>}
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">2 · Coming due in the next 7 days</div>
+      {w.upcoming.length ? (
+        <div className="space-y-1 mb-1" data-week-review-upcoming>
+          {w.upcoming.map((t) => { const d = routineTodoDue(t, date); return <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="flex-1 min-w-0 truncate text-stone-200">{t.text}</span>{Number(t.amount) > 0 && <span className="mono text-stone-300">{todoMoney(Number(t.amount))}</span>}<span className={`mono text-[10px] border rounded px-1 ${TODO_DUE_TONE[d.tone]}`}>{d.text}</span></div>; })}
+          {w.billTotal > 0 && <div className="text-[12px] text-stone-300 pt-1 border-t border-stone-800" data-week-review-bills>Bills due: <span className="mono">{todoMoney(w.billTotal)}</span></div>}
+        </div>
+      ) : <div className="text-[12px] text-stone-500 mb-1">Nothing with a due date. Give bills and deadlines a due date (tap a to-do) and they show here.</div>}
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">3 · Stuck for a week or more</div>
+      {w.stale.length ? (
+        <div className="space-y-1.5 mb-1" data-week-review-stale>
+          <div className="text-[11px] text-stone-500 leading-snug">Make it a must-do, push it to could-do, or drop it. Dropping is fine.</div>
+          {w.stale.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="flex-1 min-w-0 text-stone-200 leading-snug">{t.text} <span className="text-stone-500 whitespace-nowrap">· {t.age} days</span></span>{groupBtns(t)}<button onClick={() => setTodos((cur) => cur.filter((x) => x.id !== t.id))} aria-label={`Drop ${t.text}`} className="text-[10px] text-rose-300 border border-rose-400/40 rounded px-1.5 py-0.5">Drop</button></div>)}
+        </div>
+      ) : <div className="text-[12px] text-stone-500 mb-1">Nothing has sat on your list for a week.</div>}
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">4 · Pick up to 3 must-dos for this week</div>
+      <div className={`text-[11px] mb-1 ${must.length > 3 ? 'text-amber-300' : 'text-stone-500'}`} data-week-review-must>{must.length} must-do{must.length === 1 ? '' : 's'} now{must.length > 3 ? '. More than 3 and none of them stand out: move some down.' : '.'}</div>
+      {w.open.length ? (
+        <div className="space-y-1 mb-2 max-h-56 overflow-y-auto">
+          {w.open.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className={`w-1.5 h-1.5 rounded-full shrink-0 ${TODO_TONE[t.group || 'should'].dot}`} /><span className="flex-1 min-w-0 truncate text-stone-200">{t.text}</span>{groupBtns(t)}</div>)}
+        </div>
+      ) : <div className="text-[12px] text-stone-500 mb-2">Your list is empty.</div>}
+      <button onClick={onDone} data-week-review-done className="w-full mt-1 rounded-md bg-violet-400/90 text-stone-950 text-[13px] font-semibold py-2">Finish review</button>
+    </div>
+  );
+}
+// Colours for the to-do groups and due labels.
+const TODO_TONE = {
+  must: { dot: 'bg-rose-400', bar: 'border-l-rose-400', text: 'text-rose-300', chip: 'border-rose-400/60 bg-rose-400/10 text-rose-200' },
+  should: { dot: 'bg-amber-400', bar: 'border-l-amber-400', text: 'text-amber-300', chip: 'border-amber-400/60 bg-amber-400/10 text-amber-200' },
+  could: { dot: 'bg-sky-400', bar: 'border-l-sky-400', text: 'text-sky-300', chip: 'border-sky-400/60 bg-sky-400/10 text-sky-200' },
+};
+const TODO_DUE_TONE = { over: 'text-rose-300 border-rose-400/50', soon: 'text-amber-300 border-amber-400/50', later: 'text-stone-400 border-stone-700' };
+const todoRepeatText = (r) => (r ? (r.n === 1 ? { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' }[r.unit] : `every ${r.n} ${r.unit}s`) : '');
+const todoMoney = (v) => `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+function DayTodos({ todos, setTodos, date, open = true, setOpen, energy, onReview }) {
   const [text, setText] = useState('');
+  const [newGroup, setNewGroup] = useState('should');
+  const [editId, setEditId] = useState(null);
   const [showDone, setShowDone] = useState(false);
   const openList = todos.filter((t) => !t.done), doneList = todos.filter((t) => t.done);
-  const add = () => { const t = text.trim(); if (!t) return; const m = /\s+~?(\d{1,3})\s*m(?:in)?$/i.exec(t); setTodos((cur) => [...cur, { id: routineUid('d'), text: m ? t.slice(0, m.index).trim() : t, ...(m ? { mins: +m[1] } : {}) }]); setText(''); };
+  const groups = routineTodoGroups(todos);
+  const lowDay = energy >= 1 && energy <= CHECKIN_LOW_ENERGY, highDay = energy >= 4;
+  const add = () => {
+    const t = text.trim(); if (!t) return;
+    const m = /\s+~?(\d{1,3})\s*m(?:in)?$/i.exec(t);
+    setTodos((cur) => [...cur, routineTodoClean({ text: m ? t.slice(0, m.index).trim() : t, ...(m ? { mins: +m[1] } : {}), group: newGroup, added: date })]);
+    setText('');
+  };
+  const edit = (id, fn) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean(fn({ ...x })) || x : x)));
+  // While typing, keep the raw text (spaces, "12."); tidy it when the field loses focus.
+  const editRaw = (id, k, v) => setTodos((cur) => cur.map((x) => (x.id === id ? { ...x, [k]: v } : x)));
+  const tidy = (id, fallback) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean(x) || { ...x, text: fallback } : x)));
   if (!open) {
+    const must = groups[0].items.length;
     return (
       <button onClick={() => setOpen(true)} aria-expanded={false} data-day-todos="closed" className="w-full mb-3 rounded-xl border border-stone-800 bg-stone-900 px-3 py-2.5 flex items-center gap-2 text-left">
         <ListTodo size={14} className="text-amber-400 shrink-0" /><span className="text-[13px] text-stone-100">To-do</span>
-        <span className="flex-1 min-w-0 truncate text-[12px] text-stone-500">{openList.length ? openList.map((t) => t.text).join(' · ') : 'Nothing on it'}</span>
+        <span className="flex-1 min-w-0 truncate text-[12px] text-stone-500">{openList.length ? groups.flatMap((g) => g.items).map((t) => t.text).join(' · ') : 'Nothing on it'}</span>
+        {must > 0 && <span className="mono text-[11px] text-rose-300 shrink-0" data-day-todos-must>{must} must</span>}
         <span className="mono text-[12px] text-stone-400 shrink-0">{openList.length}</span><ChevronDown size={14} className="text-stone-600 shrink-0" />
       </button>
     );
   }
+  const chip = (on, tone) => `text-[11px] rounded-full px-2.5 py-1 border ${on ? tone : 'border-stone-700 text-stone-400'}`;
+  const row = (t, i, list) => {
+    const due = routineTodoDue(t, date), fit = routineEnergyFit(t, energy), g = t.group || 'should', isEdit = editId === t.id;
+    return (
+      <div key={t.id} className={`border-l-2 ${TODO_TONE[g].bar} pl-2 py-1`} data-day-todo={t.id} data-day-todo-group={g}>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setTodos((cur) => routineTodoTick(cur, t.id, date))} role="checkbox" aria-checked={false} aria-label={`${t.text} done`} className="w-5 h-5 rounded border border-stone-600 shrink-0" />
+          <button onClick={() => setEditId(isEdit ? null : t.id)} aria-expanded={isEdit} data-day-todo-edit className="flex-1 min-w-0 text-left">
+            <span className="block text-[13px] text-stone-100 truncate">{t.text}</span>
+            {(due || Number(t.amount) > 0 || t.repeat || t.energy || t.mins) && (
+              <span className="flex flex-wrap items-center gap-1 mt-0.5">
+                {due && <span className={`mono text-[10px] border rounded px-1 ${TODO_DUE_TONE[due.tone]}`} data-day-todo-due={due.tone}>{due.text}</span>}
+                {Number(t.amount) > 0 && <span className="mono text-[10px] text-stone-300 border border-stone-700 rounded px-1" data-day-todo-amount>{todoMoney(Number(t.amount))}</span>}
+                {t.repeat && <span className="mono text-[10px] text-stone-400 inline-flex items-center gap-0.5"><IcRepeat size={10} />{todoRepeatText(t.repeat)}</span>}
+                {t.energy && <span className={`text-[10px] inline-flex items-center gap-0.5 rounded px-1 border ${fit === 'fits' ? 'text-emerald-300 border-emerald-400/50' : fit === 'heavy' ? 'text-stone-500 border-stone-700' : 'text-stone-400 border-stone-700'}`} data-day-todo-energy={t.energy} data-day-todo-fit={fit || ''}>{t.energy === 'low' ? <IcBatteryLow size={11} /> : <IcBatteryFull size={11} />}{t.energy === 'low' ? 'low energy' : 'high energy'}</span>}
+                {t.mins && <span className="mono text-[10px] text-stone-500">{routineSpan(t.mins)}</span>}
+              </span>
+            )}
+          </button>
+          {list.length > 1 && <>
+            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, -1))} disabled={i === 0} aria-label={`Move ${t.text} up`} data-day-todo-up className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowUp size={14} /></button>
+            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, 1))} disabled={i === list.length - 1} aria-label={`Move ${t.text} down`} data-day-todo-down className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowDown size={14} /></button>
+          </>}
+        </div>
+        {isEdit && (
+          <div className="mt-2 mb-1 ml-7 space-y-2 text-[12px]" data-day-todo-panel>
+            <input value={t.text} onChange={(e) => editRaw(t.id, 'text', e.target.value)} onBlur={() => tidy(t.id, 'To-do')} aria-label="To-do text" className={`${DAY_FIELD_FIT} w-full text-[13px]`} />
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Group">
+              {ROUTINE_TODO_GROUPS.map(([k, label]) => <button key={k} onClick={() => edit(t.id, (x) => ({ ...x, group: k }))} aria-pressed={g === k} data-day-todo-set-group={k} className={chip(g === k, TODO_TONE[k].chip)}>{label}</button>)}
+            </div>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Energy it takes">
+              {[['', 'Any energy'], ...ROUTINE_TODO_ENERGY].map(([k, label]) => <button key={k || 'any'} onClick={() => edit(t.id, (x) => { const y = { ...x }; if (k) y.energy = k; else delete y.energy; return y; })} aria-pressed={(t.energy || '') === k} data-day-todo-set-energy={k || 'any'} className={chip((t.energy || '') === k, 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200')}>{label}</button>)}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-stone-400">Due<input type="date" value={t.due || ''} onChange={(e) => edit(t.id, (x) => { const y = { ...x }; if (e.target.value) y.due = e.target.value; else delete y.due; return y; })} data-day-todo-set-due className={`${DAY_FIELD_FIT} text-[12px] py-1`} /></label>
+              <label className="flex items-center gap-1.5 text-stone-400">Amount $<input type="number" inputMode="decimal" value={t.amount ?? ''} onChange={(e) => editRaw(t.id, 'amount', e.target.value)} onBlur={() => tidy(t.id, 'To-do')} placeholder="bill" data-day-todo-set-amount className={`${DAY_FIELD_FIT} w-20 text-[12px] py-1`} /></label>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-stone-400">
+              <IcRepeat size={12} /> Repeats
+              <select value={t.repeat ? `${t.repeat.n}:${t.repeat.unit}` : ''} onChange={(e) => edit(t.id, (x) => { const y = { ...x }; const v = e.target.value; if (!v) delete y.repeat; else { const [n, unit] = v.split(':'); y.repeat = { n: +n, unit }; if (!y.due) y.due = date; } return y; })} data-day-todo-set-repeat className={`${DAY_FIELD_FIT} text-[12px] py-1`}>
+                <option value="">Never</option>
+                {[['1:day', 'Every day'], ['1:week', 'Every week'], ['2:week', 'Every 2 weeks'], ['1:month', 'Every month'], ['3:month', 'Every 3 months'], ['6:month', 'Every 6 months'], ['1:year', 'Every year']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {t.repeat && ![ '1:day', '1:week', '2:week', '1:month', '3:month', '6:month', '1:year'].includes(`${t.repeat.n}:${t.repeat.unit}`) && <option value={`${t.repeat.n}:${t.repeat.unit}`}>{todoRepeatText(t.repeat)}</option>}
+              </select>
+            </div>
+            {t.repeat && <div className="text-[11px] text-stone-500 leading-snug">When you tick it off, the next one goes on your list, due {todoRepeatText(t.repeat).replace('every ', 'every ')} after this one{t.due ? ` (${routineDateAdd(t.due, t.repeat.n, t.repeat.unit)})` : ''}.</div>}
+            <div className="flex justify-between items-center">
+              <button onClick={() => setEditId(null)} className="text-[12px] text-stone-300 underline underline-offset-2">Done</button>
+              <button onClick={() => { setTodos((cur) => cur.filter((x) => x.id !== t.id)); setEditId(null); }} data-day-todo-delete className="text-[12px] text-rose-300 inline-flex items-center gap-1"><Trash2 size={12} /> Delete</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-3" data-day-todos="open">
       <button onClick={() => setOpen?.(false)} aria-expanded className="w-full flex items-center gap-2 mb-2 text-left">
         <ListTodo size={14} className="text-amber-400 shrink-0" /><span className="flex-1 text-[13px] text-stone-100">To-do</span>
         <span className="mono text-[12px] text-stone-400">{openList.length} open</span><ChevronDown size={14} className="text-stone-600 rotate-180" />
       </button>
-      <div className="flex gap-1.5 mb-1.5">
+      {(lowDay || highDay) && openList.some((t) => t.energy) && (
+        <div className={`text-[11px] leading-snug mb-2 rounded-md px-2 py-1.5 border ${lowDay ? 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200' : 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200'}`} data-day-todo-energy-note>
+          {lowDay ? `Low energy today (${energy}/5 at check-in). The low-energy to-dos are marked green; leave the heavy ones for a better day if they can wait.` : `Good energy today (${energy}/5). The high-energy to-dos are marked green: a good day for them.`}
+        </div>
+      )}
+      <div className="flex gap-1 mb-1.5" role="group" aria-label="Group for new to-dos">
+        {ROUTINE_TODO_GROUPS.map(([k, label]) => <button key={k} onClick={() => setNewGroup(k)} aria-pressed={newGroup === k} data-day-todo-new-group={k} className={chip(newGroup === k, TODO_TONE[k].chip)}>{label}</button>)}
+      </div>
+      <div className="flex gap-1.5 mb-2">
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Add a to-do (add 20m for its length)" aria-label="New to-do" data-day-todo-input className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px]`} />
         <button onClick={add} aria-label="Add to-do" data-day-todo-add className="shrink-0 px-3 rounded-md bg-amber-400 text-stone-950"><Plus size={16} /></button>
       </div>
-      {openList.length > 1 && <div className="text-[11px] text-stone-500 mb-1" data-day-todo-order-hint>Most important first. Use the arrows to reorder.</div>}
-      {openList.map((t, i) => (
-        <div key={t.id} className="flex items-center gap-2 py-1" data-day-todo={t.id} data-day-todo-rank={i + 1}>
-          <button onClick={() => setTodos((cur) => cur.map((x) => (x.id === t.id ? { ...x, done: date } : x)))} role="checkbox" aria-checked={false} aria-label={`${t.text} done`} className="w-5 h-5 rounded border border-stone-600 shrink-0" />
-          {openList.length > 1 && <span className={`mono text-[11px] w-4 text-right shrink-0 ${i === 0 ? 'text-amber-300' : 'text-stone-500'}`}>{i + 1}</span>}
-          <span className={`flex-1 min-w-0 text-[13px] truncate ${i === 0 && openList.length > 1 ? 'text-stone-50 font-medium' : 'text-stone-100'}`}>{t.text}</span>
-          {t.mins && <span className="mono text-[11px] text-stone-500 shrink-0">{routineSpan(t.mins)}</span>}
-          {openList.length > 1 && <>
-            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, -1))} disabled={i === 0} aria-label={`Move ${t.text} up`} data-day-todo-up className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowUp size={14} /></button>
-            <button onClick={() => setTodos((cur) => routineTodoMove(cur, t.id, 1))} disabled={i === openList.length - 1} aria-label={`Move ${t.text} down`} data-day-todo-down className="text-stone-400 disabled:opacity-25 shrink-0 p-1"><ArrowDown size={14} /></button>
-          </>}
-          <button onClick={() => setTodos((cur) => cur.filter((x) => x.id !== t.id))} aria-label={`Delete ${t.text}`} className="text-stone-600 shrink-0"><X size={14} /></button>
+      {groups.filter((g) => g.items.length).map((g) => (
+        <div key={g.k} className="mb-2" data-day-todo-groupbox={g.k}>
+          <div className={`flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono mb-0.5 ${TODO_TONE[g.k].text}`}><span className={`w-2 h-2 rounded-full ${TODO_TONE[g.k].dot}`} />{g.label}<span className="text-stone-500">{g.items.length}</span></div>
+          {g.items.map((t, i) => row(t, i, g.items))}
         </div>
       ))}
+      {openList.length > 0 && <div className="text-[11px] text-stone-500 mb-1">Tap a to-do to change its group, energy, due date, amount or repeat.</div>}
       {doneList.length > 0 && (
         <div className="mt-1.5">
           <button onClick={() => setShowDone(!showDone)} className="text-[11px] text-stone-500 underline underline-offset-2">{showDone ? 'Hide' : 'Show'} {doneList.length} done</button>
           {showDone && <>
             {doneList.map((t) => (
               <div key={t.id} className="flex items-center gap-2 py-1">
-                <button onClick={() => setTodos((cur) => cur.map((x) => (x.id === t.id ? { ...x, done: undefined } : x)))} role="checkbox" aria-checked aria-label={`${t.text} not done`} className="w-5 h-5 rounded border bg-emerald-400 border-emerald-400 text-stone-950 flex items-center justify-center shrink-0"><Check size={12} strokeWidth={3} /></button>
+                <button onClick={() => setTodos((cur) => routineTodoTick(cur, t.id, date))} role="checkbox" aria-checked aria-label={`${t.text} not done`} className="w-5 h-5 rounded border bg-emerald-400 border-emerald-400 text-stone-950 flex items-center justify-center shrink-0"><Check size={12} strokeWidth={3} /></button>
                 <span className="flex-1 min-w-0 text-[13px] text-stone-500 line-through truncate">{t.text}</span>
               </div>
             ))}
@@ -20286,6 +20526,7 @@ function DayTodos({ todos, setTodos, date, open = true, setOpen }) {
           </>}
         </div>
       )}
+      {onReview && <button onClick={onReview} data-day-review-open className="mt-2 text-[12px] text-stone-300 inline-flex items-center gap-1.5 underline underline-offset-2"><IcReview size={13} /> Weekly review</button>}
     </div>
   );
 }
