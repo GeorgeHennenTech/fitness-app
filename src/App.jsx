@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview } from 'lucide-react';
 import mammoth from 'mammoth';
@@ -7863,6 +7863,11 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
       </header>
 
       <div className="max-w-3xl mx-auto px-4 py-5">
+        <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('sft:guide')); }} data-guide-open className="w-full flex items-center gap-3 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 mb-4 text-left">
+          <Lightbulb size={17} className="text-amber-400 shrink-0" />
+          <span className="flex-1 min-w-0"><span className="block text-[14px] text-stone-100">Guide</span><span className="block text-[11px] text-stone-500 leading-snug">Short lessons that point at each part of the app</span></span>
+          <ChevronRight size={16} className="text-stone-600 shrink-0" />
+        </button>
         <SettingsSection id="plan" icon={Dumbbell} title="Workout plan" about="Your plans, which day you are on, 1RMs and the exercise library" {...sec}>
         <div>
         {!planEditing && <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Your plans</div>}
@@ -11792,7 +11797,7 @@ function ReceiptsView() {
 
   const showSwitcher = view === 'list'; // hide subtabs when drilling into intake/edit
   const subtabSwitcher = showSwitcher ? (
-    <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1">
+    <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1" data-tour="spend-tabs">
       {[
         { id: 'receipts', label: 'Receipts' },
         { id: 'pantry', label: 'Pantry' },
@@ -11800,6 +11805,8 @@ function ReceiptsView() {
       ].map((t) => (
         <button
           key={t.id}
+          data-spend-tab={t.id}
+          aria-selected={mainTab === t.id}
           onClick={() => setMainTab(t.id)}
           className={`flex-1 py-1.5 rounded-md text-[12px] mono transition-colors ${
             mainTab === t.id
@@ -12068,6 +12075,7 @@ function ReceiptList({ receipts, loaded, onAddNew, onPick }) {
         className="fixed right-4 z-20 bg-amber-400 hover:bg-amber-300 text-stone-950 rounded-full w-14 h-14 flex items-center justify-center shadow-xl active:scale-95 transition-all"
         style={{ bottom: 'calc(80px + env(safe-area-inset-bottom, 0px))' }}
         aria-label="Add receipt"
+        data-tour="spend-add"
       >
         <Plus size={26} strokeWidth={2.5} />
       </button>
@@ -19904,7 +19912,7 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   if (!state) return <div className="text-stone-500 text-sm py-10 text-center">Loading your day…</div>;
   return (
     <div data-day-view>
-      <div className="flex items-center gap-5 mb-3 border-b border-stone-800" role="tablist" aria-label="Day sections">
+      <div className="flex items-center gap-5 mb-3 border-b border-stone-800" role="tablist" aria-label="Day sections" data-tour="day-sections">
         {[['today', 'Today'], ['goals', 'Goals & notes'], ['routines', 'Routines & rules']].map(([id, text]) => (
           <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} data-day-tab={id}
             className={`-mb-px pb-2 pt-0.5 text-[13px] border-b-2 ${view === id ? 'border-amber-400 text-stone-50 font-semibold' : 'border-transparent text-stone-500'}`}>{text}</button>
@@ -21950,6 +21958,204 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   );
 }
 
+// >>> TOUR
+// The guide: short lessons that point at parts of the app. Each step may switch
+// tab, tap sub-tabs (go), and spotlight one element (target). A step whose target
+// is not on screen still shows, centred. Pure; lifted by tests/tour.test.mjs.
+const TOUR_TABS = ['day', 'today', 'food', 'progress', 'receipts', 'calendar'];
+const TOUR_CHAPTERS = [
+  { id: 'start', title: 'Quick tour', about: 'The six tabs and where things live', steps: [
+    { title: 'This is the guide', text: 'It points at one thing at a time and says what it does. Tap Next to move on, or the X to stop. Nothing you see here changes your data.' },
+    { tab: 'day', target: '[data-tour="nav"]', title: 'Six tabs', text: 'Everything lives in these six tabs. The next steps go through them one by one.' },
+    { tab: 'day', target: '[data-tour-tab="day"]', title: 'Day', text: 'Home. Today\'s routine, your to-dos, goals, notes and the weekly review.' },
+    { tab: 'today', target: '[data-tour-tab="today"]', title: 'Workout', text: 'Today\'s lifting or cardio session. You log your sets here, and it tells you what to aim for next.' },
+    { tab: 'food', target: '[data-tour-tab="food"]', title: 'Food', text: 'Log what you eat against today\'s calories and macros: search, barcode, photo, or your saved foods.' },
+    { tab: 'progress', target: '[data-tour-tab="progress"]', title: 'Progress', text: 'InBody scans, weigh-ins, tape measurements and progress photos.' },
+    { tab: 'receipts', target: '[data-tour-tab="receipts"]', title: 'Spend', text: 'Grocery receipts, what is in your pantry and freezer, and your shopping list.' },
+    { tab: 'calendar', target: '[data-tour-tab="calendar"]', title: 'Calendar', text: 'The month at a glance: which days you trained and how food went. Tap a day to open it.' },
+    { tab: 'day', target: '[data-streak-badge]', title: 'Streaks', text: 'Your current streak. Tap it to see each streak and what keeps it going.' },
+    { tab: 'day', target: '[data-tour="settings"]', title: 'Settings', text: 'Your workout plan, weight and macro targets, BMR and themes. This guide lives in there too, so you can replay any lesson.' },
+  ] },
+  { id: 'day', title: 'Your day', about: 'Routine, check-in, to-dos and the weekly review', steps: [
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-tour="day-sections"]', title: 'Three parts', text: 'Today is the day itself. Goals & notes and Routines & rules are where you set it up. They have their own lesson.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-head]', title: 'Which day', text: 'The arrows move between days. Under the date is the routine that day uses and its workout. The pencil opens that routine to edit it.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-wake]', title: 'Wake up', text: 'Tap this when you get up. It asks a quick check-in (sleep, energy) and starts the day\'s times from when you actually woke.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-list]', title: 'Your routine', text: 'Each row is one thing to do, in order, with its time. Tap the circle when it is done. Tap the row to see its steps, swap it for something else, skip it or change its time.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-late]', title: 'Running late', text: 'Behind? This pushes the rest of the day back by however many minutes you pick, and you can undo it.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-kind="free"]', title: 'Free time', text: 'A free block suggests what to do with it: to-dos and goals that fit the time and your energy. Pick one and it counts toward that goal.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], target: '[data-day-todos="open"]', title: 'To-dos', text: 'They sit folded under your routine until you tap them. Type one and add it. Star what matters most. Each can have an area, a place, a size and a due date. The switch at the top regroups them.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], target: '[data-day-review-open]', title: 'Weekly review', text: 'Once a week, walk through what got done, what is coming up and what has gone stale. It saves each review, with charts of your trends.' },
+  ] },
+  { id: 'plan', title: 'Goals, notes and routines', about: 'Setting up what your days are made of', steps: [
+    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="notes"]'], target: '[data-day-gn="notes"]', title: 'Notes', text: 'Things to keep in mind. A note can stay for good, or show on Today only at a set time or until a date.' },
+    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goal-open]', title: 'Add a goal', text: 'Give it a life area and pick how to track it: money saved, a number, a habit, time put in, or a list of steps.' },
+    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goals]', title: 'Your goals', text: 'Each goal shows how far along it is and its next step. The next step can become a to-do, and ticking that to-do moves the goal on.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-tpl-back]', '[data-day-rsec="routines"]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open it and change its items. Inside, items fold under headings so it stays short.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-tpl-back]', '[data-day-rsec="routines"]'], target: '[data-day-week]', title: 'Your week', text: 'Which routine each day uses. With more than one routine, tap a day to change it.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="rules"]'], target: '[data-day-rules]', title: 'Rules', text: 'Rules change Today on their own. For example: if the workout moves later, show a snack before it. Each has an on/off switch.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="settings"]'], target: '[data-day-reminders]', title: 'Reminders', text: 'Turn on notifications before each item. The badge says whether they are on. Below are how Today looks and your own item types.' },
+  ] },
+  { id: 'workout', title: 'Workout', about: 'Logging a session and what the notes mean', steps: [
+    { tab: 'today', target: '[data-tour="wk-date"]', title: 'Which date', text: 'The arrows move between dates. Past days keep what you logged, so you can look back or fill one in.' },
+    { tab: 'today', target: '[data-tour="wk-days"]', title: 'Your plan\'s days', text: 'The days of your training plan. Tap one to jump to the date it falls on.' },
+    { tab: 'today', target: '[data-skip]', title: 'Can\'t train', text: 'If today is not happening, this moves the session forward instead of losing it. You can undo it.' },
+    { tab: 'today', target: '[data-tour="wk-block"]', title: 'The session', text: 'A session is split into blocks, with the exercises in the order to do them.' },
+    { tab: 'today', target: '[data-tour="wk-exercise"]', title: 'An exercise', text: 'Tap it to open. You get what you did last time, what to aim for today, a form guide and a row per set for weight and reps. The circle ticks the whole exercise.' },
+    { tab: 'today', target: '[data-tour="wk-extras"]', title: 'Further down', text: 'Below the session: how your lifts rank, a map of the muscles you have trained, and the program coach.' },
+  ] },
+  { id: 'food', title: 'Food', about: 'Logging meals and reading your targets', steps: [
+    { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Calories, protein, carbs and fat so far, against today\'s targets. The targets come from Settings and change with the kind of day (lift, cardio or rest).' },
+    { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.' },
+    { tab: 'food', target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
+    { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'Your planned meals for the day, meal by meal.' },
+    { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods.' },
+    { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Micronutrients from what you logged. The ones furthest from target show first.' },
+  ] },
+  { id: 'progress', title: 'Progress', about: 'Scans, weigh-ins, tape and photos', steps: [
+    { tab: 'progress', target: '[data-tour="prog-tabs"]', title: 'Three views', text: 'InBody scans, weight and tape measurements, and photos.' },
+    { tab: 'progress', go: ['[data-prog-tab="scans"]'], target: '[data-prog-tab="scans"]', title: 'InBody scans', text: 'Add a scan from a photo of the result sheet. Your latest numbers show on top, and charts appear once there are two or more scans.' },
+    { tab: 'progress', go: ['[data-prog-tab="measurements"]'], target: '[data-prog-tab="measurements"]', title: 'Weight & tape', text: 'Your current weight and how far you are toward the goal, then where you log a weigh-in or tape measurements. You do not need to weigh every day.' },
+    { tab: 'progress', go: ['[data-prog-tab="photos"]'], target: '[data-prog-tab="photos"]', title: 'Photos', text: 'Front, side and back photos, kept by date so you can compare.' },
+  ] },
+  { id: 'spend', title: 'Spend', about: 'Receipts, pantry and shopping list', steps: [
+    { tab: 'receipts', target: '[data-tour="spend-tabs"]', title: 'Three views', text: 'Receipts, your pantry, and the shopping list.' },
+    { tab: 'receipts', go: ['[data-spend-tab="receipts"]'], target: '[data-tour="spend-add"]', title: 'Add a receipt', text: 'Photograph a grocery receipt. It reads the items and prices, tracks what you spend, and puts the food in your pantry.' },
+    { tab: 'receipts', go: ['[data-spend-tab="pantry"]'], target: '[data-spend-tab="pantry"]', title: 'Pantry', text: 'What is in your kitchen and freezer now, and what is about to go past its date.' },
+    { tab: 'receipts', go: ['[data-spend-tab="shopping"]'], target: '[data-spend-tab="shopping"]', title: 'Shop', text: 'Your shopping list, with what today\'s meal plan needs. Tick things off as you buy them.' },
+  ] },
+  { id: 'calendar', title: 'Calendar', about: 'Reading the month', steps: [
+    { tab: 'calendar', target: '[data-tour="cal-stats"]', title: 'This month', text: 'Your streak, how many sessions you logged, and the split between lifting and cardio.' },
+    { tab: 'calendar', target: '[data-tour="cal-grid"]', title: 'The month', text: 'Each day is marked with how training and food went. Tap a day to open its workout.' },
+    { tab: 'calendar', target: '[data-tour="cal-legend"]', title: 'What the marks mean', text: 'The key for the marks on each day.' },
+  ] },
+];
+function tourClean(raw) {
+  const done = {};
+  for (const c of TOUR_CHAPTERS) if (Number(raw?.done?.[c.id]) > 0) done[c.id] = Number(raw.done[c.id]);
+  return { done, offer: raw?.offer !== false };
+}
+// The first lesson not finished yet, or null when all are.
+function tourNext(done) { return (TOUR_CHAPTERS.find((c) => !done?.[c.id]) || {}).id || null; }
+// Where the card goes for a target rect (or none): under it, else over it, else
+// along the bottom with the spotlight clipped above the card.
+function tourPlace(rect, cardH, vw, vh) {
+  const m = 12, gap = 16, width = Math.min(360, vw - m * 2), left = Math.round((vw - width) / 2);
+  if (!rect) return { top: Math.max(m, Math.round((vh - cardH) / 2)), left, width, arrow: null, arrowX: 0, clip: null };
+  const arrowX = Math.round(Math.min(left + width - 26, Math.max(left + 26, rect.left + rect.width / 2)) - left);
+  if (rect.bottom + gap + cardH + m <= vh) return { top: Math.round(rect.bottom + gap), left, width, arrow: 'up', arrowX, clip: null };
+  if (rect.top - gap - cardH >= m) return { top: Math.round(rect.top - gap - cardH), left, width, arrow: 'down', arrowX, clip: null };
+  const top = Math.max(m, vh - cardH - m);
+  return { top, left, width, arrow: null, arrowX, clip: top - gap };
+}
+// <<< TOUR
+
+function tourIsPinned(el) {
+  for (let n = el; n && n !== document.body; n = n.parentElement) { const p = getComputedStyle(n).position; if (p === 'fixed' || p === 'sticky') return true; }
+  return false;
+}
+function TourOverlay({ chapter, setTab, onEnd, onDone }) {
+  const [i, setI] = useState(0);
+  const [rect, setRect] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [cardH, setCardH] = useState(190);
+  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const cardRef = useRef(null);
+  const steps = chapter.steps, step = steps[i], last = i === steps.length - 1;
+  useEffect(() => {
+    let live = true, timer = 0, cleanup = null;
+    setReady(false); setRect(null);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      if (step.tab) { setTab(step.tab); await wait(90); }
+      for (const sel of step.go || []) { const el = document.querySelector(sel); if (el && el.getAttribute('aria-selected') !== 'true') { el.click(); await wait(90); } }
+      let el = null;
+      if (step.target) for (let n = 0; n < 12 && live && !el; n++) { el = document.querySelector(step.target); if (!el) await wait(100); }
+      if (!live) return;
+      if (el && !tourIsPinned(el)) {
+        const b = el.getBoundingClientRect(), vh = window.innerHeight;
+        const want = b.height > vh * 0.4 ? 96 : Math.max(96, Math.round((vh - b.height) / 2 - 120));
+        window.scrollBy(0, Math.round(b.top - want));
+        await wait(60);
+      } else if (!el) window.scrollTo(0, 0);
+      if (!live) return;
+      const measure = () => {
+        setVp((v) => (v.w === window.innerWidth && v.h === window.innerHeight ? v : { w: window.innerWidth, h: window.innerHeight }));
+        if (!el || !el.isConnected) { setRect(null); return; }
+        const b = el.getBoundingClientRect();
+        if (!b.width && !b.height) { setRect(null); return; }
+        setRect((r) => (r && r.top === b.top && r.left === b.left && r.width === b.width && r.height === b.height ? r : { top: b.top, left: b.left, width: b.width, height: b.height, bottom: b.bottom }));
+      };
+      measure(); setReady(true);
+      timer = setInterval(measure, 200);
+      window.addEventListener('scroll', measure, { passive: true });
+      window.addEventListener('resize', measure);
+      const off = () => { window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
+      if (!live) off(); else cleanup = off;
+    })();
+    return () => { live = false; clearInterval(timer); if (cleanup) cleanup(); };
+  }, [i, chapter.id]);
+  useLayoutEffect(() => { const h = cardRef.current?.offsetHeight; if (h && Math.abs(h - cardH) > 1) setCardH(h); });
+  const place = tourPlace(rect, cardH, vp.w, vp.h);
+  const pad = 6;
+  const spot = rect ? (() => {
+    const top = Math.max(4, rect.top - pad), bottomMax = place.clip != null ? place.clip : vp.h - 4;
+    const bottom = Math.min(bottomMax, rect.bottom + pad);
+    const left = Math.max(4, rect.left - pad), right = Math.min(vp.w - 4, rect.left + rect.width + pad);
+    return bottom - top > 8 && right - left > 8 ? { top, left, width: right - left, height: bottom - top } : null;
+  })() : null;
+  const dim = 'rgba(0, 0, 0, 0.74)';
+  const arrowUp = place.arrow === 'up', arrowDown = place.arrow === 'down';
+  return createPortal(
+    <div className="fixed inset-0 z-[200]" role="dialog" aria-modal="true" aria-label={`Guide: ${chapter.title}`} data-tour-overlay={chapter.id} data-tour-step={i}>
+      <div className="absolute inset-0" style={{ background: spot ? 'transparent' : dim }} />
+      {spot && <div className="absolute rounded-xl pointer-events-none tour-spot" data-tour-spot style={{ top: spot.top, left: spot.left, width: spot.width, height: spot.height, boxShadow: `0 0 0 9999px ${dim}`, outline: '2px solid rgb(251 191 36)', outlineOffset: 1, transition: 'top .18s, left .18s, width .18s, height .18s' }} />}
+      <div ref={cardRef} className="absolute rounded-2xl border border-stone-700 bg-stone-900 p-4 shadow-2xl" data-tour-card
+        style={{ top: place.top, left: place.left, width: place.width, opacity: ready ? 1 : 0, transition: 'top .18s, opacity .15s' }}>
+        {(arrowUp || arrowDown) && <span aria-hidden="true" className={`absolute w-3.5 h-3.5 rotate-45 bg-stone-900 border-stone-700 ${arrowUp ? 'border-l border-t' : 'border-r border-b'}`} style={{ left: place.arrowX - 7, [arrowUp ? 'top' : 'bottom']: -8 }} />}
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="flex-1 mono text-[10px] uppercase tracking-wider text-stone-500 truncate">{chapter.title} · {i + 1} of {steps.length}</span>
+          <button onClick={onEnd} aria-label="End the guide" data-tour-end className="-m-1.5 p-1.5 text-stone-400"><X size={16} /></button>
+        </div>
+        <div className="text-[16px] font-semibold text-stone-50 leading-snug" data-tour-title>{step.title}</div>
+        <div className="text-[13.5px] text-stone-300 leading-snug mt-1" data-tour-text>{step.text}</div>
+        {step.target && ready && !rect && <div className="text-[11px] text-stone-500 leading-snug mt-1.5" data-tour-missing>It is not on screen right now, so there is nothing to point at.</div>}
+        <div className="h-1 rounded-full bg-stone-800 overflow-hidden mt-3"><div className="h-full bg-amber-400" style={{ width: `${((i + 1) / steps.length) * 100}%`, transition: 'width .2s' }} /></div>
+        <div className="flex gap-2 mt-3">
+          {i > 0 && <button onClick={() => setI(i - 1)} data-tour-back className="px-4 py-2 rounded-lg border border-stone-700 text-[13px] text-stone-200">Back</button>}
+          <button onClick={() => { if (last) onDone(chapter.id); else setI(i + 1); }} data-tour-next className="flex-1 py-2 rounded-lg bg-amber-400 text-stone-950 text-[14px] font-semibold">{last ? 'Done' : 'Next'}</button>
+        </div>
+      </div>
+    </div>, document.body);
+}
+function TourMenu({ tour, justDone, onStart, onClose }) {
+  const next = tourNext(tour.done);
+  const nDone = TOUR_CHAPTERS.filter((c) => tour.done[c.id]).length;
+  return createPortal(
+    <div className="fixed inset-0 z-[150] flex items-end justify-center bg-black/70" onClick={onClose} data-tour-menu>
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-t-3xl border border-b-0 border-stone-800 bg-stone-900 px-4 pt-4 overflow-y-auto" style={{ maxHeight: '86vh', paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }} role="dialog" aria-label="Guide">
+        <div className="flex items-start gap-2 mb-1">
+          <div className="flex-1 min-w-0">
+            <div className="text-[18px] font-semibold text-stone-50">Guide</div>
+            <div className="text-[12px] text-stone-400 leading-snug">{justDone ? `Finished: ${justDone}. ` : ''}{nDone === TOUR_CHAPTERS.length ? 'You have done every lesson. Replay any of them.' : `Short lessons that point at each part of the app. ${nDone} of ${TOUR_CHAPTERS.length} done.`}</div>
+          </div>
+          <button onClick={onClose} aria-label="Close the guide" data-tour-menu-close className="p-1.5 -m-1 text-stone-400"><X size={20} /></button>
+        </div>
+        <div className="mt-3 space-y-2">
+          {TOUR_CHAPTERS.map((c) => { const done = !!tour.done[c.id], up = c.id === next; return (
+            <button key={c.id} onClick={() => onStart(c.id)} data-tour-chapter={c.id} data-tour-done={done ? '1' : undefined} className={`w-full flex items-center gap-3 rounded-xl border px-3 py-3 text-left ${up ? 'border-amber-400/60 bg-stone-950' : 'border-stone-800 bg-stone-950'}`}>
+              <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 border ${done ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-stone-500'}`}>{done ? <Check size={15} strokeWidth={3} /> : <Play size={12} />}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[14px] text-stone-100">{c.title}{up && <span className="ml-2 text-[10px] uppercase tracking-wider mono text-amber-300">Up next</span>}</span>
+                <span className="block text-[12px] text-stone-500 leading-snug">{c.about} · {c.steps.length} steps</span>
+              </span>
+              <span className="text-[12px] text-stone-400 shrink-0">{done ? 'Replay' : 'Start'}</span>
+            </button>
+          ); })}
+        </div>
+      </div>
+    </div>, document.body);
+}
+
 export default function FitnessTracker() {
   // Reminders: the notification worker, and a fresh copy of the next few days on the server
   // whenever the app opens or the Day changes (no-op until reminders are turned on).
@@ -21967,6 +22173,16 @@ export default function FitnessTracker() {
   const [activeDate, setActiveDate] = useState(today());
   const [currentDay, setCurrentDay] = useState(getDayOfWeek());
   const [showSettings, setShowSettings] = useState(false);
+  // The guide: which lessons are done, the lesson list, and the lesson running now.
+  const [tour, setTourRaw] = useState(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [tourOn, setTourOn] = useState(null);
+  const [tourJust, setTourJust] = useState('');
+  useEffect(() => { storage.get('tour:state').then((v) => setTourRaw(tourClean(v))).catch(() => setTourRaw(tourClean(null))); }, []);
+  const saveTour = (next) => { setTourRaw(next); storage.set('tour:state', next); };
+  useEffect(() => { const h = () => { setTourJust(''); setGuideOpen(true); }; window.addEventListener('sft:guide', h); return () => window.removeEventListener('sft:guide', h); }, []);
+  const startTour = (id) => { setShowSettings(false); setGuideOpen(false); setTourJust(''); window.scrollTo(0, 0); setTourOn(id); if (tour?.offer) saveTour({ ...tour, offer: false }); };
+  const doneTour = (id) => { const c = TOUR_CHAPTERS.find((x) => x.id === id); saveTour({ ...(tour || tourClean(null)), offer: false, done: { ...(tour?.done || {}), [id]: Date.now() } }); setTourOn(null); setTab('day'); window.scrollTo(0, 0); setTourJust(c?.title || ''); setGuideOpen(true); };
   // Accent theme (recolors the whole UI). Applied synchronously on mount so
   // there's no flash of the default color.
   const [accentTheme, setAccentTheme] = useState(getSavedAccentTheme);
@@ -22070,6 +22286,21 @@ export default function FitnessTracker() {
       <Header day={currentDay} activeDate={activeDate} onOpenSettings={() => setShowSettings(true)} />
 
       <main key={tab} className="ios-view max-w-3xl mx-auto px-4 pb-32 pt-4">
+        {tab === 'day' && tour?.offer && !tour.done.start && !tourOn && (
+          <div className="rounded-xl border border-amber-400/40 bg-stone-900 p-3 mb-4" data-tour-offer>
+            <div className="flex items-start gap-2.5">
+              <Lightbulb size={17} className="text-amber-400 shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] font-semibold text-stone-50">New: a guide to the app</div>
+                <div className="text-[12px] text-stone-400 leading-snug mt-0.5">It points at each part and says what it does. The first lesson takes about a minute. It stays in Settings → Guide.</div>
+              </div>
+            </div>
+            <div className="flex gap-2 mt-2.5">
+              <button onClick={() => startTour('start')} data-tour-offer-start className="flex-1 py-2 rounded-lg bg-amber-400 text-stone-950 text-[13px] font-semibold">Start the tour</button>
+              <button onClick={() => saveTour({ ...tour, offer: false })} data-tour-offer-skip className="px-4 py-2 rounded-lg border border-stone-700 text-[13px] text-stone-300">Not now</button>
+            </div>
+          </div>
+        )}
         {tab === 'day' && <DayView activeDate={activeDate} setActiveDate={setActiveDate} day={currentDay} goTab={setTab} />}
         {tab === 'today' && (
           <TodayView
@@ -22098,7 +22329,7 @@ export default function FitnessTracker() {
         className="fixed left-0 right-0 z-30 px-3 pointer-events-none"
         style={{ bottom: 'max(10px, env(safe-area-inset-bottom, 0px))' }}
       >
-        <div className="glass pointer-events-auto max-w-md mx-auto rounded-[30px] p-1.5 grid grid-cols-6">
+        <div className="glass pointer-events-auto max-w-md mx-auto rounded-[30px] p-1.5 grid grid-cols-6" data-tour="nav">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -22106,6 +22337,7 @@ export default function FitnessTracker() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
+                data-tour-tab={t.id}
                 aria-current={active ? 'page' : undefined}
                 className={`flex flex-col items-center gap-0.5 py-1.5 rounded-[24px] ${active ? 'tab-active text-amber-400' : 'text-stone-400'}`}
               >
@@ -22119,6 +22351,8 @@ export default function FitnessTracker() {
 
       {showSettings && <SettingsView onClose={() => setShowSettings(false)} onCycleChange={() => setCycleVersion((v) => v + 1)} accentTheme={accentTheme} onAccentChange={(id) => { setAccentTheme(id); try { localStorage.setItem('sft:accentTheme', id); } catch {} }} bgTheme={bgTheme} onBgChange={(id) => { setBgTheme(id); try { localStorage.setItem('sft:bgTheme', id); } catch {} }} />}
       <RestTimerBar />
+      {guideOpen && tour && !tourOn && <TourMenu tour={tour} justDone={tourJust} onStart={startTour} onClose={() => setGuideOpen(false)} />}
+      {tourOn && TOUR_CHAPTERS.some((c) => c.id === tourOn) && <TourOverlay key={tourOn} chapter={TOUR_CHAPTERS.find((c) => c.id === tourOn)} setTab={setTab} onEnd={() => setTourOn(null)} onDone={doneTour} />}
     </div>
     </ErrorBoundary>
   );
@@ -22206,6 +22440,7 @@ function Header({ day, activeDate, onOpenSettings }) {
               onClick={onOpenSettings}
               className="glass-chip w-9 h-9 -mr-1 rounded-full text-stone-200 flex items-center justify-center"
               aria-label="Settings"
+              data-tour="settings"
             >
               <Settings size={18} />
             </button>
@@ -22575,7 +22810,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
   return (
     <div>
       {/* Date navigation */}
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex items-center gap-2 mb-3" data-tour="wk-date">
         <button
           onClick={() => setActiveDate(addDays(activeDate, -1))}
           className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700"
@@ -22621,7 +22856,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       {/* Day switcher — tap to navigate to that day's date in the cycle */}
       <div className="mb-1.5">
-        <div className="ios-seg" role="tablist" aria-label="Schedule day">
+        <div className="ios-seg" role="tablist" aria-label="Schedule day" data-tour="wk-days">
           {[1, 2, 3, 4, 5, 6, 7].map((d) => (
             <button
               key={d}
@@ -22907,7 +23142,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       {/* Blocks */}
       {session.blocks.map((block) => (
-        <div key={block.name} className="mb-6">
+        <div key={block.name} className="mb-6" data-tour="wk-block">
           <div className="flex items-center gap-2 mb-3">
             <div className="h-px flex-1 bg-stone-800" />
             <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">{block.name}</div>
@@ -22945,9 +23180,11 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       </div>
 
+      <div data-tour="wk-extras">
       <LiftRanksCard />
       <MuscleMapCard />
       <ProgramCoach />
+      </div>
     </div>
   );
 }
@@ -31661,7 +31898,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
   const setsArr = Array.from({ length: exercise.sets });
 
   return (
-    <div className={`border rounded-lg mb-3 overflow-hidden transition-colors ${completed ? 'bg-emerald-400/[0.04] border-emerald-400/30' : 'bg-stone-900 border-stone-800'}`}>
+    <div data-tour="wk-exercise" className={`border rounded-lg mb-3 overflow-hidden transition-colors ${completed ? 'bg-emerald-400/[0.04] border-emerald-400/30' : 'bg-stone-900 border-stone-800'}`}>
       <div className="w-full px-3 py-3 flex items-center gap-3 hover:bg-stone-800/20 transition-colors">
         <CheckButton />
         <button
@@ -32565,7 +32802,7 @@ function BodyView() {
 
   return (
     <div>
-      <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1">
+      <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1" data-tour="prog-tabs">
         {[
           { id: 'scans', label: 'InBody scans' },
           { id: 'measurements', label: 'Weight & tape' },
@@ -32573,6 +32810,8 @@ function BodyView() {
         ].map((s) => (
           <button
             key={s.id}
+            data-prog-tab={s.id}
+            aria-selected={subtab === s.id}
             onClick={() => setSubtab(s.id)}
             className={`flex-1 mono text-[11px] py-2 rounded-md transition-colors ${
               subtab === s.id ? 'bg-stone-800 text-amber-400' : 'text-stone-500'
@@ -36187,7 +36426,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       )}
 
       {isToday && <CalorieCheckCard bmr={bmrFloor} />}
-      <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3">
+      <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3" data-tour="food-totals">
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
           {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
           {refeed.active && <span className="text-amber-400" data-refeed-label> · Refeed day</span>}
@@ -36244,6 +36483,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       {!addOpen && (
         <button
           onClick={() => { setAddOpen(true); setAddTab('saved'); }}
+          data-tour="food-add"
           className="w-full flex items-center justify-center gap-2 py-3 mb-4 rounded-lg bg-amber-400 text-stone-950 font-semibold mono text-xs hover:bg-amber-300"
         >
           <Plus size={16} /> Add food
@@ -39178,7 +39418,7 @@ function CalendarView({ onPickDate, activeDate }) {
   return (
     <div>
       {/* Top stats */}
-      <div className="grid grid-cols-3 gap-2 mb-4">
+      <div className="grid grid-cols-3 gap-2 mb-4" data-tour="cal-stats">
         <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
           <div className="text-[11px] uppercase tracking-wider mono text-stone-500">Streak</div>
           <div className="display text-2xl font-semibold tabular flex items-baseline gap-1 mt-0.5">
@@ -39214,7 +39454,7 @@ function CalendarView({ onPickDate, activeDate }) {
       </div>
 
       {/* Calendar grid */}
-      <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4">
+      <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4" data-tour="cal-grid">
         <div className="grid grid-cols-7 gap-1 mb-2">
           {weekdayLetters(prefs.weekStart).map((d, i) => (
             <div key={i} className="text-center text-[11px] mono text-stone-600 uppercase py-1">{d}</div>
@@ -39289,7 +39529,7 @@ function CalendarView({ onPickDate, activeDate }) {
         </div>
 
         {/* Legend */}
-        <div className="flex items-center justify-center gap-3 mt-3 pt-3 border-t border-stone-800 text-[11px] mono text-stone-500 flex-wrap">
+        <div className="flex items-center justify-center gap-3 mt-3 pt-3 border-t border-stone-800 text-[11px] mono text-stone-500 flex-wrap" data-tour="cal-legend">
           <span className="flex items-center gap-1">
             <span className="inline-flex items-center justify-center w-3 h-3 rounded-full bg-emerald-400">
               <Check size={7} strokeWidth={3.5} className="text-stone-950" />
