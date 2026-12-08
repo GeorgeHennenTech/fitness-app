@@ -22007,9 +22007,26 @@ const TOUR_CHAPTERS = [
     { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Calories, protein, carbs and fat so far, against today\'s targets. The targets come from Settings and change with the kind of day (lift, cardio or rest).' },
     { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.' },
     { tab: 'food', target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
-    { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'Your planned meals for the day, meal by meal.' },
+    { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'The meal tree: the rest of today\'s meals, each sized to fit your targets. Tap I ate this on a meal to log it. The two Meal tree lessons go through it.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods.' },
     { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Micronutrients from what you logged. The ones furthest from target show first.' },
+  ] },
+  { id: 'meals', title: 'Meal tree', about: 'How the day\'s meals are planned and sized', steps: [
+    { tab: 'food', title: 'What the meal tree is', text: 'The meal plan on Food is a tree. It lays out the rest of today\'s meals and sizes each one so the day lands inside your calories and macros. Eat something different and the meals still to come re-size to make up for it.' },
+    { tab: 'food', target: '[data-meal-budget]', title: 'Where the day lands', text: 'A bar each for calories, protein, carbs and fat. The green band is the allowed range, the white tick is the aim, and grey is where the tree takes you by the end of the day. The line under the bars says if you are on track.' },
+    { tab: 'food', target: '[data-meal-mains]', title: 'Narrow it down', text: 'Pick a protein to see only meals built on it. In my kitchen shows meals you can make from your pantry, allowing one missing item. It needs a pantry first, which a scanned receipt in Spend fills.' },
+    { tab: 'food', target: '[data-tour="meal-next"]', title: 'Down the line', text: 'Meals run top to bottom. Eaten ones are ticked. The one marked Next is open, and beside its name is what it aims for. Later meals show their planned pick. Tap one to open it early.' },
+    { tab: 'food', target: '[data-meal-log]', title: 'I ate this', text: 'Logs the meal to the food log further down and ticks it off. The meals still to come then re-size around what you have eaten. Undo on a ticked meal takes its food back out.' },
+    { tab: 'food', target: '[data-tour="food-add"]', title: 'Food logged elsewhere', text: 'Food you log with Add food counts too. If it is about the size of a meal you have not eaten yet, it stands in for that meal and ticks it. If it picked the wrong meal, tap Not this meal on it.' },
+    { tab: 'food', target: '[data-meal-snack-add]', title: 'Add a snack', text: 'Adds one more snack to the day, up to four extra. The other meals shrink to make room for it.' },
+    { tab: 'food', target: '[data-tour="meal-stall"]', title: 'Stall rule', text: 'Adds 150 calories of carbs to every kind of day. The note under it reads your weigh-ins from the last 14 days and says when it is worth turning on or off.' },
+  ] },
+  { id: 'meal', title: 'Inside a meal', about: 'Swaps, add-ons and eating something else', steps: [
+    { tab: 'food', target: '[data-meal-title]', title: 'The suggestion', text: 'The meal it suggests for now. Under the name: how long it takes and, once you have a pantry, how many of its ingredients are likely in your kitchen and what it would use up. The star saves it as a favourite.' },
+    { tab: 'food', target: '[data-meal-tabs]', title: 'Amounts and Recipe', text: 'Amounts lists each food with how much to use, already sized for this meal. Recipe has the steps to cook it. Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.' },
+    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-item]', title: 'Swap a food', text: 'Tap a food to swap it. Each choice shows its tier (Tier 1 is the closest match) and how the meal changes. The other amounts re-size themselves. The small eye under a food shows how much that is without a scale.' },
+    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.' },
+    { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea moves to the next suggestion. All recipes opens every option, in folders by type of dish. Ate other lets you describe or photograph what you really had, and it counts as this meal.' },
   ] },
   { id: 'progress', title: 'Progress', about: 'Scans, weigh-ins, tape and photos', steps: [
     { tab: 'progress', target: '[data-tour="prog-tabs"]', title: 'Three views', text: 'InBody scans, weight and tape measurements, and photos.' },
@@ -30371,7 +30388,7 @@ function MealTreeView({ day, activeDate }) {
             <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-5 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
               {isCurrent && doneSlots.length > 0 && <div className="absolute -left-[18px] -top-10 h-10"><div className="mt-flow bg-amber-400" /></div>}
               <div className={`absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full border-2 ${isCurrent ? 'border-amber-400 bg-stone-950' : 'border-stone-700 bg-stone-950'}`} />
-              <button onClick={() => setOpenSlot(slot)} className="w-full text-left flex items-baseline justify-between">
+              <button onClick={() => setOpenSlot(slot)} data-tour={isCurrent ? 'meal-next' : undefined} className="w-full text-left flex items-baseline justify-between">
                 <span className={`text-base font-semibold ${isCurrent ? 'text-stone-100' : 'text-stone-400'}`}>{isCurrent ? `Next: ${MEAL_SLOT_LABELS[slot]}` : MEAL_SLOT_LABELS[slot]}</span>
                 <span className="mono text-[11px] text-stone-500">about {mealFmt(node.want.kcal)} kcal · {mealFmt(node.want.protein)} P · {mealFmt(node.want.carbs)} C · {mealFmt(node.want.fat)} F</span>
               </button>
@@ -30641,7 +30658,7 @@ function MealTreeView({ day, activeDate }) {
                       {recipe.build && (
                         <button onClick={() => shuffleBuild(slot, recipe, opt, opt.want || node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
                       )}
-                      <div className="grid grid-cols-3 gap-2 mt-2">
+                      <div className="grid grid-cols-3 gap-2 mt-2" data-tour="meal-acts">
                         <button onClick={() => nextIdea(slot)} data-meal-next className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Another idea</button>
                         <button onClick={() => setBrowse(browse === slot ? null : slot)} data-meal-browse className={`text-[12px] font-semibold rounded-md py-2 ${browse === slot ? 'bg-amber-400/15 text-amber-300' : 'bg-stone-800 text-stone-200'}`}>All recipes</button>
                         <button onClick={() => { setFree({ slot, text: '' }); setBrowse(null); }} data-meal-free-open className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Ate other</button>
@@ -30731,7 +30748,7 @@ function MealTreeView({ day, activeDate }) {
         );
       })()}
 
-      <label className="flex items-start gap-2 mt-2 mb-2 bg-stone-900 border border-stone-800 rounded-xl p-3">
+      <label className="flex items-start gap-2 mt-2 mb-2 bg-stone-900 border border-stone-800 rounded-xl p-3" data-tour="meal-stall">
         <input type="checkbox" className="mt-1" checked={stall} data-meal-stall onChange={async (e) => { setStall(e.target.checked); await saveSettings({ stall: e.target.checked }); setEdits({}); }} />
         <span>
           <span className="block text-sm text-stone-200">Stall rule: +150 kcal from carbs</span>
