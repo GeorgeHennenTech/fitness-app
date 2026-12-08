@@ -624,7 +624,7 @@ function routineAreaNew(areas, name) {
   return { id, name: n, color };
 }
 // How a goal is tracked. Each kind shows its own progress.
-const ROUTINE_GOAL_TRACKS = [['none', 'Just the goal'], ['money', 'Money'], ['number', 'A number'], ['habit', 'A habit'], ['steps', 'Milestones']];
+const ROUTINE_GOAL_TRACKS = [['none', 'Just the goal'], ['money', 'Money'], ['number', 'A number'], ['habit', 'A habit'], ['time', 'Time each week'], ['steps', 'Milestones']];
 const routineNum = (v, max = 1e9) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && Math.abs(n) < max && String(v ?? '').trim() !== '' ? n : null; };
 function routineGoalsClean(raw) {
   return (Array.isArray(raw) ? raw : []).map((g) => {
@@ -647,6 +647,12 @@ function routineGoalsClean(raw) {
       const per = Math.round(Number(g?.habit?.perWeek));
       const log = [...new Set((Array.isArray(g?.habit?.log) ? g.habit.log : []).filter((d) => ROUTINE_DATE_RE.test(String(d))))].sort().slice(-400);
       out.track = track; out.habit = { perWeek: per >= 1 && per <= 14 ? per : 3, log };
+    }
+    if (track === 'time') {
+      const hrs = Math.round(Number(g?.time?.perWeek) * 2) / 2;
+      const log = (Array.isArray(g?.time?.log) ? g.time.log : []).map((e) => ({ date: String(e?.date || ''), mins: Math.round(Number(e?.mins)), ...(e?.block ? { block: String(e.block) } : {}) }))
+        .filter((e) => ROUTINE_DATE_RE.test(e.date) && e.mins > 0 && e.mins <= 1440).slice(-600);
+      out.track = track; out.time = { perWeek: hrs >= 0.5 && hrs <= 80 ? hrs : 5, log };
     }
     if (track === 'steps') {
       out.track = track;
@@ -686,6 +692,15 @@ function routineGoalProgress(g, todayStr, weight) {
     for (let w = routineDateAdd(wk, -1, 'week'); count(w) >= perWeek; w = routineDateAdd(w, -1, 'week')) streak++;
     return { pct: Math.min(1, now / perWeek), text: `${now} of ${perWeek} this week${streak ? ` · ${streak} week${streak === 1 ? '' : 's'} in a row` : ''}`, doneToday: log.includes(todayStr) };
   }
+  if (g?.track === 'time') {
+    const { perWeek, log } = g.time || { perWeek: 5, log: [] };
+    const wk = routineWeekOf(todayStr), need = perWeek * 60, sum = (w) => log.filter((e) => routineWeekOf(e.date) === w).reduce((a, e) => a + e.mins, 0);
+    const now = sum(wk);
+    let streak = now >= need ? 1 : 0;
+    for (let w = routineDateAdd(wk, -1, 'week'); sum(w) >= need; w = routineDateAdd(w, -1, 'week')) streak++;
+    const left = Math.max(0, need - now), daysLeft = 7 - new Date(`${todayStr}T12:00:00Z`).getUTCDay();
+    return { pct: Math.min(1, now / need), text: `${routineSpan(now)} of ${perWeek}h this week${streak ? ` · ${streak} week${streak === 1 ? '' : 's'} in a row` : ''}`, pace: left > 0 ? `${routineSpan(Math.ceil(left / daysLeft / 5) * 5)} a day for the ${daysLeft === 1 ? 'last day' : `${daysLeft} days left`} gets you there` : null, mins: now };
+  }
   if (g?.track === 'steps') {
     const st = g.steps || [];
     if (!st.length) return { pct: null, text: 'Add the milestones' };
@@ -693,6 +708,16 @@ function routineGoalProgress(g, todayStr, weight) {
     return { pct: d / st.length, text: `${d} of ${st.length} milestones` };
   }
   return null;
+}
+// Time on a goal. From a free-time block (block given): one entry per block per day, and
+// mins 0 takes it back. By hand (no block): adds an entry.
+function routineGoalTimeLog(goals, id, date, mins, block) {
+  return (goals || []).map((g) => {
+    if (g.id !== id || g.track !== 'time') return g;
+    const log = (g.time?.log || []).filter((e) => !(block && e.block === block && e.date === date));
+    if (mins > 0) log.push({ date, mins: Math.round(mins), ...(block ? { block } : {}) });
+    return { ...g, time: { ...g.time, log } };
+  });
 }
 // The goal's next step: the first open milestone, else the step you wrote.
 function routineGoalNext(g) {
@@ -860,11 +885,44 @@ function routineAreaWeek({ done, open, goals, areas, inWeek }) {
   const liveGoals = (goals || []).filter((g) => !g.done);
   const byArea = (areas || []).map((a) => {
     const g = liveGoals.filter((x) => x.area === a.id);
-    const habitDays = g.reduce((n, x) => n + (x.habit?.log || []).filter(inWeek).length, 0);
+    const habitDays = g.reduce((n, x) => n + (x.habit?.log || []).filter(inWeek).length + new Set((x.time?.log || []).map((e) => e.date).filter(inWeek)).size, 0);
     const steps = g.reduce((n, x) => n + (x.steps || []).filter((m) => m.done && inWeek(m.done)).length, 0);
     return { id: a.id, name: a.name, color: a.color, done: done.filter((t) => t.area === a.id).length + habitDays + steps, open: open.filter((t) => t.area === a.id).length, goals: g.length };
   });
   return { byArea, quiet: byArea.filter((a) => a.done === 0 && (a.open > 0 || a.goals > 0)) };
+}
+// Saved weekly reviews (routine:reviews), newest first, one per week.
+function routineReviewClean(r) {
+  if (!r || !ROUTINE_DATE_RE.test(String(r.week || ''))) return null;
+  const txt = (v, n = 500) => String(v ?? '').trim().slice(0, n), num = (v) => (Number.isFinite(Number(v)) && v != null && v !== '' ? Number(v) : null);
+  const list = (a, n = 40) => (Array.isArray(a) ? a : []).map((x) => txt(x, 120)).filter(Boolean).slice(0, n);
+  const out = { week: r.week, at: ROUTINE_DATE_RE.test(String(r.at || '')) ? r.at : r.week,
+    stats: { done: num(r.stats?.done) ?? 0, workouts: num(r.stats?.workouts) ?? 0, sleep: num(r.stats?.sleep), energy: num(r.stats?.energy), weight: num(r.stats?.weight), bills: num(r.stats?.bills) ?? 0 },
+    doneList: list(r.doneList), starred: list(r.starred, 10), quiet: list(r.quiet, 12),
+    areas: (Array.isArray(r.areas) ? r.areas : []).map((a) => ({ name: txt(a?.name, 30), color: String(a?.color || 'gray'), done: num(a?.done) ?? 0 })).filter((a) => a.name).slice(0, 12),
+    well: txt(r.well), hard: txt(r.hard), change: txt(r.change) };
+  if (['yes', 'partly', 'no'].includes(r.kept)) out.kept = r.kept;
+  if (r.cal && ['accepted', 'dismissed'].includes(r.cal.action)) out.cal = { action: r.cal.action, delta: num(r.cal.delta) ?? 0 };
+  return out;
+}
+function routineReviewsClean(raw) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).map(routineReviewClean).filter((r) => r && !seen.has(r.week) && seen.add(r.week)).sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, 156);
+}
+function routineReviewSave(reviews, rec) { return routineReviewsClean([rec, ...(reviews || []).filter((r) => r.week !== rec?.week)]); }
+// The review before this week's that set a "one change", to check back on.
+function routineReviewLast(reviews, week) { return (reviews || []).find((r) => r.week < week && r.change) || null; }
+// The last `weeks` 7-day windows ending today, oldest first, for the trend charts.
+// weights: [{date, weight}]. Each: { from, to, done, workouts, sleep, energy, weight }.
+function routineWeekTrends({ todos, checkins, workoutDates, weights, todayStr, weeks = 8 }) {
+  const avg = (a) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : null), out = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const to = routineDateAdd(todayStr, -7 * i, 'day'), from = routineDateAdd(to, -6, 'day'), inW = (d) => d >= from && d <= to;
+    const vals = (k) => Object.entries(checkins || {}).filter(([d, c]) => inW(d) && c?.[k] != null).map(([, c]) => c[k]);
+    out.push({ from, to, done: (todos || []).filter((t) => t.done && inW(t.done)).length, workouts: new Set((workoutDates || []).filter(inW)).size,
+      sleep: avg(vals('sleep')), energy: avg(vals('energy')), weight: avg((weights || []).filter((w) => inW(w.date) && w.weight > 0).map((w) => w.weight)) });
+  }
+  return out;
 }
 // The week a review belongs to: the most recent Sunday (today, if today is Sunday). A review
 // done late, on a Monday, still counts for the weekend before and doesn't skip next Sunday's.
@@ -20005,7 +20063,11 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const skip = (id, on) => saveLog((cur) => { const s2 = { ...(cur.skip || {}) }; if (on) s2[id] = true; else delete s2[id]; return { ...cur, skip: s2 }; });
   const late = (mins) => { if (!nw.first || mins <= 0) return; saveLog((cur) => ({ ...cur, delays: [...(cur.delays || []), { from: nw.first.id, mins: Math.round(mins) }] })); setLateOpen(false); };
   const lateTotal = (L.delays || []).reduce((t, d2) => t + (d2.mins || 0), 0);
-  const pick = (blockId, ids, on) => saveLog((cur) => { const p = { ...(cur.picks || {}) }; const l = new Set(p[blockId] || []); for (const id of ids) { if (on) l.add(id); else l.delete(id); } p[blockId] = [...l]; return { ...cur, picks: p }; });
+  const pick = (blockId, ids, on, minsById = {}) => {
+    if (goals.some((g) => g.track === 'time' && ids.includes(g.id))) setGoals((cur) => ids.reduce((gs, id) => routineGoalTimeLog(gs, id, date, on ? minsById[id] || 0 : 0, blockId), cur));
+    pickLog(blockId, ids, on);
+  };
+  const pickLog = (blockId, ids, on) => saveLog((cur) => { const p = { ...(cur.picks || {}) }; const l = new Set(p[blockId] || []); for (const id of ids) { if (on) l.add(id); else l.delete(id); } p[blockId] = [...l]; return { ...cur, picks: p }; });
   const finish = (sid, src) => {
     if (src === 'todo') tickTodo(sid, date);
     else setGoals((cur) => cur.map((g) => (g.id === sid ? { ...g, done: g.done ? undefined : date } : g)));
@@ -20344,10 +20406,10 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                       {sug.picks.filter((p) => !(L.picks?.[x.id] || []).includes(p.id)).map((p) => (
                         <div key={p.id} className="flex items-center gap-2 py-1" data-day-suggestion={p.id}>
                           <span className="min-w-0 flex-1"><span className="block text-[13px] text-stone-100 truncate">{p.title}</span><span className="block text-[11px] text-stone-500 truncate">{{ todo: 'To-do', win: 'Small win', short: 'Short-term goal', long: 'Long-term goal' }[p.src]} · {p.why}</span></span>
-                          <button onClick={() => pick(x.id, [p.id], true)} data-day-pick className="shrink-0 text-[12px] font-semibold text-stone-950 bg-violet-300 rounded-md px-2.5 py-1.5">Do this</button>
+                          <button onClick={() => pick(x.id, [p.id], true, { [p.id]: p.use })} data-day-pick className="shrink-0 text-[12px] font-semibold text-stone-950 bg-violet-300 rounded-md px-2.5 py-1.5">Do this</button>
                         </div>
                       ))}
-                      {sug.plan.length > 1 && !chosen.length && <button onClick={() => pick(x.id, sug.plan.map((p) => p.id), true)} data-day-fill className="mt-1.5 w-full text-[12px] text-violet-200 border border-violet-400/40 rounded-md py-2">Fill it: {sug.plan.map((p) => p.title).join(' + ')} ({routineSpan(x.mins - sug.left)})</button>}
+                      {sug.plan.length > 1 && !chosen.length && <button onClick={() => pick(x.id, sug.plan.map((p) => p.id), true, Object.fromEntries(sug.plan.map((p) => [p.id, p.mins])))} data-day-fill className="mt-1.5 w-full text-[12px] text-violet-200 border border-violet-400/40 rounded-md py-2">Fill it: {sug.plan.map((p) => p.title).join(' + ')} ({routineSpan(x.mins - sug.left)})</button>}
                       {!sug.picks.length && !chosen.length && <div className="text-[12px] text-stone-500 leading-snug">Nothing to suggest yet. Add goals, small wins or to-dos on the Goals tab and the list below, and they show up here.</div>}
                     </div>
                   )}
@@ -20518,14 +20580,97 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
 
 // The Sunday review: the week behind, the week ahead, and what to carry. Shows on Sundays
 // until you finish it, and any day from the to-do list's "Weekly review" link.
+const REVIEW_RGB = { done: '167 139 250', workouts: '249 115 22', sleep: '56 189 248', energy: '52 211 153', weight: '244 114 182' };
+const reviewDay = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+function ReviewBars({ title, rows, k }) {
+  const max = Math.max(1, ...rows.map((r) => r[k] || 0)), rgb = REVIEW_RGB[k];
+  return (
+    <div data-review-chart={k}>
+      <div className="flex justify-between text-[11px] text-stone-400 mb-0.5"><span>{title}</span><span className="mono text-stone-200">{rows[rows.length - 1][k] || 0} this week</span></div>
+      <div className="flex items-end gap-1 h-14">
+        {rows.map((r, i) => (
+          <div key={r.to} className="flex-1 h-full flex flex-col items-center justify-end">
+            <span className="mono text-[9px] text-stone-500 leading-none mb-0.5">{r[k] || ''}</span>
+            <div className="w-full rounded-t" style={{ height: `${Math.max(3, ((r[k] || 0) / max) * 72)}%`, background: `rgb(${rgb} / ${i === rows.length - 1 ? 1 : 0.45})` }} />
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-1 mt-0.5">{rows.map((r) => <span key={r.to} className="flex-1 text-center mono text-[8px] text-stone-500">{reviewDay(r.to)}</span>)}</div>
+    </div>
+  );
+}
+function ReviewLine({ title, rows, k, unit = '', note }) {
+  const pts = rows.map((r, i) => ({ i, v: r[k] })).filter((p) => p.v != null), rgb = REVIEW_RGB[k];
+  const lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v)), span = hi - lo || 1;
+  const X = (i) => 6 + (i / Math.max(1, rows.length - 1)) * 228, Y = (v) => 40 - ((v - lo) / span) * 32;
+  const last = pts[pts.length - 1], first = pts[0], diff = pts.length > 1 ? Math.round((last.v - first.v) * 10) / 10 : null;
+  return (
+    <div data-review-chart={k}>
+      <div className="flex justify-between text-[11px] text-stone-400 mb-0.5"><span>{title}</span>{last && <span className="mono text-stone-200">{last.v}{unit}{diff != null && diff !== 0 ? ` (${diff > 0 ? '+' : '−'}${Math.abs(diff)} over ${last.i - first.i} wk)` : ''}</span>}</div>
+      {pts.length < 2 ? <div className="text-[11px] text-stone-500 py-2">{pts.length ? 'One week of data so far. The line starts next week.' : 'No data in the last 8 weeks.'}</div> : (
+        <svg viewBox="0 0 240 46" className="w-full h-12" role="img" aria-label={`${title}: ${pts.map((p) => p.v).join(', ')}`}>
+          <polyline fill="none" stroke={`rgb(${rgb})`} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={pts.map((p) => `${X(p.i)},${Y(p.v)}`).join(' ')} />
+          {pts.map((p) => <circle key={p.i} cx={X(p.i)} cy={Y(p.v)} r={p === last ? 3 : 2} fill={`rgb(${rgb})`} />)}
+        </svg>
+      )}
+      {note && <div className="text-[11px] text-stone-400 leading-snug" data-review-chart-note>{note}</div>}
+    </div>
+  );
+}
+function ReviewAreaBar({ areas }) {
+  const act = areas.filter((a) => a.done > 0), total = act.reduce((n, a) => n + a.done, 0);
+  if (!total) return <div className="text-[11px] text-stone-500">Nothing done in an area yet this week.</div>;
+  return (
+    <div data-review-chart="areas">
+      <div className="flex h-3 rounded-full overflow-hidden">{act.map((a) => <div key={a.name} style={{ width: `${(a.done / total) * 100}%`, background: `rgb(${todoAreaRgb(a.color)})` }} title={a.name} />)}</div>
+      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 mt-1">{act.map((a) => <span key={a.name} className="text-[11px] text-stone-300 inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: `rgb(${todoAreaRgb(a.color)})` }} />{a.name} {Math.round((a.done / total) * 100)}%</span>)}</div>
+    </div>
+  );
+}
+const reviewCalText = (c) => (c ? (c.action === 'accepted' ? `Calorie check: you accepted ${c.delta > 0 ? '+' : '−'}${Math.abs(c.delta)} cal a day.` : c.delta ? `Calorie check: it suggested ${c.delta > 0 ? '+' : '−'}${Math.abs(c.delta)} cal a day and you passed.` : 'Calorie check: on track, no change.') : '');
+// One saved review, opened from the Past list.
+function ReviewPast({ r, onDelete }) {
+  const s = r.stats, line = (label, text) => (text ? <div className="text-[12px] text-stone-300 leading-snug"><span className="text-stone-500">{label}</span> {text}</div> : null);
+  return (
+    <div className="px-2.5 pb-2.5 space-y-1.5" data-review-past-open>
+      <div className="text-[12px] text-stone-300 mono">{s.done} to-do{s.done === 1 ? '' : 's'} · {s.workouts} workout{s.workouts === 1 ? '' : 's'}{s.sleep != null ? ` · ${s.sleep}h sleep` : ''}{s.energy != null ? ` · energy ${s.energy}` : ''}{s.weight != null ? ` · ${s.weight} lb` : ''}</div>
+      <ReviewAreaBar areas={r.areas} />
+      {line('Done:', r.doneList.join(', '))}{line('Starred:', r.starred.join(', '))}{line('Quiet areas:', r.quiet.join(', '))}
+      {line('Went well:', r.well)}{line('Got in the way:', r.hard)}{line('One change:', r.change)}
+      {r.kept && line('Last week\'s change kept:', { yes: 'yes', partly: 'partly', no: 'no' }[r.kept])}
+      {line('', reviewCalText(r.cal))}
+      <button onClick={onDelete} className="text-[11px] text-rose-300 underline underline-offset-2">Delete this review</button>
+    </div>
+  );
+}
 function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone, onClose }) {
   const [workoutDates, setWorkoutDates] = useState(null);
+  const [weights, setWeights] = useState([]);
+  const [reviews, setReviews] = useState(null);
+  const [calSeen, setCalSeen] = useState(null);
+  const [tab, setTab] = useState('now');
+  const [notes, setNotes] = useState({ well: '', hard: '', change: '', kept: '' });
+  const [pastOpen, setPastOpen] = useState(null);
+  const week = routineReviewWeek(date);
+  useEffect(() => {
+    let on = true;
+    (async () => {
+      const [rs, cal] = await Promise.all([storage.get('routine:reviews'), storage.get('cal:check')]);
+      const ws = [];
+      for (const k of await storage.list('body:')) { const e = await storage.get(k); const w = parseFloat(e?.weight); if (ROUTINE_DATE_RE.test(String(e?.date)) && e.date >= routineDateAdd(date, -55, 'day') && e.date <= date && w > 0) ws.push({ date: e.date, weight: w }); }
+      if (!on) return;
+      const clean = routineReviewsClean(rs), mine = clean.find((r) => r.week === week);
+      setReviews(clean); setWeights(ws); setCalSeen(cal?.week === week ? cal : null);
+      if (mine) setNotes({ well: mine.well, hard: mine.hard, change: mine.change, kept: mine.kept || '' });
+    })().catch(() => on && setReviews([]));
+    return () => { on = false; };
+  }, [date]);
   useEffect(() => {
     let on = true;
     (async () => {
       const out = [];
       for (const k of await storage.list('workout:')) {
-        const d = k.split(':')[1]; if (!ROUTINE_DATE_RE.test(d) || d < routineDateAdd(date, -6, 'day') || d > date) continue;
+        const d = k.split(':')[1]; if (!ROUTINE_DATE_RE.test(d) || d < routineDateAdd(date, -55, 'day') || d > date) continue;
         const w = await storage.get(k), sets = w?.sets || {};
         if (Object.keys(sets).some((n) => Array.isArray(sets[n]) && sets[n].some((x) => x?.weight || x?.reps))) out.push(d);
       }
@@ -20536,6 +20681,18 @@ function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone,
   const w = routineWeekSummary({ todos, checkins, workoutDates: workoutDates || [], todayStr: date, goals, areas });
   const setTodo = (id, fn) => setTodos((cur) => cur.map((x) => (x.id === id ? routineTodoClean(fn({ ...x })) || x : x)));
   const starred = w.open.filter((t) => t.star);
+  const trends = routineWeekTrends({ todos, checkins, workoutDates: workoutDates || [], weights, todayStr: date });
+  const last = routineReviewLast(reviews, week);
+  const saveReviews = (next) => { setReviews(next); storage.set('routine:reviews', next); };
+  const finish = () => {
+    saveReviews(routineReviewSave(reviews || [], {
+      week, at: date, stats: { done: w.done.length, workouts: w.workouts, sleep: w.sleep, energy: w.energy, weight: trends[trends.length - 1].weight, bills: w.billTotal },
+      doneList: w.done.map((t) => t.text), starred: starred.map((t) => t.text), quiet: w.quiet.map((a) => a.name),
+      areas: w.byArea.filter((a) => a.done > 0), ...notes, ...(calSeen ? { cal: { action: calSeen.action, delta: calSeen.delta } } : {}),
+    }));
+    onDone();
+  };
+  const prompt = (k, label, ph) => <label className="block"><span className="block text-[12px] text-stone-300 mb-0.5">{label}</span><textarea value={notes[k]} onChange={(e) => setNotes({ ...notes, [k]: e.target.value })} rows={2} placeholder={ph} data-week-review-note={k} className={`${DAY_FIELD} text-[13px]`} /></label>;
   const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[10px] text-stone-500">{label}</div></div>;
   const starBtn = (t) => <button onClick={() => setTodo(t.id, (x) => ({ ...x, star: !x.star }))} aria-pressed={!!t.star} aria-label={`${t.star ? 'Unstar' : 'Star'} ${t.text}`} data-week-review-star className={`shrink-0 p-1 ${t.star ? 'text-amber-300' : 'text-stone-600'}`}><Star size={14} fill={t.star ? 'currentColor' : 'none'} /></button>;
   return (
@@ -20545,6 +20702,47 @@ function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone,
         <span className="flex-1"><span className="block text-[13px] text-stone-100">Weekly review</span><span className="block text-[11px] text-stone-500">About 10 minutes: look back, look ahead, star what matters</span></span>
         {onClose && <button onClick={onClose} aria-label="Close weekly review" className="text-stone-500 p-1"><X size={15} /></button>}
       </div>
+      <div className="ios-seg mb-2" role="tablist" aria-label="Weekly review sections">
+        {[['now', 'This week'], ['trends', 'Trends'], ['past', `Past${reviews?.length ? ` · ${reviews.length}` : ''}`]].map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-week-review-tab={k} className={`ios-seg-item text-[12px] ${tab === k ? 'bg-violet-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{label}</button>)}
+      </div>
+      {tab === 'trends' && (
+        <div className="space-y-3" data-week-review-trends>
+          <div className="text-[11px] text-stone-500 leading-snug">The last 8 weeks, each one the 7 days ending on that date.</div>
+          <ReviewBars title="To-dos done" rows={trends} k="done" />
+          <ReviewBars title="Workouts" rows={trends} k="workouts" />
+          <ReviewLine title="Average sleep" rows={trends} k="sleep" unit="h" />
+          <ReviewLine title="Average energy (1-5)" rows={trends} k="energy" />
+          <div><div className="text-[11px] text-stone-400 mb-1">Where this week went, by area</div><ReviewAreaBar areas={w.byArea} /></div>
+          <ReviewLine title="Weight (home scale)" rows={trends} k="weight" unit=" lb" note={reviewCalText(calSeen) || 'No calorie check answered this week.'} />
+        </div>
+      )}
+      {tab === 'past' && (
+        <div data-week-review-past>
+          {!reviews?.length ? <div className="text-[12px] text-stone-500 py-2">No saved reviews yet. Finishing a review saves it here.</div> : (
+            <div className="rounded-lg border border-stone-800 bg-stone-950/40 divide-y divide-stone-800">
+              {reviews.map((r) => (
+                <div key={r.week}>
+                  <button onClick={() => setPastOpen(pastOpen === r.week ? null : r.week)} aria-expanded={pastOpen === r.week} data-review-past={r.week} className="w-full flex items-center gap-2 px-2.5 py-2 text-left">
+                    <span className="flex-1 min-w-0"><span className="block text-[13px] text-stone-100">Week of {fmtDate(r.week)}</span><span className="block text-[11px] text-stone-500 truncate">{r.stats.done} done · {r.stats.workouts} workouts{r.change ? ` · change: ${r.change}` : ''}</span></span>
+                    <ChevronDown size={14} className={`text-stone-600 shrink-0 ${pastOpen === r.week ? 'rotate-180' : ''}`} />
+                  </button>
+                  {pastOpen === r.week && <ReviewPast r={r} onDelete={() => { saveReviews(reviews.filter((x) => x.week !== r.week)); setPastOpen(null); }} />}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {tab === 'now' && <>
+      {last && (
+        <div className="rounded-lg border border-violet-400/30 bg-stone-950/40 px-2.5 py-2 mb-2" data-week-review-last>
+          <div className="text-[11px] text-stone-400">Last time you said you'd change one thing:</div>
+          <div className="text-[13px] text-stone-100 leading-snug">{last.change}</div>
+          <div className="flex items-center gap-1 mt-1.5 text-[11px] text-stone-400">Did you?
+            {[['yes', 'Yes'], ['partly', 'Partly'], ['no', 'No']].map(([k, label]) => <button key={k} onClick={() => setNotes({ ...notes, kept: notes.kept === k ? '' : k })} aria-pressed={notes.kept === k} data-week-review-kept={k} className={`rounded-full px-2.5 py-0.5 border ${notes.kept === k ? 'border-violet-300 bg-violet-400/20 text-violet-100' : 'border-stone-700 text-stone-400'}`}>{label}</button>)}
+          </div>
+        </div>
+      )}
       <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1">1 · The last 7 days</div>
       <div className="grid grid-cols-4 gap-1 mb-1.5" data-week-review-stats>
         {stat(w.done.length, w.done.length === 1 ? 'to-do done' : 'to-dos done')}{stat(workoutDates ? w.workouts : null, w.workouts === 1 ? 'workout' : 'workouts')}{stat(w.sleep, 'avg sleep h')}{stat(w.energy, 'avg energy')}
@@ -20584,7 +20782,14 @@ function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone,
           {w.open.map((t) => <div key={t.id} className="flex items-center gap-2 text-[12px]"><span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: `rgb(${todoAreaRgb(areas.find((a) => a.id === t.area)?.color)})` }} /><span className="flex-1 min-w-0 truncate text-stone-200">{t.text}</span>{starBtn(t)}</div>)}
         </div>
       ) : <div className="text-[12px] text-stone-500 mb-2">Your list is empty.</div>}
-      <button onClick={onDone} data-week-review-done className="w-full mt-1 rounded-md bg-violet-400/90 text-stone-950 text-[13px] font-semibold py-2">Finish review</button>
+      <div className="text-[11px] uppercase tracking-wider mono text-stone-400 mb-1 mt-2">6 · Three quick notes</div>
+      <div className="space-y-1.5 mb-2">
+        {prompt('well', 'What went well?', 'One line is plenty')}
+        {prompt('hard', 'What got in the way?', 'e.g. late nights, too many errands')}
+        {prompt('change', 'One change for next week?', 'Shown at the top of next week\'s review')}
+      </div>
+      <button onClick={finish} data-week-review-done className="w-full mt-1 rounded-md bg-violet-400/90 text-stone-950 text-[13px] font-semibold py-2">Finish and save review</button>
+      </>}
     </div>
   );
 }
@@ -20948,6 +21153,7 @@ const GOAL_TRACK_HELP = {
   none: 'No numbers. Good for goals like "be more patient". Write why it matters and the next step.',
   money: 'A target and how much you have. Shows a progress bar and, with a due date, how much a week gets you there.',
   number: 'Any number with a start and a target: body weight, books read, pages written. Can follow your weigh-ins.',
+  time: 'Hours a week you want to put in, like 5 hours on a side project. Picking it in a free-time block on Today counts that time; you can also add time by hand.',
   habit: 'Something you do a few times a week. Tap "Did it today" and it counts the week and your streak of weeks.',
   steps: 'A checklist of milestones. The first open one is your next step, and it can go on your to-do list.',
 };
@@ -21034,6 +21240,18 @@ function DayGoals({ goals, setGoals, areas, todos, addGoalTodo }) {
         <label className="flex items-center gap-2 text-[12px] text-stone-300"><input type="checkbox" checked={!!g.number?.useWeight} onChange={(e) => edit(g.id, (x) => ({ ...x, number: { ...x.number, unit: x.number?.unit || 'lb', useWeight: e.target.checked } }))} data-goal-num-weight /> Follow my body weight (from my weigh-ins)</label>
       </div>
     );
+    if (g.track === 'time') return (
+      <div className="space-y-1.5" data-goal-time>
+        <label className="flex items-center gap-2 text-[12px] text-stone-300">Hours a week
+          <input type="number" inputMode="decimal" min="0.5" max="80" step="0.5" value={g.time?.perWeek ?? 5} onChange={(e) => edit(g.id, (x) => ({ ...x, time: { ...x.time, perWeek: e.target.value } }))} onBlur={() => tidy()} data-goal-time-per className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1`} />
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-stone-400">Add time today
+          {[15, 30, 60].map((m) => <button key={m} onClick={() => setGoals((cur) => routineGoalTimeLog(cur, g.id, todayStr, m))} data-goal-time-add={m} className="rounded-md border border-stone-700 text-stone-200 px-2 py-1">+{routineSpan(m)}</button>)}
+          {(g.time?.log || []).some((e) => e.date === todayStr) && <button onClick={() => edit(g.id, (x) => { const log = [...(x.time?.log || [])]; const at = log.map((e) => e.date).lastIndexOf(todayStr); if (at >= 0) log.splice(at, 1); return { ...x, time: { ...x.time, log } }; })} data-goal-time-undo className="text-stone-400 underline underline-offset-2">Undo last</button>}
+        </div>
+        <div className="text-[11px] text-stone-500 leading-snug">On Today, tap "Do this" on this goal in a free-time block and that block's time is counted. Removing it there takes the time back.</div>
+      </div>
+    );
     if (g.track === 'habit') return (
       <label className="flex items-center gap-2 text-[12px] text-stone-300">Times a week
         <input type="number" inputMode="numeric" min="1" max="14" value={g.habit?.perWeek ?? 3} onChange={(e) => edit(g.id, (x) => ({ ...x, habit: { ...x.habit, perWeek: e.target.value } }))} onBlur={() => tidy()} data-goal-habit-per className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1`} />
@@ -21095,6 +21313,7 @@ function DayGoals({ goals, setGoals, areas, todos, addGoalTodo }) {
                         {!isOpen && nx && <span className="block text-[11px] text-violet-300 truncate mt-0.5">Next: {nx.text}</span>}
                         {!isOpen && !nx && g.nextDone && <span className="block text-[11px] text-violet-300 mt-0.5">Next step done. What comes after it?</span>}
                       </button>
+                      {g.track === 'time' && <button onClick={() => setGoals((cur) => routineGoalTimeLog(cur, g.id, todayStr, 30))} aria-label={`Add 30 minutes to ${g.title}`} data-goal-time-quick className="shrink-0 text-[11px] rounded-md px-2 py-1 border border-stone-700 text-stone-300">+30m</button>}
                       {g.track === 'habit' && (
                         <button onClick={() => edit(g.id, (x) => { const log = x.habit?.log || []; return { ...x, habit: { ...x.habit, log: log.includes(todayStr) ? log.filter((d) => d !== todayStr) : [...log, todayStr].sort() } }; })} aria-pressed={!!pr?.doneToday} data-goal-habit-today className={`shrink-0 text-[11px] rounded-md px-2 py-1 border ${pr?.doneToday ? 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200' : 'border-stone-700 text-stone-300'}`}>{pr?.doneToday ? 'Done today' : 'Did it today'}</button>
                       )}

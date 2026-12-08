@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -605,6 +605,46 @@ test('goals: the next step becomes a linked to-do; ticking it moves the goal on'
   assert.equal(m2.steps[1].done, '2026-12-09'); assert.equal(R.routineGoalNext(m2), null);
   assert.equal(R.routineGoalTodo({ id: 'x', title: 'X' }, '2026-12-07'), null);
   assert.deepEqual(R.routineGoalTodoDone([g], { id: 'z', text: 'z' }, '2026-12-08'), [g]); // not linked
+});
+
+test('time goals: free-time picks count once per block, by-hand adds, week total, pace and streak', () => {
+  const T = '2026-12-09'; // a Wednesday; the week began Sunday 12/06
+  const [g0] = R.routineGoalsClean([{ id: 't', title: 'Side project', track: 'time', time: { perWeek: 5, log: [{ date: '2026-12-01', mins: 300 }, { date: 'bad', mins: 5 }, { date: '2026-12-07', mins: -3 }] } }]);
+  assert.deepEqual(g0.time, { perWeek: 5, log: [{ date: '2026-12-01', mins: 300 }] });
+  let gs = R.routineGoalTimeLog([g0, { id: 'o', title: 'Other' }], 't', T, 45, 'b1');
+  gs = R.routineGoalTimeLog(gs, 't', T, 30, 'b1'); // same block again replaces
+  gs = R.routineGoalTimeLog(gs, 't', T, 60); // by hand
+  assert.deepEqual(gs[0].time.log.slice(1), [{ date: T, mins: 30, block: 'b1' }, { date: T, mins: 60 }]);
+  assert.deepEqual(gs[1], { id: 'o', title: 'Other' });
+  const p = R.routineGoalProgress(gs[0], T);
+  assert.equal(p.text, '1h 30m of 5h this week · 1 week in a row'); assert.equal(p.pct, 0.3); assert.equal(p.pace, '55m a day for the 4 days left gets you there');
+  gs = R.routineGoalTimeLog(gs, 't', T, 0, 'b1'); // un-picked
+  assert.equal(R.routineGoalProgress(gs[0], T).mins, 60);
+  const full = R.routineGoalTimeLog(gs, 't', T, 240);
+  assert.equal(R.routineGoalProgress(full[0], T).text, '5h of 5h this week · 2 weeks in a row'); assert.equal(R.routineGoalProgress(full[0], T).pace, null);
+  assert.equal(R.routineGoalsClean([{ title: 'x', track: 'time', time: { perWeek: 900 } }])[0].time.perWeek, 5);
+});
+
+test('saved reviews: one per week, newest first, and last week\'s change', () => {
+  const a = { week: '2026-11-29', stats: { done: 4, workouts: 3, sleep: 7.1 }, doneList: ['A'], change: ' Phone out of the bedroom ', areas: [{ name: 'Money', color: 'green', done: 2 }, { name: '' }] };
+  let rs = R.routineReviewSave([], a);
+  rs = R.routineReviewSave(rs, { week: '2026-12-06', stats: { done: 2 }, well: 'Lifted 4x', kept: 'partly', cal: { action: 'accepted', delta: -150 } });
+  rs = R.routineReviewSave(rs, { week: '2026-12-06', stats: { done: 3 }, kept: 'maybe' }); // same week replaces
+  assert.deepEqual(rs.map((r) => `${r.week}:${r.stats.done}`), ['2026-12-06:3', '2026-11-29:4']);
+  assert.equal(rs[0].kept, undefined); assert.equal(rs[1].change, 'Phone out of the bedroom'); assert.equal(rs[1].areas.length, 1); assert.equal(rs[1].stats.energy, null);
+  assert.equal(R.routineReviewLast(rs, '2026-12-06').week, '2026-11-29');
+  assert.equal(R.routineReviewLast(rs, '2026-11-29'), null);
+  assert.deepEqual(R.routineReviewsClean([{ week: 'x' }, null]), []);
+});
+
+test('weekly trends: 7-day windows ending today, oldest first', () => {
+  const t = R.routineWeekTrends({ todayStr: '2026-12-07', weeks: 3,
+    todos: [{ id: 'a', text: 'A', done: '2026-12-07' }, { id: 'b', text: 'B', done: '2026-11-30' }, { id: 'c', text: 'C', done: '2026-11-24' }, { id: 'd', text: 'D' }],
+    checkins: { '2026-12-05': { sleep: 7, energy: 4 }, '2026-12-02': { sleep: 6 } }, workoutDates: ['2026-12-01', '2026-12-01', '2026-11-25'],
+    weights: [{ date: '2026-12-03', weight: 225 }, { date: '2026-12-06', weight: 224 }] });
+  assert.deepEqual(t.map((w) => `${w.from}>${w.to}`), ['2026-11-17>2026-11-23', '2026-11-24>2026-11-30', '2026-12-01>2026-12-07']);
+  assert.deepEqual(t.map((w) => w.done), [0, 2, 1]); assert.deepEqual(t.map((w) => w.workouts), [0, 1, 1]);
+  assert.equal(t[2].sleep, 6.5); assert.equal(t[2].energy, 4); assert.equal(t[2].weight, 224.5); assert.equal(t[0].weight, null);
 });
 
 console.log(`\n${n} day routine tests passed`);
