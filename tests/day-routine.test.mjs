@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -645,6 +645,36 @@ test('weekly trends: 7-day windows ending today, oldest first', () => {
   assert.deepEqual(t.map((w) => `${w.from}>${w.to}`), ['2026-11-17>2026-11-23', '2026-11-24>2026-11-30', '2026-12-01>2026-12-07']);
   assert.deepEqual(t.map((w) => w.done), [0, 2, 1]); assert.deepEqual(t.map((w) => w.workouts), [0, 1, 1]);
   assert.equal(t[2].sleep, 6.5); assert.equal(t[2].energy, 4); assert.equal(t[2].weight, 224.5); assert.equal(t[0].weight, null);
+});
+
+test('routines page: parts, day words, item extras, rule groups and the off switch', () => {
+  const timed = R.routineTimes(tpl.items, tpl.start, []);
+  const auto = R.routineEditParts(tpl.items, timed);
+  assert.deepEqual(auto.map((q) => [q.key, q.count]), [['auto:Morning', 8], ['auto:Evening', 1]]);
+  assert.equal(auto[0].from, 360); assert.equal(auto[1].from, 1320); assert.ok(auto.every((q) => q.auto && q.divider == null));
+  const div = [it('a', 'Water', 5), { id: 'd1', kind: 'divider', title: 'Work', mins: 0 }, it('b', 'Email', 30), it('c', 'Calls', 30), { id: 'd2', kind: 'divider', title: 'Night', mins: 0 }];
+  const parts = R.routineEditParts(div, R.routineTimes(div, '06:00', []));
+  assert.deepEqual(parts.map((q) => [q.key, q.title, q.divider, q.idx]), [['top', 'Start of the day', null, [0]], ['d1', 'Work', 1, [2, 3]], ['d2', 'Night', 4, []]]);
+  assert.equal(parts[1].from, 365); assert.equal(parts[1].to, 425); assert.equal(parts[2].from, null);
+  assert.deepEqual(R.routineEditParts([], []), []);
+  assert.equal(R.routineDaysText([1, 2, 3, 4, 5]), 'Mon–Fri'); assert.equal(R.routineDaysText([6, 7]), 'Sat, Sun'); assert.equal(R.routineDaysText([1, 3, 5, 6, 7]), 'Mon, Wed, Fri–Sun');
+  assert.equal(R.routineDaysText([1, 2, 3, 4, 5, 6, 7]), 'Every day'); assert.equal(R.routineDaysText([]), 'No days');
+  assert.deepEqual(R.routineItemExtras(it('x', 'X', 10)), []);
+  assert.deepEqual(R.routineItemExtras(it('x', 'X', 10, { steps: [{ id: 's', text: 'a' }], days: [6, 7], daily: true, note: 'n', lateAt: '18:00' })), ['1 step', 'Sat, Sun only', 'in every routine', 'moves itself after 6:00pm', 'note']);
+  // every trigger belongs to exactly one group
+  for (const [c] of R.ROUTINE_CONDS) assert.equal(R.ROUTINE_RULE_GROUPS.filter(([, , w]) => w.includes(c)).length, 1, c);
+  const rules = [{ id: '1', when: 'rest-day', do: 'hide', target: 'Work' }, { id: '2', when: 'workout-moved', do: 'show', target: 'Snack' }, { id: '3', when: 'workout-off', do: 'note', text: 'Walk' }];
+  assert.deepEqual(R.routineRuleGroups(rules).map((g) => [g.key, g.rules.map((r) => r.id)]), [['workout', ['2', '3']], ['daytype', ['1']]]);
+  assert.deepEqual(R.routineRuleParts(rules[1]), ['the workout is moved later', 'show Snack']);
+  const conds = R.routineConds('lift', 'moved');
+  assert.equal(R.routineRuleOn(rules[1], conds), true); assert.equal(R.routineRuleOn({ ...rules[1], off: true }, conds), false);
+  assert.equal(R.routineRuleClean({ ...rules[1], off: true }).off, true); assert.equal('off' in R.routineRuleClean(rules[1]), false);
+  assert.equal(R.routineRuleClean({ ...rules[2], off: true }).off, true);
+  // a switched-off Show rule keeps its item hidden; a switched-off Hide rule leaves its item in
+  const offShow = R.routineDayItems(tpl, { workout: 'moved' }, [{ when: 'workout-moved', do: 'show', target: 'Pre-workout snack', off: true }], conds, 'lift');
+  assert.ok(!names(offShow).includes('pre'));
+  const offHide = R.routineDayItems(tpl, { workout: 'off' }, [{ when: 'workout-off', do: 'hide', target: 'Lunch', off: true }], R.routineConds('lift', 'off'), 'lift');
+  assert.ok(names(offHide).includes('lunch'));
 });
 
 console.log(`\n${n} day routine tests passed`);

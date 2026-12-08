@@ -524,6 +524,7 @@ function routineTplClean(raw) {
 function routineRuleClean(raw) {
   if (!ROUTINE_CONDS.some(([c]) => c === raw?.when) || !ROUTINE_DO.some(([d]) => d === raw?.do)) return null;
   const out = { id: String(raw?.id || routineUid('u')), when: raw.when, do: raw.do };
+  if (raw.off) out.off = true; // switched off on the Rules page: kept, but never fires
   if (raw.when === 'woke-after') { const at = routineMin(raw.at); if (at == null) return null; out.at = routineHHMM(at); }
   if (raw.when === 'weekday') { const days = routineDaysClean(raw.days); if (!days.length) return null; out.days = days; }
   if (raw.do === 'before' || raw.do === 'after') { const an = String(raw.anchor ?? '').trim(); if (!an || routineKey(an) === routineKey(raw.target)) return null; out.anchor = an; }
@@ -944,6 +945,7 @@ function routineConds(dayType, ws, extra = {}) {
   return c;
 }
 function routineRuleOn(r, conds) {
+  if (r.off) return false;
   if (r.when === 'woke-after') return conds.wake != null && conds.wake >= routineMin(r.at);
   if (r.when === 'weekday') return (r.days || []).includes(conds.weekday);
   return conds.has(r.when);
@@ -1126,7 +1128,7 @@ function routineMealSizes(rules, conds) {
   for (const r of routineFired(rules, conds)) if (r.do === 'bigger' || r.do === 'smaller') out[r.target] = Math.round((out[r.target] || 1) * (1 + (r.do === 'bigger' ? 1 : -1) * r.pct / 100) * 1000) / 1000;
   return out;
 }
-function routineRuleText(r) {
+function routineRuleParts(r) {
   const when = r.when === 'woke-after' ? `I woke up after ${routineClock(routineMin(r.at))}`
     : r.when === 'weekday' ? `it's ${(r.days || []).map((d) => ROUTINE_DAYS[d - 1]).join(', ')}`
     : (ROUTINE_CONDS.find(([c]) => c === r.when) || [])[1] || r.when;
@@ -1136,8 +1138,9 @@ function routineRuleText(r) {
     : r.do === 'first' ? `put ${r.target} first, ahead of the others like it`
     : r.do === 'before' || r.do === 'after' ? `put ${r.target} right ${r.do} ${r.anchor}`
     : `${r.do} ${r.target}`;
-  return `If ${when}, ${then}`;
+  return [when, then];
 }
+function routineRuleText(r) { const [when, then] = routineRuleParts(r); return `If ${when}, ${then}`; }
 // What to do with a free block of `mins`: open to-dos, small wins and goals, best first.
 // Done-able things must fit; ongoing goals can take a slice of the time. Also a set that fills it.
 function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
@@ -1339,6 +1342,50 @@ function routineShape(timed, start, bed) {
   for (const [a, b] of iv) { if (curB == null || a > curB) { if (curB != null) busy += curB - curA; curA = a; curB = b; } else curB = Math.max(curB, b); }
   if (curB != null) busy += curB - curA;
   return { from: s, to: e, bed, bedPct: ((bed - s) / span) * 100, segs, busy, open: Math.max(0, bed - s - busy), over: Math.max(0, last - bed), last };
+}
+// The Routines & rules page. A routine's items fall into foldable parts: each divider
+// starts one; with no dividers the parts come from the time of day.
+function routineEditParts(items, timed) {
+  const list = items || [], out = [];
+  const hasDiv = list.some((it) => it.kind === 'divider');
+  let cur = null, autoAt = 0;
+  const open = (key, title, more) => { cur = { key, title, divider: null, idx: [], count: 0, from: null, to: null, ...more }; out.push(cur); };
+  list.forEach((it, i) => {
+    const x = timed?.[i] || {};
+    if (hasDiv) {
+      if (it.kind === 'divider') { open(it.id, it.title || '', { divider: i }); return; }
+      if (!cur) open('top', 'Start of the day');
+    } else {
+      const s = Number(x.start) || 0;
+      let at = 0; ROUTINE_PARTS.forEach(([, m], pi) => { if (s >= m) at = pi; });
+      autoAt = Math.max(autoAt, at); // parts never go backwards, even when a fixed time clashes
+      const name = ROUTINE_PARTS[autoAt][0];
+      if (!cur || cur.title !== name) open(`auto:${name}`, name, { auto: true });
+    }
+    cur.idx.push(i); cur.count++;
+    if (x.start != null && x.end != null) { cur.from = cur.from == null ? x.start : Math.min(cur.from, x.start); cur.to = cur.to == null ? x.end : Math.max(cur.to, x.end); }
+  });
+  return out;
+}
+// 1..7 (Mon..Sun) as words: "Every day", "Mon–Fri", "Sat, Sun".
+function routineDaysText(days) {
+  const d = [...new Set((days || []).map(Number))].filter((n) => n >= 1 && n <= 7).sort((a, b) => a - b);
+  if (!d.length) return 'No days';
+  if (d.length === 7) return 'Every day';
+  const runs = [];
+  for (const n of d) { const r = runs[runs.length - 1]; if (r && r[1] === n - 1) r[1] = n; else runs.push([n, n]); }
+  return runs.map(([a, b]) => (a === b ? ROUTINE_DAYS[a - 1] : b === a + 1 ? `${ROUTINE_DAYS[a - 1]}, ${ROUTINE_DAYS[b - 1]}` : `${ROUTINE_DAYS[a - 1]}–${ROUTINE_DAYS[b - 1]}`)).join(', ');
+}
+// What an item has set behind "More options", in words.
+function routineItemExtras(it) {
+  const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  return [it?.steps?.length && n(it.steps.length, 'step'), it?.days && `${routineDaysText(it.days)} only`, it?.daily && 'in every routine',
+    (it?.pair || it?.stick) && 'kept with another item', it?.lateAt && routineMin(it.lateAt) != null && `moves itself after ${routineClock(routineMin(it.lateAt))}`,
+    it?.alts?.length && n(it.alts.length, 'alternative'), it?.note && 'note', it?.icon && 'own icon'].filter(Boolean);
+}
+const ROUTINE_RULE_GROUPS = [['workout', 'Workout', ['workout-on', 'workout-moved', 'workout-off', 'workout-done']], ['daytype', 'Kind of day', ['lift-day', 'cardio-day', 'rest-day', 'weekday']], ['morning', 'Morning', ['rough-morning', 'woke-after']]];
+function routineRuleGroups(rules) {
+  return ROUTINE_RULE_GROUPS.map(([key, title, whens]) => ({ key, title, rules: (rules || []).filter((r) => whens.includes(r.when)) })).filter((g) => g.rules.length);
 }
 // <<< DAY ROUTINE
 // >>> OVERLOAD
@@ -19665,7 +19712,7 @@ function DayReminders() {
   if (!cfg) return null;
   return (
     <div className="mb-4" data-day-reminders>
-      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><IcBell size={13} /> Reminders</div>
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><IcBell size={13} /> Reminders<span data-day-reminders-pill className={`ml-auto normal-case tracking-normal rounded-full px-2 py-0.5 text-[11px] ${cfg.on ? 'bg-emerald-400/15 text-emerald-300' : 'bg-stone-800 text-stone-400'}`}>{cfg.on ? 'On' : 'Off'}</span></div>
       <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
         {cfg.on ? (
           <>
@@ -21368,7 +21415,15 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const [addMore, setAddMore] = useState(false);
   const [ruleAdding, setRuleAdding] = useState(false);
   const [ruleHelp, setRuleHelp] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sec, setSecRaw] = useState('routines'); // routines | rules | settings
+  const [inTpl, setInTpl] = useState(!!editTpl); // false: the list of routines; true: one routine, alone
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [folds, setFolds] = useState(null); // folded parts of the open routine; null until one is tapped
+  const [weekPick, setWeekPick] = useState(null);
+  const [lookOpen, setLookOpen] = useState(false);
+  const [typesOpen, setTypesOpen] = useState(false);
+  useEffect(() => { if (editTpl) return; storage.get('ui:routineSec').then((v) => { if (['routines', 'rules', 'settings'].includes(v)) setSecRaw(v); }); }, []);
+  const setSec = (v) => { setSecRaw(v); storage.set('ui:routineSec', v); };
   const types = state.types || [];
   const look = state.look || routineLookClean(null);
   const setLook = (patch) => setState((cur) => ({ ...cur, look: { ...(cur.look || routineLookClean(null)), ...patch } }));
@@ -21404,11 +21459,11 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const undoRemove = () => {
     const u = undo; if (!u) return; setUndo(null);
     setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => { if (t.id !== u.tplId) return t; const items = [...t.items]; items.splice(Math.min(u.at, items.length), 0, u.item); return { ...t, items: routineFlow(routinePairs(items), t.start, []) }; }) }, u.tplId));
-    setEditTpl(u.tplId); setOpen(u.item.id);
+    setEditTpl(u.tplId); setInTpl(true); setSecRaw('routines'); setOpen(u.item.id);
   };
   const newTpl = (mode) => { const copy = mode === 'copy'; setNewMenu(false); const id = routineUid('t'); setState((cur) => routineDailySync(null, { ...cur, tpls: [...cur.tpls, copy ? { ...JSON.parse(JSON.stringify(tpl)), id, name: `${tpl.name} copy`, items: (() => { const idMap = new Map(tpl.items.map((it) => [it.id, it.daily ? it.id : routineUid('i')])); return tpl.items.map((it) => { const c = { ...JSON.parse(JSON.stringify(it)), id: idMap.get(it.id) }; if (c.pair) { if (idMap.has(c.pair.id)) c.pair.id = idMap.get(c.pair.id); else delete c.pair; } return c; }); })() } : mode === 'starter' ? { ...routineTplClean(routineStarter()), id, name: 'New routine', items: routineTplClean(routineStarter()).items.filter((it) => !it.daily).map((it) => ({ ...it, id: routineUid('i') })) }
-      : { id, name: 'New routine', start: '07:00', items: [] }] }, tpl.id)); setEditTpl(id); setOpen(null); };
-  const delTpl = () => { if (state.tpls.length < 2) return; const rest = state.tpls.filter((t) => t.id !== tpl.id); setState((cur) => { const week = { ...cur.week }; for (const k of Object.keys(week)) if (week[k] === tpl.id) week[k] = rest[0].id; return { ...cur, tpls: cur.tpls.filter((t) => t.id !== tpl.id), week }; }); setEditTpl(rest[0].id); };
+      : { id, name: 'New routine', start: '07:00', items: [] }] }, tpl.id)); setEditTpl(id); setInTpl(true); setFolds(null); setDetailsOpen(false); setOpen(null); };
+  const delTpl = () => { if (state.tpls.length < 2) return; const rest = state.tpls.filter((t) => t.id !== tpl.id); setState((cur) => { const week = { ...cur.week }; for (const k of Object.keys(week)) if (week[k] === tpl.id) week[k] = rest[0].id; return { ...cur, tpls: cur.tpls.filter((t) => t.id !== tpl.id), week }; }); setEditTpl(null); setInTpl(false); setDetailsOpen(false); };
   // at: an index to put it at (Add here, Add after this); otherwise before the items that close the day.
   const addItem = (kind, at, mins) => {
     const id = routineUid('i');
@@ -21419,6 +21474,23 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   const hasParts = tpl.items.some((it) => it.kind === 'divider');
   const addRule = () => { const r = routineRuleClean({ ...rule, id: routineUid('u') }); if (!r) return; setState((cur) => ({ ...cur, rules: [...(cur.rules || []), r] })); setRule({ ...rule, target: '', text: '', anchor: '' }); setRuleAdding(false); };
   const ruleOk = !!routineRuleClean(rule);
+  const parts = routineEditParts(tpl.items, timed);
+  const partAt = new Map(); for (const q of parts) { if (q.divider != null) partAt.set(q.divider, q); for (const k of q.idx) partAt.set(k, q); }
+  const nItems = tpl.items.filter((y) => y.kind !== 'divider').length;
+  const foldSet = folds || new Set(nItems > 8 && parts.length > 1 ? parts.map((q) => q.key) : []);
+  const openAt = open ? tpl.items.findIndex((y) => y.id === open) : -1;
+  const isFolded = (q) => !!q && !arrange && foldSet.has(q.key) && !q.idx.includes(openAt);
+  const toggleFold = (key) => { const n = new Set(foldSet); if (n.has(key)) n.delete(key); else n.add(key); setFolds(n); setOpen(null); };
+  const allFolded = parts.length > 0 && parts.every((q) => foldSet.has(q.key));
+  // Opening an item (a new one, or after Undo) keeps its part open afterwards.
+  useEffect(() => { if (openAt < 0) return; const q = parts.find((y) => y.idx.includes(openAt)); if (q && foldSet.has(q.key)) setFolds(new Set([...foldSet].filter((k) => k !== q.key))); }, [open]);
+  const partMeta = (q) => `${q.count} item${q.count === 1 ? '' : 's'}${q.from != null ? ` · ${routineClock(q.from)}–${routineClock(q.to)}` : ''}`;
+  const tplRgb = (ti) => ROUTINE_COLORS[(Math.max(0, ti) % (ROUTINE_COLORS.length - 1)) + 1][1];
+  const tplDays = (id) => [1, 2, 3, 4, 5, 6, 7].filter((d) => state.week[d] === id);
+  const openTpl = (id) => { setEditTpl(id); setInTpl(true); setOpen(null); setFolds(null); setDetailsOpen(false); setArrange(false); setNewMenu(false); window.scrollTo(0, 0); };
+  const backToList = () => { setInTpl(false); setEditTpl(null); setOpen(null); setArrange(false); setDetailsOpen(false); window.scrollTo(0, 0); };
+  const toggleRule = (id) => setState((cur) => ({ ...cur, rules: (cur.rules || []).map((y) => { if (y.id !== id) return y; const c = { ...y }; if (c.off) delete c.off; else c.off = true; return c; }) }));
+  const nRulesOn = (state.rules || []).filter((r) => !r.off).length;
   return (
     <div data-day-routines>
       {undo && createPortal(
@@ -21426,31 +21498,94 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           <span className="truncate">Removed {undo.item.title || (undo.item.kind === 'divider' ? 'divider' : 'item')}</span>
           <button onClick={undoRemove} data-day-undo-btn className="font-semibold text-amber-300 px-2 py-1">Undo</button>
         </div>, document.body)}
-      <div className="flex flex-wrap items-center gap-1.5 mb-2" data-day-tpls>
-        {state.tpls.map((t) => <button key={t.id} onClick={() => { setEditTpl(t.id); setOpen(null); }} aria-pressed={t.id === tpl.id} data-day-tpl-pick={t.id} className={`text-[12px] rounded-full px-3 py-1.5 border ${t.id === tpl.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{t.name}</button>)}
-        <button onClick={() => setNewMenu(!newMenu)} aria-expanded={newMenu} data-day-tpl-new className="text-[12px] rounded-full px-3 py-1.5 border border-dashed border-stone-700 text-stone-300 flex items-center gap-1"><Plus size={12} /> New</button>
+      <div className="ios-seg mb-3" role="tablist" aria-label="Routines, rules or settings">
+        {[['routines', 'Routines', state.tpls.length], ['rules', 'Rules', nRulesOn], ['settings', 'Settings', 0]].map(([k, text, n]) => (
+          <button key={k} role="tab" aria-selected={sec === k} onClick={() => setSec(k)} data-day-rsec={k} className={`ios-seg-item text-[13px] ${sec === k ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{text}{n ? ` · ${n}` : ''}</button>
+        ))}
       </div>
-      {newMenu && (
-        <div className="rounded-xl border border-stone-800 bg-stone-900 divide-y divide-stone-800 mb-3 text-left" data-day-tpl-new-menu>
-          {[['starter', Sunrise, 'Starter day', 'Wake, meals at normal times, a workout and wind down. Change anything.'],
-            ['copy', Copy, `Copy of ${tpl.name}`, 'Everything in it, to change for other days.'],
-            ['blank', Plus, 'Blank', 'Start from nothing.']].map(([mode, Ic, title, about]) => (
-            <button key={mode} onClick={() => newTpl(mode)} data-day-tpl-new-mode={mode} className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left">
-              <Ic size={15} className="text-stone-400 shrink-0" />
-              <span className="min-w-0"><span className="block text-[13px] text-stone-100">{title}</span><span className="block text-[11px] text-stone-500 leading-snug">{about}</span></span>
-            </button>
-          ))}
+
+      {sec === 'routines' && !inTpl && (
+      <div className="mb-4" data-day-tpl-list>
+        <div className="text-[12px] text-stone-500 mb-2 leading-snug">A routine is the plan for a day. Tap one to change it.</div>
+        <div className="space-y-2 mb-2">
+          {state.tpls.map((t, ti) => {
+            const days = tplDays(t.id); const sh = routineShape(routineTimes(t.items, t.start, []), t.start, routineBedtime(t.start, sleepGoal)); const n = t.items.filter((y) => y.kind !== 'divider').length;
+            return (
+              <button key={t.id} onClick={() => openTpl(t.id)} data-day-tpl-pick={t.id} className="w-full flex items-center gap-3 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 text-left">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: `rgb(${tplRgb(ti)})` }} />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[15px] text-stone-100 truncate">{t.name || 'Routine'}</span>
+                  <span className="block text-[12px] text-stone-400 truncate">{days.length ? routineDaysText(days) : 'Not used on any day'}</span>
+                  <span className="block text-[12px] text-stone-500 truncate">{n ? `${routineClock(sh.from)}–${routineClock(sh.last)} · ` : ''}{n} item{n === 1 ? '' : 's'}</span>
+                </span>
+                <ChevronRight size={16} className="text-stone-600 shrink-0" />
+              </button>
+            );
+          })}
         </div>
+        <button onClick={() => setNewMenu(!newMenu)} aria-expanded={newMenu} data-day-tpl-new className="w-full text-[13px] rounded-xl px-3 py-2.5 border border-dashed border-stone-700 text-stone-300 flex items-center justify-center gap-1.5"><Plus size={14} /> New routine</button>
+        {newMenu && (
+          <div className="rounded-xl border border-stone-800 bg-stone-900 divide-y divide-stone-800 mt-2 text-left" data-day-tpl-new-menu>
+            {[['starter', Sunrise, 'Starter day', 'Wake, meals at normal times, a workout and wind down. Change anything.'],
+              ['blank', Plus, 'Blank', 'Start from nothing.']].map(([mode, Ic, title, about]) => (
+              <button key={mode} onClick={() => newTpl(mode)} data-day-tpl-new-mode={mode} className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left">
+                <Ic size={15} className="text-stone-400 shrink-0" />
+                <span className="min-w-0"><span className="block text-[13px] text-stone-100">{title}</span><span className="block text-[11px] text-stone-500 leading-snug">{about}</span></span>
+              </button>
+            ))}
+            <div className="px-3 py-2 text-[11px] text-stone-500 leading-snug">To copy a routine, open it and tap Details.</div>
+          </div>
+        )}
+        <div className="mt-4" data-day-week>
+          <div className={DAY_LABEL}>Your week</div>
+          <div className="grid grid-cols-7 gap-1">
+            {DAY_WEEKDAYS.map((w, i) => {
+              const ti = state.tpls.findIndex((t) => t.id === state.week[i + 1]); const sel = weekPick === i + 1;
+              return (
+                <button key={w} onClick={() => { if (state.tpls.length > 1) setWeekPick(sel ? null : i + 1); }} aria-pressed={sel} aria-label={`${w}: ${state.tpls[ti]?.name || 'no routine'}`} data-day-week-day={i + 1}
+                  className={`rounded-md border py-1.5 flex flex-col items-center gap-1.5 ${sel ? 'border-amber-400 bg-stone-900' : 'border-stone-800'}`}>
+                  <span className="text-[11px] text-stone-300">{w.slice(0, 2)}</span>
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ background: ti >= 0 ? `rgb(${tplRgb(ti)})` : 'transparent' }} />
+                </button>
+              );
+            })}
+          </div>
+          {weekPick ? (
+            <div className="mt-2 rounded-xl border border-stone-800 bg-stone-900 p-2.5" data-day-week-pick>
+              <div className="text-[12px] text-stone-400 mb-1.5">{DAY_WEEKDAYS[weekPick - 1]} uses</div>
+              <div className="flex flex-wrap gap-1.5">
+                {state.tpls.map((t, ti) => { const on = state.week[weekPick] === t.id; return (
+                  <button key={t.id} onClick={() => { setState((cur) => ({ ...cur, week: { ...cur.week, [weekPick]: t.id } })); setWeekPick(null); }} aria-pressed={on} data-day-week-use={t.id}
+                    className={`text-[12px] rounded-full pl-2.5 pr-3 py-1.5 border flex items-center gap-1.5 ${on ? 'border-stone-500 bg-stone-800 text-stone-50 font-semibold' : 'border-stone-800 text-stone-300'}`}>
+                    <span className="w-2 h-2 rounded-full" style={{ background: `rgb(${tplRgb(ti)})` }} />{t.name || 'Routine'}</button>
+                ); })}
+              </div>
+            </div>
+          ) : <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">{state.tpls.length > 1 ? 'The dot is the routine that day uses. Tap a day to change it.' : 'One routine, used every day. Add another to give some days their own plan.'}</div>}
+        </div>
+      </div>
       )}
+
+      {sec === 'routines' && inTpl && (<>
+      <button onClick={backToList} data-day-tpl-back className="flex items-center gap-0.5 text-[13px] text-amber-300 -ml-1 pr-3 py-1 mb-2"><ChevronLeft size={16} /> All routines</button>
 
       <div className="rounded-xl border border-amber-400/40 bg-stone-900 overflow-hidden mb-4" data-day-tpl-editor>
         <div className="p-3 border-b border-stone-800">
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0">
+              <div className="text-[17px] font-semibold text-stone-50 truncate" data-day-tpl-title>{tpl.name || 'Routine'}</div>
+              <div className="text-[12px] text-stone-500 truncate">{tplDays(tpl.id).length ? routineDaysText(tplDays(tpl.id)) : 'Not used on any day'} · {nItems} item{nItems === 1 ? '' : 's'}</div>
+            </div>
+            <button onClick={() => setDetailsOpen(!detailsOpen)} aria-expanded={detailsOpen} data-day-tpl-details-toggle className="shrink-0 text-[12px] rounded-full pl-3 pr-2 py-1.5 border border-stone-800 text-stone-300 flex items-center gap-1">Details <ChevronDown size={13} className={`transition-transform ${detailsOpen ? 'rotate-180' : ''}`} /></button>
+          </div>
+          {detailsOpen && (
+          <div className="mt-3 pb-1" data-day-tpl-details>
           <div className="grid grid-cols-[1fr_132px] gap-2 items-end">
             <label className="block min-w-0"><span className={DAY_LABEL}>Routine name</span><input value={tpl.name} onChange={(e) => editT((t) => { t.name = e.target.value; })} data-day-tpl-name className={DAY_ROW_FIELD} /></label>
             <label className="block min-w-0"><span className={DAY_LABEL}>Day starts</span><input type="time" value={tpl.start} onChange={(e) => editT((t) => { t.start = e.target.value || '06:30'; })} data-day-tpl-start className={DAY_ROW_FIELD} /></label>
           </div>
           <div className={`${DAY_LABEL} mt-2.5`}>Used on</div>
-          <div className="grid grid-cols-7 gap-1" data-day-week>
+          <div className="grid grid-cols-7 gap-1" data-day-tpl-days>
             {DAY_WEEKDAYS.map((w, i) => {
               const on = state.week[i + 1] === tpl.id;
               const other = on ? null : state.tpls.find((t) => t.id === state.week[i + 1]);
@@ -21459,6 +21594,12 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             })}
           </div>
           {state.tpls.length > 1 && <div className="text-[11px] text-stone-500 mt-1.5">{DAY_WEEKDAYS.every((w, i) => state.week[i + 1] === tpl.id) ? 'Every day.' : 'Tap a day to use this routine on it.'}</div>}
+            <div className="flex gap-2 mt-3">
+              <button onClick={() => newTpl('copy')} data-day-tpl-copy className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Copy size={12} /> Copy this routine</button>
+              {state.tpls.length > 1 && <button onClick={delTpl} data-day-tpl-delete className="flex-1 text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={12} /> Delete routine</button>}
+            </div>
+          </div>
+          )}
           <div className="mt-3" data-day-shape>
             <div className="relative h-3 rounded-full bg-stone-950 border border-stone-800 overflow-hidden">
               {shape.segs.map((sg) => { const x = tpl.items.find((y) => y.id === sg.id); const c = x ? routineLook(x, types).color : '142 142 147'; return <div key={sg.id} className="absolute top-0 h-full" style={{ left: `${sg.left}%`, width: `max(2px, ${sg.width}%)`, background: `rgb(${c} / 0.8)` }} />; })}
@@ -21473,7 +21614,9 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           </div>
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stone-800">
-          <span className="text-[11px] text-stone-500">{arrange ? 'Drag the grips, or hold any row' : 'Tap Arrange to move rows'}</span>
+          {arrange ? <span className="text-[11px] text-stone-500">Drag the grips, or hold any row</span>
+            : parts.length > 1 ? <button onClick={() => { setFolds(new Set(allFolded ? [] : parts.map((q) => q.key))); setOpen(null); }} data-day-fold-all className="text-[12px] text-stone-300 underline underline-offset-2 py-1">{allFolded ? 'Open all' : 'Fold all'}</button>
+            : <span className="text-[11px] text-stone-500">Tap a row to change it</span>}
           <DayArrange on={arrange} set={setArrange} />
         </div>
         <div ref={dnd.box} data-day-tpl-items>
@@ -21481,24 +21624,33 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             const x = timed[i]; const isOpen = open === it.id; const lk = routineLook(it, types); const Icon = DAY_ICONS[lk.icon] || Check;
             const isDiv = it.kind === 'divider';
             const gap = !arrange && gapAt.get(i); const odd = !arrange && oddAt.get(it.id);
+            const part = partAt.get(i); const folded = isFolded(part); const hide = folded && !isDiv;
+            const partHead = !isDiv && !arrange && part && part.divider == null && part.idx[0] === i;
+            if (hide && !partHead) return null;
             return (
               <React.Fragment key={it.id}>
-              {gap && (
+              {partHead && (
+                <button onClick={() => toggleFold(part.key)} aria-expanded={!folded} data-day-part={part.key} className="w-full flex items-center gap-2 pl-3 pr-2.5 pt-3 pb-1.5 border-b border-stone-800 bg-stone-950/40 text-left">
+                  <span className="mono text-[10px] uppercase tracking-[0.14em] font-semibold text-stone-400">{part.title}</span><span className="flex-1 h-px bg-stone-800" /><span className="mono text-[10px] text-stone-500">{partMeta(part)}</span>
+                  <ChevronDown size={15} className={`text-stone-600 shrink-0 transition-transform ${folded ? '' : 'rotate-180'}`} />
+                </button>
+              )}
+              {gap && !hide && (
                 <div className="flex items-center gap-2 pl-3 pr-2 py-1 border-b border-stone-800 bg-stone-950/40" data-day-gap={it.id}>
                   <span className="mono text-[11px] text-stone-600 w-[52px] shrink-0">{routineClock(gap.from)}</span>
                   <span className="flex-1 text-[12px] text-stone-500">{routineSpan(gap.mins)} open</span>
                   <button onClick={() => addItem('task', i, Math.min(30, gap.mins))} data-day-gap-add className="text-[12px] text-amber-300 flex items-center gap-1 px-1.5 py-1"><Plus size={12} /> Add here</button>
                 </div>
               )}
-              <div data-drag-row data-day-tpl-item={it.id} data-day-tpl-kind={it.kind} {...(arrange ? dnd.hold(i) : {})} className={`relative border-b border-stone-800 ${isDiv ? 'bg-stone-950/40' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
+              {!hide && (<div data-drag-row data-day-tpl-item={it.id} data-day-tpl-kind={it.kind} {...(arrange ? dnd.hold(i) : {})} className={`relative border-b border-stone-800 ${isDiv ? 'bg-stone-950/40' : ''} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
                 {dnd.lineAt === i && <DayDropLine />}
                 {dnd.lineAt === tpl.items.length && i === tpl.items.length - 1 && <DayDropLine bottom />}
                 <div className={`flex items-center gap-1.5 pr-2.5 ${arrange ? '' : 'pl-3'}`}>
                   {arrange && (it.lock ? <span className="w-8 self-stretch flex items-center justify-center text-stone-500"><Lock size={13} /></span>
                     : <span {...dnd.grip(i)} role="button" aria-label={`Drag ${it.title || 'item'} to move it`} data-day-tpl-grip className="w-8 self-stretch flex items-center justify-center text-stone-600 cursor-grab"><GripVertical size={17} /></span>)}
                   {isDiv ? (
-                    <button onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen} className="flex-1 min-w-0 text-left pt-3 pb-1.5 flex items-center gap-2">
-                      <span className={`mono text-[10px] uppercase tracking-[0.14em] font-semibold ${it.title ? 'text-stone-400' : 'text-stone-600'}`}>{it.title || 'Name this divider'}</span><span className="flex-1 h-px bg-stone-800" /><span className="mono text-[10px] text-stone-600">{routineClock(x.start)}</span>
+                    <button onClick={() => { if (arrange) setOpen(isOpen ? null : it.id); else toggleFold(it.id); }} aria-expanded={!folded} data-day-part={it.id} className="flex-1 min-w-0 text-left pt-3 pb-1.5 flex items-center gap-2">
+                      <span className={`mono text-[10px] uppercase tracking-[0.14em] font-semibold ${it.title ? 'text-stone-400' : 'text-stone-600'}`}>{it.title || 'Name this divider'}</span><span className="flex-1 h-px bg-stone-800" /><span className="mono text-[10px] text-stone-500">{part ? partMeta(part) : routineClock(x.start)}</span>
                     </button>
                   ) : (
                   <button onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen} className="flex-1 min-w-0 text-left py-2">
@@ -21506,7 +21658,8 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                     <span className="flex items-center gap-1.5 pl-[60px] text-[11px] text-stone-500 mt-0.5 min-w-0"><Icon size={11} className="shrink-0" style={{ color: `rgb(${lk.color})` }} /><span className="truncate">{routineSpan(it.mins)}{lk.type ? ` · ${lk.type}` : ''}{it.block ? ' · holds its time' : ''}{it.days ? ` · ${it.days.map((d) => ROUTINE_DAYS[d - 1]).join(' ')}` : ''}{it.steps?.length ? ` · ${it.steps.length} step${it.steps.length === 1 ? '' : 's'}` : ''}{it.daily ? ' · every day' : ''}{it.pair ? ` · ${it.pair.side} ${tpl.items.find((y) => y.id === it.pair.id)?.title || '?'}` : ''}{it.stick ? ` · ${it.stick} workout` : ''}{it.alts?.length ? ` · ${it.alts.length} alternative${it.alts.length === 1 ? '' : 's'}` : ''}{x.clash ? ` · overlaps ${routineSpan(x.clash)}` : ''}</span></span>
                   </button>
                   )}
-                  <ChevronDown size={15} className={`text-stone-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                  {isDiv && !arrange && <button onClick={() => setOpen(isOpen ? null : it.id)} aria-label="Rename or remove this heading" aria-expanded={isOpen} data-day-part-edit className="shrink-0 p-1.5 text-stone-500"><Pencil size={13} /></button>}
+                  <ChevronDown size={15} className={`text-stone-600 shrink-0 transition-transform ${(isDiv ? !folded : isOpen) ? 'rotate-180' : ''}`} />
                 </div>
                 {odd && (
                   <div className="flex items-center gap-2 pl-[72px] pr-3 pb-2 -mt-0.5" data-day-meal-odd={it.id}>
@@ -21558,10 +21711,10 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                           <span className="block text-[11px] text-stone-500 leading-snug">{it.block ? `Anything that would run into it goes after it (${routineClock(routineMin(it.at))}–${routineClock(routineMin(it.at) + (it.mins || 0))}).` : 'For things like work: what would overlap it moves after it instead.'}</span></span>
                       </button>
                     )}
-                    {(() => { const extras = [it.icon, it.days, it.daily, it.pair || it.stick, it.lateAt, it.steps?.length, it.alts?.length, it.note].filter(Boolean).length; const more = moreFor === it.id; return (
+                    {(() => { const extras = routineItemExtras(it); const more = moreFor === it.id; return (
                     <button onClick={() => setMoreFor(more ? null : it.id)} aria-expanded={more} data-day-item-more className="w-full flex items-center justify-between gap-2 text-left rounded-lg border border-stone-800 px-3 py-2">
-                      <span className="text-[13px] text-stone-200">More options <span className="text-[11px] text-stone-500">· {extras ? `${extras} set` : 'icon, days, steps, note'}</span></span>
-                      <ChevronDown size={14} className={`text-stone-600 transition-transform ${more ? 'rotate-180' : ''}`} />
+                      <span className="min-w-0"><span className="block text-[13px] text-stone-200">More options</span><span className="block text-[11px] text-stone-500 truncate" data-day-item-more-sum>{extras.length ? extras.join(' · ') : 'Nothing set. Steps, days, alternatives, note, icon.'}</span></span>
+                      <ChevronDown size={14} className={`text-stone-600 shrink-0 transition-transform ${more ? 'rotate-180' : ''}`} />
                     </button>); })()}
                     {moreFor === it.id && (<div className="space-y-2.5" data-day-item-more-panel>
                     <div data-day-item-icon>
@@ -21638,7 +21791,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                     </div>
                   </div>
                 )}
-              </div>
+              </div>)}
               </React.Fragment>
             );
           })}
@@ -21672,20 +21825,34 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           <span className="min-w-0" data-day-tpl-end>Ends about {routineClock(shape.last)}{tpl.items.length ? (shape.over > 0
             ? <span className="block text-rose-300" data-day-bed-over>{routineSpan(shape.over)} past your {routineClock(bed)} bedtime ({sleepGoal} h sleep before {routineClock(routineMin(tpl.start))})</span>
             : <span className="block">{routineSpan(bed - shape.last)} before your {routineClock(bed)} bedtime</span>) : null}</span>
-          {state.tpls.length > 1 && <button onClick={delTpl} data-day-tpl-delete className="text-rose-300 underline underline-offset-2">Delete routine</button>}
         </div>
       </div>
+      </>)}
 
+      {sec === 'rules' && (
       <div className="mb-4" data-day-rules>
-        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><Wand2 size={13} /> If-then rules <span className="normal-case tracking-normal text-stone-600">· every routine</span></div>
-        {(state.rules || []).length > 0
-          ? <div className="rounded-xl border border-stone-800 bg-stone-900 px-3 py-1 mb-3" data-day-rules-list>{(state.rules || []).map((r) => (
-            <div key={r.id} className="flex items-start gap-2 py-1.5 border-b border-stone-800 last:border-b-0" data-day-rule={r.id}>
-              <span className="flex-1 text-[13px] text-stone-200 leading-snug">{routineRuleText(r)}</span>
-              <button onClick={() => setState((cur) => ({ ...cur, rules: cur.rules.filter((y) => y.id !== r.id) }))} aria-label="Delete rule" className="text-stone-500 shrink-0"><Trash2 size={13} /></button>
+        <div className="text-[12px] text-stone-500 mb-3 leading-snug">Rules change Today on their own when something is true. They apply to every routine.</div>
+        {routineRuleGroups(state.rules).map((g) => (
+          <div key={g.key} className="mb-3" data-day-rule-group={g.key}>
+            <div className={DAY_LABEL}>{g.title}</div>
+            <div className="rounded-xl border border-stone-800 bg-stone-900 px-3 divide-y divide-stone-800" data-day-rules-list>
+              {g.rules.map((r) => { const [when, then] = routineRuleParts(r); return (
+                <div key={r.id} className="flex items-center gap-2.5 py-2.5" data-day-rule={r.id}>
+                  <span className={`flex-1 min-w-0 leading-snug ${r.off ? 'opacity-50' : ''}`}>
+                    <span className="block text-[11px] text-stone-500">If {when}</span>
+                    <span className="block text-[14px] text-stone-100">{then.charAt(0).toUpperCase() + then.slice(1)}</span>
+                    {r.off && <span className="block text-[11px] text-stone-500" data-day-rule-off>Off{r.do === 'show' ? `: ${r.target} stays hidden` : ''}</span>}
+                  </span>
+                  <button onClick={() => toggleRule(r.id)} role="switch" aria-checked={!r.off} aria-label={`${routineRuleText(r)}: ${r.off ? 'off' : 'on'}`} data-day-rule-switch className="shrink-0">
+                    <span className={`block w-10 h-6 rounded-full p-0.5 transition-colors ${r.off ? 'bg-stone-700' : 'bg-emerald-400'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${r.off ? '' : 'translate-x-4'}`} /></span>
+                  </button>
+                  <button onClick={() => setState((cur) => ({ ...cur, rules: cur.rules.filter((y) => y.id !== r.id) }))} aria-label="Delete rule" className="text-stone-500 shrink-0 p-1"><Trash2 size={14} /></button>
+                </div>
+              ); })}
             </div>
-          ))}</div>
-          : !ruleAdding && <div className="text-[12px] text-stone-500 px-1 mb-3 leading-snug" data-day-rules-empty>No rules yet. e.g. If the workout is moved later → show Pre-workout snack.</div>}
+          </div>
+        ))}
+        {!(state.rules || []).length && !ruleAdding && <div className="text-[12px] text-stone-500 px-1 mb-3 leading-snug" data-day-rules-empty>No rules yet. For example: if the workout is moved later, show Pre-workout snack.</div>}
         {!ruleAdding ? <DayAddOpen onClick={() => setRuleAdding(true)} text="Add rule" data="data-day-rule-open" /> : (
         <div className="rounded-xl border border-stone-800 bg-stone-900 p-3">
           <div className="space-y-2" data-day-rule-new>
@@ -21726,20 +21893,19 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
         </div>
         )}
       </div>
+      )}
 
+      {sec === 'settings' && (
       <div className="mb-4" data-day-settings>
-        <button onClick={() => setSettingsOpen(!settingsOpen)} aria-expanded={settingsOpen} data-day-settings-toggle className="w-full flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 text-left">
-          <Settings size={15} className="text-stone-400 shrink-0" />
-          <span className="flex-1 min-w-0"><span className="block text-[13px] text-stone-100">Settings</span><span className="block text-[11px] text-stone-500 truncate">Reminders · how Today looks · your types</span></span>
-          <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${settingsOpen ? 'rotate-180' : ''}`} />
-        </button>
-        {settingsOpen && (
-          <div className="mt-3">
       <DayReminders />
 
       <div className="mb-4" data-day-look>
-        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><Palette size={13} /> How Today looks</div>
-        <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
+        <button onClick={() => setLookOpen(!lookOpen)} aria-expanded={lookOpen} data-day-look-fold className="w-full flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 text-left">
+          <Palette size={15} className="text-stone-400 shrink-0" />
+          <span className="flex-1 min-w-0"><span className="block text-[13px] text-stone-100">How Today looks</span><span className="block text-[11px] text-stone-500 truncate">{(ROUTINE_ROWS.find(([k]) => k === look.rows) || ROUTINE_ROWS[1])[1]} rows{look.times ? ' · start times' : ''}{look.kcal ? ' · kcal on meals' : ''}</span></span>
+          <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${lookOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {lookOpen && (<div className="mt-2 rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
           <div className="grid grid-cols-3 gap-1.5" data-day-look-rows>
             {ROUTINE_ROWS.map(([k, t]) => <button key={k} onClick={() => setLook({ rows: k })} aria-pressed={look.rows === k} data-day-look-row={k} className={`text-[12px] rounded-md py-2 border ${look.rows === k ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{t}</button>)}
           </div>
@@ -21749,12 +21915,16 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
               <span>{t}</span><span className={`w-10 h-6 rounded-full p-0.5 transition-colors ${look[k] ? 'bg-emerald-400' : 'bg-stone-700'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${look[k] ? 'translate-x-4' : ''}`} /></span>
             </button>
           ))}
-        </div>
+        </div>)}
       </div>
 
       <div className="mb-4" data-day-types>
-        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><ListChecks size={13} /> Your types</div>
-        <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2">
+        <button onClick={() => setTypesOpen(!typesOpen)} aria-expanded={typesOpen} data-day-types-fold className="w-full flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 text-left">
+          <ListChecks size={15} className="text-stone-400 shrink-0" />
+          <span className="flex-1 min-w-0"><span className="block text-[13px] text-stone-100">Your types</span><span className="block text-[11px] text-stone-500 truncate">{types.length ? types.map((t) => t.name).join(', ') : 'None yet. Types show in each item\'s Kind menu.'}</span></span>
+          <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${typesOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {typesOpen && (<div className="mt-2 rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2">
           {types.map((t) => { const tone = (ROUTINE_COLORS.find(([k]) => k === t.color) || ROUTINE_COLORS[0])[1]; const TI = DAY_ICONS[t.icon] || Check; const key = `type:${t.id}`; return (
             <div key={t.id} className="border-b border-stone-800 pb-2 last:border-b-0" data-day-type={t.id}>
               <div className="flex items-center gap-2">
@@ -21771,12 +21941,11 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             <button onClick={addType} disabled={!typeDraft.trim()} data-day-type-add className="shrink-0 px-3 rounded-md bg-amber-400 text-stone-950 text-[13px] font-semibold disabled:opacity-40">Add</button>
           </div>
           <div className="text-[11px] text-stone-500 leading-snug">Types show in each item's Kind menu.</div>
-        </div>
+        </div>)}
       </div>
 
-          </div>
-        )}
       </div>
+      )}
     </div>
   );
 }
