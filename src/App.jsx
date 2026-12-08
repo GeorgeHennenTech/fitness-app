@@ -7872,7 +7872,7 @@ function SettingsView({ onClose, onCycleChange, accentTheme = 'amber', onAccentC
         <div>
         {!planEditing && <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Your plans</div>}
         <p className="text-sm text-stone-400 mt-2" style={planEditing ? { display: 'none' } : undefined}>
-          The active plan drives Workout, your Fuel targets and the Calendar. Build one, save others for later, and switch between them here.
+          The active plan drives Workout, your Food targets and the Calendar. Build one, save others for later, and switch between them here.
         </p>
 
         {!loaded ? (
@@ -13927,7 +13927,7 @@ function PantryItemRow({ item, onConsume, onUnconsume, onRemove, onUpdate, onFre
     'text-emerald-400';
 
   const statusText =
-    isConsumed ? `consumed${item.consumedAt ? ` ${fmtDate(new Date(item.consumedAt).toISOString().slice(0, 10))}` : ''}` :
+    isConsumed ? `consumed${item.consumedAt ? ` ${fmtDate(formatDateLocal(new Date(item.consumedAt)))}` : ''}` :
     exp.status === 'expired' ? `expired ${Math.abs(exp.daysLeft)}d ago` :
     exp.status === 'soon' ? (exp.daysLeft === 0 ? 'today' : exp.daysLeft === 1 ? '1d left' : `${exp.daysLeft}d left`) :
     item.frozen && exp.daysLeft > 60 ? `${Math.round(exp.daysLeft / 30)} mo left` :
@@ -22188,6 +22188,16 @@ export default function FitnessTracker() {
   // Each tab opens at its top, as on iOS.
   useEffect(() => { try { window.scrollTo(0, 0); } catch {} }, [tab]);
   const [activeDate, setActiveDate] = useState(today());
+  // Left open overnight: when the calendar day changes and the app was still on the old
+  // "today", move to the new one. A day you browsed to on purpose is left alone.
+  const todayRef = useRef(today());
+  useEffect(() => {
+    const roll = () => { const now = today(), was = todayRef.current; if (now === was) return; todayRef.current = now; setActiveDate((d) => (d === was ? now : d)); };
+    const vis = () => { if (document.visibilityState === 'visible') roll(); };
+    document.addEventListener('visibilitychange', vis); window.addEventListener('focus', roll); window.addEventListener('pageshow', roll);
+    const t = setInterval(roll, 60000);
+    return () => { document.removeEventListener('visibilitychange', vis); window.removeEventListener('focus', roll); window.removeEventListener('pageshow', roll); clearInterval(t); };
+  }, []);
   const [currentDay, setCurrentDay] = useState(getDayOfWeek());
   const [showSettings, setShowSettings] = useState(false);
   // The guide: which lessons are done, the lesson list, and the lesson running now.
@@ -29792,18 +29802,19 @@ async function mealTreeClaim(date, scheduleType, before, added) {
   const wants = mealSlotWants({ tree: MEAL_TREE_1, targets, dayType: scheduleType, stall: !!st?.stall, eaten: sum(before), doneSlots: slotList.filter((s) => mt.done?.[s]), ix: MEAL_IX, slotList, sizes: mt.sizes });
   const c = mealClaimSlot(sum(added), wants, { low: PREFS.matchLow / 100, high: PREFS.matchHigh / 100 });
   if (!c) return null;
-  const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Fuel';
+  const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Food';
   await storage.set(`mealtree:${date}`, { ...mt, done: { ...mt.done, [c.slot]: { label, at: now, from: 'fuel' } } });
   return { slot: c.slot, joined: false, open: openAfter(c.slot) };
 }
 // Move a Fuel-filled meal to another open meal (to), or back out of the tree (to = null).
 // keepFrom leaves the old meal done, for when other food still counts as it.
-async function mealTreeReclaim(date, from, to, keepFrom) {
+// force reopens the old meal whoever logged it, for when its last food was deleted from the log.
+async function mealTreeReclaim(date, from, to, keepFrom, force) {
   const m = await storage.get(`mealtree:${date}`);
   const mt = m && typeof m === 'object' ? { done: {}, ...m } : { done: {} };
   const done = { ...mt.done }; const was = done[from];
-  if (was?.from === 'fuel' && !keepFrom) delete done[from];
-  if (to && !done[to]) done[to] = { label: was?.label || 'Logged in Fuel', at: Date.now(), from: 'fuel' };
+  if ((was?.from === 'fuel' || (force && was)) && !keepFrom) delete done[from];
+  if (to && !done[to]) done[to] = { label: was?.label || 'Logged in Food', at: Date.now(), from: 'fuel' };
   await storage.set(`mealtree:${date}`, { ...mt, done });
   return mealSlotList(mt.extraSnacks ?? PREFS.extraSnacks).filter((s) => !done[s]);
 }
@@ -29940,6 +29951,7 @@ function MealTreeView({ day, activeDate }) {
   const [folder, setFolder] = useState({});         // slot -> dish type whose folder is open
   const [usedUp, setUsedUp] = useState([]);       // pantry items the meal just logged may have finished: [{ id, name }]
   const [weights, setWeights] = useState([]);
+  const [phase, setPhase] = useState('recomp');     // cut | recomp | bulk, from Settings; the stall rule only suits gaining
   const [howOpen, setHowOpen] = useState(false);   // the Recipe tab of the open meal
   const [mainF, setMainF] = useState(null);       // 'chicken', 'ground beef'… or null for every meal
   const [kitchenF, setKitchenF] = useState(false); // only meals you can make from the pantry
@@ -29973,6 +29985,7 @@ function MealTreeView({ day, activeDate }) {
     window.addEventListener('sft:write', h);
     return () => window.removeEventListener('sft:write', h);
   }, [date]);
+  useEffect(() => { storage.get('training:phase').then((p) => setPhase(['cut', 'recomp', 'maintain', 'bulk'].includes(p) ? p : 'recomp')).catch(() => {}); }, [date]);
 
   useEffect(() => {
     let cancelled = false;
@@ -30370,7 +30383,7 @@ function MealTreeView({ day, activeDate }) {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-sm text-stone-300">{MEAL_SLOT_LABELS[slot]} · <span className="text-stone-100">{done.label}</span></div>
-                    <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Fuel' : ''}</div>
+                    <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Food' : ''}</div>
                   </div>
                   <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="text-[11px] mono text-stone-500 underline underline-offset-2">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
                 </div>
@@ -30757,6 +30770,10 @@ function MealTreeView({ day, activeDate }) {
             const c = mealStallCheck(weights, date);
             if (!c.ready) return <span className="block text-[11px] text-stone-600 mt-1" data-meal-stall-note="wait">Trend check needs 4 weigh-ins spread over 10 days in the last 14 (you have {c.entries}).</span>;
             const rate = `${c.perWeek >= 0 ? '+' : ''}${c.perWeek.toFixed(2)} lb a week over the last 14 days`;
+            // The rule adds food, so its advice only makes sense while gaining.
+            if (phase !== 'bulk') return stall
+              ? <span className="block text-[11px] text-amber-300 mt-1" data-meal-stall-note="off">Your scale trend is {rate}. This rule adds food, which only suits gaining weight. Your phase in Settings is not a bulk, so it is worth turning this off.</span>
+              : <span className="block text-[11px] text-stone-500 mt-1" data-meal-stall-note="na">Your scale trend is {rate}. This rule adds food, so it only suits gaining weight. While you are losing or holding, leave it off; the weekly calorie check handles a stall.</span>;
             if (c.stalled && !stall) return <span className="block text-[11px] text-amber-300 mt-1" data-meal-stall-note="on">Your scale trend is {rate}, under the 0.25 target. Worth turning this on.</span>;
             if (!c.stalled && stall && c.perWeek > 0.5) return <span className="block text-[11px] text-amber-300 mt-1" data-meal-stall-note="off">Your scale trend is {rate}, above the 0.5 target. Worth turning this off.</span>;
             return <span className="block text-[11px] text-stone-500 mt-1" data-meal-stall-note="ok">Your scale trend is {rate}. Target is 0.25 to 0.5.</span>;
@@ -33166,7 +33183,8 @@ function MeasurementsView() {
     const list = [];
     for (const k of keys) {
       const e = await storage.get(k);
-      if (e) list.push(e);
+      // A weight or body fat saved as text (an old backup, an import) is read as a number, and an entry with no date is skipped.
+      if (e && typeof e === 'object' && typeof e.date === 'string') { const w = parseFloat(e.weight), f = parseFloat(e.bf); list.push({ ...e, weight: Number.isFinite(w) ? w : null, bf: Number.isFinite(f) ? f : null }); }
     }
     list.sort((a, b) => a.date.localeCompare(b.date));
     setEntries(list);
@@ -33243,10 +33261,11 @@ function MeasurementsView() {
     load();
   };
 
-  const latest = entries[entries.length - 1];
+  const latest = [...entries].reverse().find((e) => e.weight > 0) || entries[entries.length - 1];
   const baseline = goals.baseline;
   const target = goals.target;
-  const progressPct = latest ? Math.max(0, Math.min(100, ((baseline - latest.weight) / (baseline - target)) * 100)) : 0;
+  const rawPct = latest?.weight > 0 && baseline !== target ? ((baseline - latest.weight) / (baseline - target)) * 100 : 0;
+  const progressPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
 
   // 7-day rolling average
   const trend = useMemo(() => {
@@ -33275,7 +33294,7 @@ function MeasurementsView() {
             <div className="h-full bg-amber-400 transition-all" style={{ width: `${progressPct}%` }} />
           </div>
           <div className="text-xs mono text-stone-400 mt-1.5 tabular">
-            {progressPct.toFixed(0)}% to goal · {latest ? (latest.weight - target).toFixed(1) : (baseline - target).toFixed(1)} lb to go
+            {progressPct.toFixed(0)}% to goal · {latest?.weight > 0 ? (latest.weight - target).toFixed(1) : (baseline - target).toFixed(1)} lb to go
           </div>
         </div>
       </div>
@@ -36032,7 +36051,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   useEffect(() => {
     (async () => {
       const e = await storage.get(key);
-      setEntries(e || []);
+      setEntries(Array.isArray(e) ? e : []);
       // Load library
       const foodKeys = await storage.list('food:');
       const mealKeys = await storage.list('meal:');
@@ -36274,18 +36293,19 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     delete treeTags.current[id];
     if (treeClaim?.ids.includes(id)) setTreeClaim(null);
     await save(next);
-    // The last Fuel-logged food for a tree meal is gone: that meal is open again.
-    if (gone?.mealSlot && gone.source !== 'mealtree' && !next.some((m) => m.mealSlot === gone.mealSlot)) {
-      try { await mealTreeReclaim(dateForKey, gone.mealSlot, null); } catch {}
+    // The last food for a tree meal is gone: that meal is open again, whether Food or the tree logged it.
+    if (gone?.mealSlot && !next.some((m) => m.mealSlot === gone.mealSlot)) {
+      try { await mealTreeReclaim(dateForKey, gone.mealSlot, null, false, true); } catch {}
     }
   };
 
   const totals = entries.reduce(
     (acc, m) => ({
-      cal: acc.cal + m.cal,
-      protein: acc.protein + m.protein,
-      carbs: acc.carbs + m.carbs,
-      fat: acc.fat + m.fat,
+      // An entry saved without a number (an old backup, a blank field) counts as 0 instead of breaking the totals.
+      cal: acc.cal + (parseFloat(m.cal) || 0),
+      protein: acc.protein + (parseFloat(m.protein) || 0),
+      carbs: acc.carbs + (parseFloat(m.carbs) || 0),
+      fat: acc.fat + (parseFloat(m.fat) || 0),
       cost: acc.cost + (typeof m.cost === 'number' ? m.cost : 0),
     }),
     { cal: 0, protein: 0, carbs: 0, fat: 0, cost: 0 }
@@ -37188,7 +37208,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                   )}
                 </div>
               </button>
-              <button onClick={() => removeMeal(m.id)} className="text-stone-600 hover:text-rose-400 shrink-0 ml-2">
+              <button onClick={() => removeMeal(m.id)} aria-label={`Delete ${m.name || "entry"}`} className="text-stone-600 hover:text-rose-400 shrink-0 ml-2">
                 <Trash2 size={14} />
               </button>
             </div>
