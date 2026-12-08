@@ -5387,6 +5387,93 @@ function macroSuggestion(macros, scans, activity = 1.5) {
   return { macros: out, scanDate: next.date, prevDate: prev.date, leanPrev: Math.round(leanPrev * 10) / 10, leanNext: Math.round(leanNext * 10) / 10, calShift, perLean: Math.round((parseFloat(Object.values(macros)[0]?.protein) / leanPrev) * 100) / 100 };
 }
 // <<< BODY EXTRAS
+
+// >>> PROGRESS OVERVIEW
+// The Progress tab's first screen: where you are against the goal, how fast you
+// are moving, and what has changed. Pure; lifted by tests/progress.test.mjs.
+const PROG = { trendDays: 28, minPoints: 3, minSpan: 7, flat: 0.1 };
+function progDays(a, b) { return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000); }
+// One reading a day for `field`, oldest first, from weigh-ins and scans. A weigh-in wins over a scan on the same day.
+function progSeries(body, scans, field) {
+  const by = {};
+  for (const [list, from] of [[scans, 'scan'], [body, 'log']]) for (const r of list || []) {
+    const v = parseFloat(r?.[field]);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(r?.date || '') && v > 0) by[r.date] = { date: r.date, value: v, from };
+  }
+  return Object.keys(by).sort().map((d) => by[d]);
+}
+// The first and latest reading and the change between them. null with no readings.
+function progChange(series) {
+  if (!series?.length) return null;
+  const a = series[0], z = series[series.length - 1];
+  return { first: a.value, last: z.value, delta: Math.round((z.value - a.value) * 10) / 10, since: a.date, at: z.date, n: series.length };
+}
+// A straight line through the readings of the last `days`, as lb a week. Needs a few readings spread over a week.
+function progTrend(series, todayStr, days = PROG.trendDays) {
+  const pts = (series || []).filter((q) => { const d = progDays(q.date, todayStr); return d >= 0 && d < days; });
+  if (pts.length < PROG.minPoints) return { ready: false, n: pts.length, span: pts.length ? progDays(pts[0].date, pts[pts.length - 1].date) : 0 };
+  const span = progDays(pts[0].date, pts[pts.length - 1].date);
+  if (span < PROG.minSpan) return { ready: false, n: pts.length, span };
+  const xs = pts.map((q) => progDays(pts[0].date, q.date)), ys = pts.map((q) => q.value), n = pts.length;
+  const mx = xs.reduce((t, x) => t + x, 0) / n, my = ys.reduce((t, y) => t + y, 0) / n;
+  const slope = xs.reduce((t, x, i) => t + (x - mx) * (ys[i] - my), 0) / xs.reduce((t, x) => t + (x - mx) ** 2, 0);
+  return { ready: true, n, span, perWeek: Math.round(slope * 7 * 100) / 100 };
+}
+// Where the latest weight sits between baseline and target, and how the trend compares with the goal pace.
+// pace: 'on' | 'slow' | 'fast' | 'flat' | 'away' | null (no trend yet, or the goal is reached).
+function progGoal(goals, current, trend, todayStr, addDaysFn) {
+  const b = parseFloat(goals?.baseline), t = parseFloat(goals?.target);
+  if (!(b > 0) || !(t > 0) || b === t) return null;
+  const losing = t < b, cur = current > 0 ? current : b;
+  const pct = Math.round(Math.max(0, Math.min(100, ((b - cur) / (b - t)) * 100)));
+  const reached = losing ? cur <= t : cur >= t;
+  const toGo = reached ? 0 : Math.round(Math.abs(cur - t) * 10) / 10;
+  const lo = losing ? parseFloat(goals.weeklyLossMin) || 0 : 0, hi = losing ? parseFloat(goals.weeklyLossMax) || lo : 0;
+  const out = { losing, baseline: b, target: t, pct, toGo, reached, lo, hi, pace: null, toward: null, eta: null };
+  if (!trend?.ready || reached) return out;
+  const toward = Math.round((losing ? -trend.perWeek : trend.perWeek) * 100) / 100; // lb a week toward the goal
+  out.toward = toward;
+  out.pace = toward <= -PROG.flat ? 'away' : toward < PROG.flat ? 'flat' : lo > 0 && toward < lo - 0.05 ? 'slow' : hi > 0 && toward > hi + 0.05 ? 'fast' : 'on';
+  if (toward >= PROG.flat && addDaysFn) { const days = Math.round((toGo / toward) * 7); if (days <= 3650) out.eta = addDaysFn(todayStr, days); }
+  return out;
+}
+function progAgo(date, todayStr) {
+  if (!date) return '';
+  const d = progDays(date, todayStr);
+  if (d <= 0) return 'today';
+  if (d === 1) return 'yesterday';
+  if (d < 14) return `${d} days ago`;
+  if (d < 70) return `${Math.round(d / 7)} weeks ago`;
+  return `${Math.round(d / 30)} months ago`;
+}
+// The chart: readings placed by date (not by count, so a gap in weigh-ins looks like a gap), with a
+// fitted line. range: days back from today, or 0 for everything. x and y run 0 to 1; y is 0 at the low end.
+function progChart(series, todayStr, range = 0) {
+  const pts = (series || []).filter((q) => { const d = progDays(q.date, todayStr); return d >= 0 && (!range || d < range); });
+  if (!pts.length) return null;
+  const from = pts[0].date, span = Math.max(1, progDays(from, pts[pts.length - 1].date));
+  const vals = pts.map((q) => q.value), lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max(0.5, (hi - lo) * 0.12);
+  const min = lo - pad, max = hi + pad;
+  const out = pts.map((q) => ({ date: q.date, value: q.value, x: pts.length === 1 ? 0.5 : progDays(from, q.date) / span, y: (q.value - min) / (max - min) }));
+  let fit = null;
+  if (pts.length >= 3) {
+    const xs = out.map((q) => q.x), n = xs.length, mx = xs.reduce((t, x) => t + x, 0) / n, my = vals.reduce((t, y) => t + y, 0) / n;
+    const den = xs.reduce((t, x) => t + (x - mx) ** 2, 0);
+    if (den > 0) { const k = xs.reduce((t, x, i) => t + (x - mx) * (vals[i] - my), 0) / den; fit = [(my - k * mx - min) / (max - min), (my + k * (1 - mx) - min) / (max - min)]; }
+  }
+  return { pts: out, min, max, lo, hi, from, to: pts[pts.length - 1].date, fit };
+}
+// The oldest and newest progress photo, from their storage keys (photo:YYYY-MM-DD-angle-stamp),
+// so only two photos are ever loaded. Front photos when there are any.
+function progPhotoPick(keys) {
+  const all = (keys || []).map((k) => { const m = /^photo:(\d{4}-\d{2}-\d{2})-([a-z]+)-(\d+)$/.exec(k); return m ? { key: k, date: m[1], angle: m[2], at: Number(m[3]) } : null; }).filter(Boolean);
+  if (!all.length) return null;
+  const front = all.filter((x) => x.angle === 'front');
+  const list = (front.length ? front : all).sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
+  const first = list[0], last = list[list.length - 1];
+  return { first, last: last.date !== first.date && last.angle === first.angle ? last : (list.filter((x) => x.angle === first.angle && x.date !== first.date).pop() || null), total: all.length };
+}
+// <<< PROGRESS OVERVIEW
 let ONE_RM = {};
 const _oneRmListeners = new Set();
 async function loadOneRm() { const v = await storage.get('lifts:1rm'); ONE_RM = v && typeof v === 'object' ? v : {}; _oneRmListeners.forEach((fn) => fn()); return ONE_RM; }
@@ -22028,11 +22115,15 @@ const TOUR_CHAPTERS = [
     { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.' },
     { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea moves to the next suggestion. All recipes opens every option, in folders by type of dish. Ate other lets you describe or photograph what you really had, and it counts as this meal.' },
   ] },
-  { id: 'progress', title: 'Progress', about: 'Scans, weigh-ins, tape and photos', steps: [
-    { tab: 'progress', target: '[data-tour="prog-tabs"]', title: 'Three views', text: 'InBody scans, weight and tape measurements, and photos.' },
-    { tab: 'progress', go: ['[data-prog-tab="scans"]'], target: '[data-prog-tab="scans"]', title: 'InBody scans', text: 'Add a scan from a photo of the result sheet. Your latest numbers show on top, and charts appear once there are two or more scans.' },
-    { tab: 'progress', go: ['[data-prog-tab="measurements"]'], target: '[data-prog-tab="measurements"]', title: 'Weight & tape', text: 'Your current weight and how far you are toward the goal, then where you log a weigh-in or tape measurements. You do not need to weigh every day.' },
-    { tab: 'progress', go: ['[data-prog-tab="photos"]'], target: '[data-prog-tab="photos"]', title: 'Photos', text: 'Front, side and back photos, kept by date so you can compare.' },
+  { id: 'progress', title: 'Progress', about: 'How you are doing, then the detail', steps: [
+    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-tour="prog-tabs"]', title: 'Four views', text: 'Overview is the answer at a glance. Weight, Scans and Photos hold the detail and are where each thing gets logged.' },
+    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-goal]', title: 'Where you stand', text: 'Your latest weight and how far along you are from start to target. Under the bar is your pace over the last 4 weeks, against your goal pace, and about when you would reach the target.' },
+    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-log]', title: 'Log something', text: 'Three buttons: a weigh-in, an InBody scan or a photo. Each opens the right place with the form ready, and shows how long ago you last logged one.' },
+    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-chart]', title: 'The chart', text: 'Each dot is a weigh-in, placed by date, so a gap in weigh-ins looks like a gap. The bold line is the overall direction. You do not need to weigh every day.' },
+    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-tiles]', title: 'Since you started', text: 'Weight, body fat, muscle and waist: the latest number and how far each has moved since the first reading. Green is the direction you want. Tap one to open its detail.' },
+    { tab: 'progress', go: ['[data-prog-tab="measurements"]'], target: '[data-prog-tab="measurements"]', title: 'Weight', text: 'Add a weigh-in or tape measurements, or import from Apple Health. Below: the chart, tape trends, checkpoints on the way to your target, and every entry to edit.' },
+    { tab: 'progress', go: ['[data-prog-tab="scans"]'], target: '[data-prog-tab="scans"]', title: 'Scans', text: 'New scan is at the top: photograph the InBody sheet and it reads the numbers. Your latest metrics follow. The detailed drawings are folded into groups you can open.' },
+    { tab: 'progress', go: ['[data-prog-tab="photos"]'], target: '[data-prog-tab="photos"]', title: 'Photos', text: 'Front, side and back photos, kept by date so you can compare. The first and latest front photo also show on Overview.' },
   ] },
   { id: 'spend', title: 'Spend', about: 'Receipts, pantry and shopping list', steps: [
     { tab: 'receipts', target: '[data-tour="spend-tabs"]', title: 'Three views', text: 'Receipts, your pantry, and the shopping list.' },
@@ -32831,32 +32922,200 @@ function TapeTrend({ entries }) {
   );
 }
 
-function BodyView() {
-  const [subtab, setSubtab] = useState('scans');
-
+// Which folded groups are open on Progress. Remembered, so the tab stays how you left it.
+function useProgFolds() {
+  const [folds, setFolds] = useState({});
+  useEffect(() => { let on = true; storage.get('ui:progFolds').then((v) => { if (on && v && typeof v === 'object') setFolds(v); }).catch(() => {}); return () => { on = false; }; }, []);
+  const toggle = (id, def) => setFolds((f) => { const next = { ...f, [id]: !(f[id] ?? def) }; storage.set('ui:progFolds', next); return next; });
+  return [(id, def = false) => folds[id] ?? def, toggle];
+}
+function ProgFold({ id, title, sub, open, onToggle, children }) {
   return (
-    <div>
-      <div className="flex gap-1 mb-4 bg-stone-900 border border-stone-800 rounded-lg p-1" data-tour="prog-tabs">
-        {[
-          { id: 'scans', label: 'InBody scans' },
-          { id: 'measurements', label: 'Weight & tape' },
-          { id: 'photos', label: 'Photos' },
-        ].map((s) => (
-          <button
-            key={s.id}
-            data-prog-tab={s.id}
-            aria-selected={subtab === s.id}
-            onClick={() => setSubtab(s.id)}
-            className={`flex-1 mono text-[11px] py-2 rounded-md transition-colors ${
-              subtab === s.id ? 'bg-stone-800 text-amber-400' : 'text-stone-500'
-            }`}
-          >
-            {s.label}
+    <div className="mb-3" data-prog-fold={id} data-open={open ? '1' : '0'}>
+      <button onClick={onToggle} aria-expanded={open} className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left bg-stone-900 border border-stone-800 rounded-xl">
+        <span className="min-w-0"><span className="block text-sm font-semibold text-stone-100">{title}</span>{sub && <span className="block text-[11px] text-stone-500 truncate">{sub}</span>}</span>
+        <ChevronDown size={16} className={`shrink-0 text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
+// Readings over time, placed by date, with a fitted line. Shared by Overview and Weight.
+function ProgChart({ series, unit = 'lb', title = 'Weight' }) {
+  const todayStr = today();
+  const spanAll = series.length ? progDays(series[0].date, todayStr) : 0;
+  const [range, setRange] = useState(null);
+  const eff = range ?? (spanAll > 100 ? 90 : 0);
+  const c = progChart(series, todayStr, eff) || progChart(series, todayStr, 0);
+  if (!c) return null;
+  const W = 320, H = 132, L = 6, R = 6, T = 10, B = 10;
+  const px = (x) => L + x * (W - L - R), py = (y) => H - B - y * (H - T - B);
+  const last = c.pts[c.pts.length - 1];
+  return (
+    <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-prog-chart>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">{title}</div>
+        {spanAll > 35 && (
+          <div className="flex gap-1" role="radiogroup" aria-label="How far back">
+            {[[30, '1M'], [90, '3M'], [0, 'All']].filter(([d]) => !d || spanAll > d).map(([d, l]) => (
+              <button key={d} role="radio" aria-checked={eff === d} onClick={() => setRange(d)} data-prog-range={d}
+                className={`mono text-[11px] px-2.5 py-1 rounded-md ${eff === d ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{l}</button>
+            ))}
+          </div>
+        )}
+      </div>
+      {c.pts.length < 2 ? (
+        <div className="text-[12px] text-stone-500 py-6 text-center">One reading so far: {last.value} {unit} on {fmtDate(last.date)}. The line appears with the next one.</div>
+      ) : (
+        <>
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={`${title} from ${fmtDate(c.from)} to ${fmtDate(c.to)}: ${c.pts[0].value} to ${last.value} ${unit}`}>
+            <line x1={L} x2={W - R} y1={py(0)} y2={py(0)} className="text-stone-800" stroke="currentColor" strokeWidth="1" />
+            <polyline points={c.pts.map((q) => `${px(q.x)},${py(q.y)}`).join(' ')} fill="none" className="text-stone-600" stroke="currentColor" strokeWidth="1" />
+            {c.fit && <line x1={px(0)} y1={py(c.fit[0])} x2={px(1)} y2={py(c.fit[1])} className="text-amber-400" stroke="currentColor" strokeWidth="2" strokeLinecap="round" data-prog-fit />}
+            {c.pts.map((q, i) => <circle key={q.date} cx={px(q.x)} cy={py(q.y)} r={i === c.pts.length - 1 ? 3.5 : 2} className={i === c.pts.length - 1 ? 'text-stone-100' : 'text-stone-500'} fill="currentColor" />)}
+          </svg>
+          <div className="flex justify-between text-[11px] mono text-stone-500 mt-1 tabular">
+            <span>{fmtDate(c.from)} · {c.pts[0].value} {unit}</span>
+            <span>{fmtDate(c.to)} · <span className="text-stone-200">{last.value} {unit}</span></span>
+          </div>
+          <div className="text-[11px] text-stone-600 mt-1">{c.pts.length} readings, placed by date. Low {c.lo}, high {c.hi}.{c.fit ? ' The bold line is the overall direction.' : ''}</div>
+        </>
+      )}
+    </div>
+  );
+}
+const PROG_PACE = {
+  on: ['text-emerald-400', (g, r) => `${g.losing ? 'Losing' : 'Gaining'} ${r} lb a week over the last 4 weeks${g.lo > 0 ? `, inside your goal pace of ${g.lo} to ${g.hi}` : ''}.`],
+  slow: ['text-stone-300', (g, r) => `Losing ${r} lb a week over the last 4 weeks. Your goal pace is ${g.lo} to ${g.hi}.`],
+  fast: ['text-amber-300', (g, r) => `Losing ${r} lb a week over the last 4 weeks, faster than your goal pace of ${g.lo} to ${g.hi}.`],
+  flat: ['text-stone-300', () => 'Holding steady over the last 4 weeks.'],
+  away: ['text-rose-400', (g, r) => `${g.losing ? 'Up' : 'Down'} ${r} lb a week over the last 4 weeks, away from your target.`],
+};
+// Overview: the answer first. Goal and pace, one chart, what has changed, then where to log.
+function ProgressOverview({ go }) {
+  const goals = useGoals();
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let on = true;
+    (async () => {
+      const body = [], scans = [];
+      for (const k of await storage.list('body:')) { const b = await storage.get(k); if (b && typeof b === 'object') body.push(b); }
+      for (const k of await storage.list('scan:')) { const sc = await storage.get(k); if (sc && typeof sc === 'object') scans.push(sc); }
+      let pick = null, shots = [];
+      try {
+        pick = progPhotoPick(await storage.list('photo:'));
+        if (pick) shots = (await Promise.all([pick.first, pick.last].filter(Boolean).map((x) => storage.get(x.key)))).filter((x) => x?.dataUrl);
+      } catch { /* photos are a nice-to-have here */ }
+      if (on) setData({ body, scans, pick, shots });
+    })().catch(() => { if (on) setData({ body: [], scans: [], pick: null, shots: [] }); });
+    return () => { on = false; };
+  }, []);
+  if (!data) return <div className="text-[12px] text-stone-500 py-8 text-center">Loading…</div>;
+  const todayStr = today();
+  const weight = progSeries(data.body, data.scans, 'weight');
+  const latest = weight[weight.length - 1] || null;
+  const trend = progTrend(weight, todayStr);
+  const g = progGoal(goals, latest?.value, trend, todayStr, addDays);
+  const lastScan = data.scans.map((x) => x.date).filter(Boolean).sort().pop() || null;
+  const lastShot = data.pick ? (data.pick.last || data.pick.first).date : null;
+  const tiles = [
+    { id: 'weight', label: 'Weight', unit: 'lb', ch: progChange(weight), good: g ? (g.losing ? -1 : 1) : -1, to: 'measurements', none: 'No weigh-ins yet' },
+    { id: 'bf', label: 'Body fat', unit: '%', ch: progChange(progSeries(data.body, data.scans, 'bf')), good: -1, to: 'scans', none: 'Comes from a scan' },
+    { id: 'smm', label: 'Muscle', unit: 'lb', ch: progChange(progSeries([], data.scans, 'smm')), good: 1, to: 'scans', none: 'Comes from a scan' },
+    { id: 'waist', label: 'Waist', unit: 'in', ch: progChange(progSeries(data.body, [], 'waist')), good: -1, to: 'measurements', none: 'Add a tape measure' },
+  ];
+  const pace = g?.pace ? PROG_PACE[g.pace] : null;
+  return (
+    <div data-prog-overview>
+      <div className="bg-gradient-to-br from-amber-400/10 via-stone-900 to-stone-900 border border-stone-800 rounded-xl p-5 mb-3" data-prog-goal={g?.pace || (g?.reached ? 'reached' : 'none')}>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Now</div>
+          {latest && <div className="text-[11px] mono text-stone-500">{fmtDate(latest.date)} · {progAgo(latest.date, todayStr)}{latest.from === 'scan' ? ' · from a scan' : ''}</div>}
+        </div>
+        <div className="flex items-baseline gap-2 mt-1">
+          <div className="display text-5xl font-semibold tabular">{latest ? latest.value.toFixed(1) : '—'}</div>
+          <div className="text-stone-500 mono text-sm">lb</div>
+        </div>
+        {g ? (
+          <div className="mt-4">
+            <div className="flex justify-between text-[11px] uppercase tracking-wider mono text-stone-500 mb-1.5"><span>{g.baseline} start</span><span>{g.target} target</span></div>
+            <div className="h-2 bg-stone-800 rounded-full overflow-hidden"><div className="h-full bg-amber-400 transition-all" style={{ width: `${g.pct}%` }} /></div>
+            <div className="text-[13px] text-stone-200 mt-2 tabular">{g.reached ? 'Target reached.' : <><span className="font-semibold">{g.pct}%</span> of the way · <span className="font-semibold">{g.toGo} lb</span> to go</>}</div>
+            {pace && <div className={`text-[12px] mt-1.5 leading-snug ${pace[0]}`} data-prog-pace={g.pace}>{pace[1](g, Math.abs(g.toward).toFixed(1))}</div>}
+            {g.eta && <div className="text-[12px] text-stone-400 mt-0.5" data-prog-eta>At this pace you reach {g.target} lb around {fmtDateLong(g.eta)}.</div>}
+            {!g.reached && !trend.ready && <div className="text-[12px] text-stone-500 mt-1.5 leading-snug" data-prog-pace="wait">Your pace shows once there are 3 weigh-ins spread over a week in the last 4 weeks. You have {trend.n}.</div>}
+          </div>
+        ) : <div className="text-[12px] text-stone-500 mt-3">Set a baseline and target weight in Settings → Body and goals to see how far along you are.</div>}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 mb-4" data-prog-log>
+        {[['measurements', 'Weigh-in', latest?.from === 'log' ? latest.date : (data.body.map((b) => b.date).filter(Boolean).sort().pop() || null), true], ['scans', 'Scan', lastScan, false], ['photos', 'Photo', lastShot, false]].map(([to, label, when, main]) => (
+          <button key={to} onClick={() => go(to, true)} data-prog-log-btn={to}
+            className={`rounded-xl py-2.5 px-2 text-center ${main ? 'bg-amber-400 text-stone-950' : 'bg-stone-900 border border-stone-800 text-stone-200'}`}>
+            <span className="flex items-center justify-center gap-1 text-sm font-semibold"><Plus size={14} />{label}</span>
+            <span className={`block text-[10px] mono mt-0.5 ${main ? 'text-stone-800' : 'text-stone-500'}`}>{when ? progAgo(when, todayStr) : 'none yet'}</span>
           </button>
         ))}
       </div>
-      {subtab === 'measurements' && <MeasurementsView />}
-      {subtab === 'scans' && <ScansView />}
+
+      {weight.length > 0 && <ProgChart series={weight} />}
+
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Since you started</div>
+      <div className="grid grid-cols-2 gap-2 mb-4" data-prog-tiles>
+        {tiles.map((t) => {
+          const d = t.ch?.delta || 0;
+          const tone = !t.ch || t.ch.n < 2 || d === 0 ? 'text-stone-500' : Math.sign(d) === t.good ? 'text-emerald-400' : 'text-rose-400';
+          return (
+            <button key={t.id} onClick={() => go(t.to)} data-prog-tile={t.id} className="bg-stone-900 border border-stone-800 rounded-xl p-3 text-left flex flex-col justify-start min-h-[84px]">
+              <div className="text-[11px] uppercase tracking-wider mono text-stone-500">{t.label}</div>
+              {t.ch ? (
+                <>
+                  <div className="flex items-baseline gap-1.5 mt-0.5"><span className="display text-2xl font-semibold tabular">{Math.round(t.ch.last * 10) / 10}</span><span className="text-[11px] mono text-stone-500">{t.unit}</span></div>
+                  {t.ch.n >= 2
+                    ? <div className={`text-[11px] mono tabular mt-0.5 flex items-center gap-0.5 ${tone}`}>{d > 0 ? <ArrowUp size={10} /> : d < 0 ? <ArrowDown size={10} /> : null}{d === 0 ? 'no change' : `${Math.abs(d).toFixed(1)} ${t.unit}`}<span className="text-stone-500 ml-1">since {fmtDate(t.ch.since)}</span></div>
+                    : <div className="text-[11px] mono text-stone-500 mt-0.5">one reading, {fmtDate(t.ch.at)}</div>}
+                </>
+              ) : <div className="text-[12px] text-stone-500 mt-1.5">{t.none}</div>}
+            </button>
+          );
+        })}
+      </div>
+
+      <button onClick={() => go('photos')} className="w-full bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4 text-left" data-prog-photos={data.shots.length}>
+        <div className="flex items-center justify-between mb-2"><span className="text-[11px] uppercase tracking-wider mono text-stone-500">Photos</span><ChevronRight size={14} className="text-stone-600" /></div>
+        {data.shots.length === 0 ? <div className="text-[12px] text-stone-500">No photos yet. A front photo every couple of weeks shows what the scale does not.</div> : (
+          <div className="grid grid-cols-2 gap-2">
+            {data.shots.map((ph, k) => (
+              <div key={ph.id || k} className="min-w-0">
+                <img src={ph.dataUrl} alt={`${ph.angle} photo, ${fmtDate(ph.date)}`} className="w-full h-44 object-cover rounded-lg" />
+                <div className="text-[11px] mono text-stone-500 mt-1">{data.shots.length === 2 ? (k === 0 ? 'First · ' : 'Latest · ') : ''}{fmtDate(ph.date)}</div>
+              </div>
+            ))}
+            {data.shots.length === 1 && <div className="flex items-center text-[12px] text-stone-500 leading-snug">One photo so far. The next one on another day sits here, side by side.</div>}
+          </div>
+        )}
+      </button>
+    </div>
+  );
+}
+
+const PROG_SECTIONS = [['overview', 'Overview'], ['measurements', 'Weight'], ['scans', 'Scans'], ['photos', 'Photos']];
+function BodyView() {
+  // Always opens on Overview: it is the answer to "how am I doing". `add` opens that section's add form.
+  const [view, setView] = useState({ sec: 'overview', add: false, n: 0 });
+  const go = (sec, add = false) => { setView((v) => ({ sec, add, n: v.n + 1 })); try { window.scrollTo(0, 0); } catch {} };
+  const subtab = view.sec;
+  return (
+    <div>
+      <div className="ios-seg mb-4" role="tablist" aria-label="Progress sections" data-tour="prog-tabs">
+        {PROG_SECTIONS.map(([id, label]) => (
+          <button key={id} role="tab" data-prog-tab={id} aria-selected={subtab === id} onClick={() => go(id)}
+            className={`ios-seg-item ${subtab === id ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>{label}</button>
+        ))}
+      </div>
+      {subtab === 'overview' && <ProgressOverview go={go} />}
+      {subtab === 'measurements' && <MeasurementsView key={view.n} openAdd={view.add} />}
+      {subtab === 'scans' && <ScansView key={view.n} openAdd={view.add} />}
       {subtab === 'photos' && <PhotosView />}
     </div>
   );
@@ -33164,11 +33423,11 @@ function HealthImportPanel({ onDone, onClose }) {
   );
 }
 
-function MeasurementsView() {
+function MeasurementsView({ openAdd = false }) {
   const goals = useGoals();
   const [showHealth, setShowHealth] = useState(false);
   const [entries, setEntries] = useState([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(!!openAdd);
   const [form, setForm] = useState({
     date: today(), weight: '', bf: '', neck: '', chest: '', waist: '', hips: '', arm: '', thigh: '',
   });
@@ -33264,41 +33523,9 @@ function MeasurementsView() {
   const latest = [...entries].reverse().find((e) => e.weight > 0) || entries[entries.length - 1];
   const baseline = goals.baseline;
   const target = goals.target;
-  const rawPct = latest?.weight > 0 && baseline !== target ? ((baseline - latest.weight) / (baseline - target)) * 100 : 0;
-  const progressPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
-
-  // 7-day rolling average
-  const trend = useMemo(() => {
-    return entries.map((e, i) => {
-      const window = entries.slice(Math.max(0, i - 6), i + 1).filter((x) => x.weight);
-      const avg = window.reduce((s, x) => s + x.weight, 0) / window.length;
-      return { ...e, avg };
-    });
-  }, [entries]);
 
   return (
     <div>
-      <div className="bg-gradient-to-br from-amber-400/10 via-stone-900 to-stone-900 border border-stone-800 rounded-xl p-5 mb-5">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1">Current</div>
-        <div className="flex items-baseline gap-3">
-          <div className="display text-5xl font-semibold tabular">{latest?.weight?.toFixed(1) || '—'}</div>
-          <div className="text-stone-500 mono text-sm">lbs</div>
-          {latest?.bf && <div className="text-stone-400 mono text-sm ml-2">· {latest.bf}% BF</div>}
-        </div>
-        <div className="mt-4">
-          <div className="flex justify-between text-[11px] uppercase tracking-wider mono text-stone-500 mb-1.5">
-            <span>{baseline} lb · baseline</span>
-            <span>{target} lb · target</span>
-          </div>
-          <div className="h-1.5 bg-stone-800 rounded-full overflow-hidden">
-            <div className="h-full bg-amber-400 transition-all" style={{ width: `${progressPct}%` }} />
-          </div>
-          <div className="text-xs mono text-stone-400 mt-1.5 tabular">
-            {progressPct.toFixed(0)}% to goal · {latest?.weight > 0 ? (latest.weight - target).toFixed(1) : (baseline - target).toFixed(1)} lb to go
-          </div>
-        </div>
-      </div>
-
       {/* Logging comes first: it is what this tab is opened for most */}
       <div className="grid grid-cols-2 gap-2 mb-4" data-measure-actions>
         <button onClick={() => { setShowAdd(!showAdd); setShowHealth(false); }} data-measure-add className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Plus size={15} /> Add entry</button>
@@ -33325,11 +33552,10 @@ function MeasurementsView() {
         </div>
       )}
 
-      {/* TDEE — real maintenance calories back-calculated from logged data */}
-      <TDEEPanel />
+      {/* The chart first, then tape, then the checkpoints */}
+      {entries.length > 0 && <ProgChart series={progSeries(entries, [], 'weight')} />}
 
-      {/* Composition projection — where you'll be at 4/8/12 weeks if rate holds */}
-      <CompositionProjection />
+      <TapeTrend entries={entries} />
 
       {/* Milestones */}
       <div className="mb-5">
@@ -33349,10 +33575,11 @@ function MeasurementsView() {
         ))}
       </div>
 
-      {/* Chart */}
-      {trend.length > 1 && <WeightChart data={trend} />}
+      {/* TDEE — real maintenance calories back-calculated from logged data */}
+      <TDEEPanel />
 
-      <TapeTrend entries={entries} />
+      {/* Composition projection — where you'll be at 4/8/12 weeks if rate holds */}
+      <CompositionProjection />
 
       {/* Entries list */}
       <div className="flex items-center justify-between mb-2 mt-5">
@@ -33446,49 +33673,14 @@ function LabeledInput({ label, type = 'text', value, onChange, placeholder }) {
   );
 }
 
-function WeightChart({ data }) {
-  if (data.length === 0) return null;
-  const weights = data.map((d) => d.weight).filter(Boolean);
-  const min = Math.min(...weights) - 1;
-  const max = Math.max(...weights) + 1;
-  const range = max - min || 1;
-  const W = 320, H = 120, P = 8;
-
-  const points = data.map((d, i) => {
-    const x = P + (i / (data.length - 1 || 1)) * (W - P * 2);
-    const y = H - P - ((d.weight - min) / range) * (H - P * 2);
-    return { x, y, ...d };
-  });
-  const trendPoints = data.map((d, i) => {
-    const x = P + (i / (data.length - 1 || 1)) * (W - P * 2);
-    const y = H - P - ((d.avg - min) / range) * (H - P * 2);
-    return `${x},${y}`;
-  }).join(' ');
-
-  return (
-    <div className="bg-stone-900 border border-stone-800 rounded-lg p-4 mb-5">
-      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">Weight Trend · 7-day avg</div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
-        <polyline points={trendPoints} fill="none" stroke="#fbbf24" strokeWidth="1.5" />
-        {points.map((p, i) => (
-          <circle key={i} cx={p.x} cy={p.y} r="2" fill="#8E8E93" />
-        ))}
-      </svg>
-      <div className="flex justify-between text-[11px] mono text-stone-600 mt-1 tabular">
-        <span>{max.toFixed(0)} lb</span>
-        <span>{min.toFixed(0)} lb</span>
-      </div>
-    </div>
-  );
-}
-
 // ============================================================================
 // INBODY SCANS VIEW
 // ============================================================================
 
-function ScansView() {
+function ScansView({ openAdd = false }) {
   const [scans, setScans] = useState([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(!!openAdd);
+  const [foldOpen, toggleFold] = useProgFolds();
   const [editingScan, setEditingScan] = useState(null);
   const [viewingPhoto, setViewingPhoto] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -33808,6 +34000,7 @@ IMPORTANT:
     }
     setForm(f);
     setShowAdd(true);
+    try { window.scrollTo(0, 0); } catch {} // the form sits at the top
   };
 
   const deleteScan = async (key, scanId) => {
@@ -33869,90 +34062,10 @@ IMPORTANT:
 
   return (
     <div>
-      <MacroSuggestionCard key={scans.length} />
-      {/* Latest metrics — each metric falls back to its most recent known value */}
-      {latest && (() => {
-        const recentSmm = mostRecentWith(scans, ['smm']);
-        const recentBf = mostRecentWith(scans, ['bf']);
-        const recentVf = mostRecentWith(scans, ['visceralFat']);
-        // For each metric, compute delta if we have a prior reading
-        const priorOf = (field, currentScan) => {
-          if (!currentScan) return null;
-          for (let i = scans.indexOf(currentScan) - 1; i >= 0; i--) {
-            if (scans[i][field] != null) return scans[i][field];
-          }
-          return null;
-        };
-        const priorWeight = priorOf('weight', latest);
-        const priorSmm = priorOf('smm', recentSmm);
-        const priorBf = priorOf('bf', recentBf);
-        const priorVf = priorOf('visceralFat', recentVf);
-        return (
-          <div className="bg-gradient-to-br from-amber-400/10 via-stone-900 to-stone-900 border border-stone-800 rounded-xl p-5 mb-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Latest Metrics</div>
-              <div className="text-[11px] mono text-stone-400">{fmtDateLong(latest.date)}</div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <ScanMetric label="Weight" value={latest.weight} unit="lb"
-                delta={priorWeight != null ? latest.weight - priorWeight : null}
-                positiveIsGood={false}
-                staleDate={null} />
-              <ScanMetric label="Skeletal Muscle" value={recentSmm?.smm} unit="lb"
-                delta={priorSmm != null && recentSmm ? recentSmm.smm - priorSmm : null}
-                positiveIsGood={true}
-                staleDate={recentSmm && recentSmm.id !== latest.id ? recentSmm.date : null} />
-              <ScanMetric label="Body Fat" value={recentBf?.bf} unit="%"
-                delta={priorBf != null && recentBf ? recentBf.bf - priorBf : null}
-                positiveIsGood={false}
-                staleDate={recentBf && recentBf.id !== latest.id ? recentBf.date : null} />
-              <ScanMetric label="Visceral Fat" value={recentVf?.visceralFat} unit=""
-                delta={priorVf != null && recentVf ? recentVf.visceralFat - priorVf : null}
-                positiveIsGood={false}
-                staleDate={recentVf && recentVf.id !== latest.id ? recentVf.date : null} />
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Scrubber — only shows when 2+ scans */}
-      <ScanScrubber scans={scans} selectedIndex={scrubIndex} onChange={setScrubIndex} />
-
-      {/* Visualizations — use scrubbed scan, with field-level fallback for partial scans */}
-      {(() => {
-        const upToScrub = scans.slice(0, scrubIndex + 1);
-        const donutScan = mostRecentWith(upToScrub, ['totalBodyWater', 'dryLeanMass', 'bodyFatMass', 'weight']);
-        const segScan = mostRecentWith(upToScrub, ['leanLeftArm', 'leanRightArm', 'leanTrunk', 'leanLeftLeg', 'leanRightLeg']);
-        const symScan = mostRecentWith(upToScrub, ['leanLeftArm', 'leanRightArm']);
-        const vfScan = mostRecentWith(upToScrub, ['visceralFat']);
-        const bmiScan = mostRecentWith(upToScrub, ['bmi', 'bf']);
-        return (
-          <>
-            <BodyCompositionDonut scan={donutScan} />
-            <SegmentalBodyDiagram scan={segScan} />
-            <SymmetryCallouts scan={symScan} />
-            <VisceralFatGauge scan={vfScan} />
-            <BMIDial scan={bmiScan} />
-            <BiomarkerGlossary />
-          </>
-        );
-      })()}
-      {scans.length >= 2 && <RecompTrendChart scans={scans} />}
-
-      {/* Charts */}
-      {scans.length >= 2 && <ScanMetricsChart scans={scans} />}
-
-      {/* Add button */}
-      <div className="flex items-center justify-between mb-2 mt-5">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">All Scans · {scans.length}</div>
-        <button
-          onClick={() => { resetForm(); setShowAdd(true); }}
-          className="text-xs mono text-amber-400 flex items-center gap-1 hover:text-amber-300"
-        >
-          <Plus size={12} /> New scan
-        </button>
-      </div>
-
+      {/* Adding a scan comes first */}
+      {!showAdd && (
+        <button onClick={() => { resetForm(); setShowAdd(true); }} data-scan-add className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5 mb-4"><Plus size={15} /> New scan</button>
+      )}
       {/* Add/Edit form */}
       {showAdd && (
         <div className="bg-stone-900 border border-stone-800 rounded-lg p-4 mb-3">
@@ -34103,6 +34216,93 @@ IMPORTANT:
           </button>
         </div>
       )}
+
+      <MacroSuggestionCard key={scans.length} />
+      {/* Latest metrics — each metric falls back to its most recent known value */}
+      {latest && (() => {
+        const recentSmm = mostRecentWith(scans, ['smm']);
+        const recentBf = mostRecentWith(scans, ['bf']);
+        const recentVf = mostRecentWith(scans, ['visceralFat']);
+        // For each metric, compute delta if we have a prior reading
+        const priorOf = (field, currentScan) => {
+          if (!currentScan) return null;
+          for (let i = scans.indexOf(currentScan) - 1; i >= 0; i--) {
+            if (scans[i][field] != null) return scans[i][field];
+          }
+          return null;
+        };
+        const priorWeight = priorOf('weight', latest);
+        const priorSmm = priorOf('smm', recentSmm);
+        const priorBf = priorOf('bf', recentBf);
+        const priorVf = priorOf('visceralFat', recentVf);
+        return (
+          <div className="bg-gradient-to-br from-amber-400/10 via-stone-900 to-stone-900 border border-stone-800 rounded-xl p-5 mb-4">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Latest Metrics</div>
+              <div className="text-[11px] mono text-stone-400">{fmtDateLong(latest.date)}</div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <ScanMetric label="Weight" value={latest.weight} unit="lb"
+                delta={priorWeight != null ? latest.weight - priorWeight : null}
+                positiveIsGood={false}
+                staleDate={null} />
+              <ScanMetric label="Skeletal Muscle" value={recentSmm?.smm} unit="lb"
+                delta={priorSmm != null && recentSmm ? recentSmm.smm - priorSmm : null}
+                positiveIsGood={true}
+                staleDate={recentSmm && recentSmm.id !== latest.id ? recentSmm.date : null} />
+              <ScanMetric label="Body Fat" value={recentBf?.bf} unit="%"
+                delta={priorBf != null && recentBf ? recentBf.bf - priorBf : null}
+                positiveIsGood={false}
+                staleDate={recentBf && recentBf.id !== latest.id ? recentBf.date : null} />
+              <ScanMetric label="Visceral Fat" value={recentVf?.visceralFat} unit=""
+                delta={priorVf != null && recentVf ? recentVf.visceralFat - priorVf : null}
+                positiveIsGood={false}
+                staleDate={recentVf && recentVf.id !== latest.id ? recentVf.date : null} />
+            </div>
+          </div>
+        );
+      })()}
+
+      {scans.length >= 2 && (
+        <ProgFold id="trends" title="Trends" sub="How your scans have moved over time" open={foldOpen('trends', true)} onToggle={() => toggleFold('trends', true)}>
+          <RecompTrendChart scans={scans} />
+          <ScanMetricsChart scans={scans} />
+        </ProgFold>
+      )}
+
+      {/* Scrubber — only shows when 2+ scans. It picks the scan the groups below draw. */}
+      <ScanScrubber scans={scans} selectedIndex={scrubIndex} onChange={setScrubIndex} />
+
+      {/* Visualizations — use scrubbed scan, with field-level fallback for partial scans */}
+      {(() => {
+        const upToScrub = scans.slice(0, scrubIndex + 1);
+        const donutScan = mostRecentWith(upToScrub, ['totalBodyWater', 'dryLeanMass', 'bodyFatMass', 'weight']);
+        const segScan = mostRecentWith(upToScrub, ['leanLeftArm', 'leanRightArm', 'leanTrunk', 'leanLeftLeg', 'leanRightLeg']);
+        const symScan = mostRecentWith(upToScrub, ['leanLeftArm', 'leanRightArm']);
+        const vfScan = mostRecentWith(upToScrub, ['visceralFat']);
+        const bmiScan = mostRecentWith(upToScrub, ['bmi', 'bf']);
+        return (
+          <>
+            {donutScan && (
+              <ProgFold id="comp" title="Body composition" sub="Water, lean mass and fat" open={foldOpen('comp')} onToggle={() => toggleFold('comp')}>
+                <BodyCompositionDonut scan={donutScan} />
+              </ProgFold>
+            )}
+            {(segScan || symScan) && (
+              <ProgFold id="seg" title="Arms, legs and trunk" sub="Lean mass by body part, left against right" open={foldOpen('seg')} onToggle={() => toggleFold('seg')}>
+                <SegmentalBodyDiagram scan={segScan} />
+                <SymmetryCallouts scan={symScan} />
+              </ProgFold>
+            )}
+            <ProgFold id="health" title="Health markers" sub="Visceral fat, BMI and what the numbers mean" open={foldOpen('health')} onToggle={() => toggleFold('health')}>
+              <VisceralFatGauge scan={vfScan} />
+              <BMIDial scan={bmiScan} />
+              <BiomarkerGlossary />
+            </ProgFold>
+          </>
+        );
+      })()}
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2 mt-5">All scans · {scans.length}</div>
 
       {/* Scans list */}
       <div className="space-y-2">
