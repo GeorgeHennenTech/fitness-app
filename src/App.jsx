@@ -22067,61 +22067,64 @@ const TOUR_CHAPTERS = [
     { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-tour="day-sections"]', title: 'Three parts', text: 'Today is the day itself. Goals & notes and Routines & rules are where you set it up. They have their own lesson.' },
     { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-head]', title: 'Which day', text: 'The arrows move between days. Under the date is the routine that day uses and its workout. The pencil opens that routine to edit it.' },
     { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-wake]', title: 'Wake up', text: 'Tap this when you get up. It asks a quick check-in (sleep, energy) and starts the day\'s times from when you actually woke.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-list]', title: 'Your routine', text: 'Each row is one thing to do, in order, with its time. Tap the circle when it is done. Tap the row to see its steps, swap it for something else, skip it or change its time.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-late]', title: 'Running late', text: 'Behind? This pushes the rest of the day back by however many minutes you pick, and you can undo it.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-kind="free"]', title: 'Free time', text: 'A free block suggests what to do with it: to-dos and goals that fit the time and your energy. Pick one and it counts toward that goal.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-list]', title: 'Your routine', text: 'Each row is one thing to do, in order, with its time. Tap the box on its left when it is done. Tap the row to see its steps, swap it for something else, skip it or change its time.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-late]', title: 'Running late', text: 'Behind? The hourglass pushes the rest of the day back by 10, 15 or 30 minutes, and you can undo it.', miss: 'It only shows on today. Use the arrows at the top to go back to today.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-kind="free"]', title: 'Free time', text: 'A free block suggests what to do with it: to-dos and goals that fit the time and your energy. Pick one and it is listed on the block. A goal tracked by time gets the minutes added.', miss: 'This day has no free-time block left to show. Add one to a routine in Routines & rules.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], target: '[data-day-todos="open"]', title: 'To-dos', text: 'They sit folded under your routine until you tap them. Type one and add it. Star what matters most. Each can have an area, a place, a size and a due date. The switch at the top regroups them.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], target: '[data-day-review-open]', title: 'Weekly review', text: 'Once a week, walk through what got done, what is coming up and what has gone stale. It saves each review, with charts of your trends.' },
   ] },
   { id: 'plan', title: 'Goals, notes and routines', about: 'Setting up what your days are made of', steps: [
-    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="notes"]'], target: '[data-day-gn="notes"]', title: 'Notes', text: 'Things to keep in mind. A note can stay for good, or show on Today only at a set time or until a date.' },
+    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="notes"]'], target: '[data-day-gn="notes"]', title: 'Notes', text: 'Things to keep in mind. A note can stay for good, show for today only, until a date, or until you tick it. It can also remind you at a set time.' },
     { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goal-open]', title: 'Add a goal', text: 'Give it a life area and pick how to track it: money saved, a number, a habit, time put in, or a list of steps.' },
     { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goals]', title: 'Your goals', text: 'Each goal shows how far along it is and its next step. The next step can become a to-do, and ticking that to-do moves the goal on.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-tpl-back]', '[data-day-rsec="routines"]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open it and change its items. Inside, items fold under headings so it stays short.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-tpl-back]', '[data-day-rsec="routines"]'], target: '[data-day-week]', title: 'Your week', text: 'Which routine each day uses. With more than one routine, tap a day to change it.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open it and change its items. In a long routine, items fold under headings so it stays short.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-week]', title: 'Your week', text: 'Which routine each day uses. With more than one routine, tap a day to change it.' },
     { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="rules"]'], target: '[data-day-rules]', title: 'Rules', text: 'Rules change Today on their own. For example: if the workout moves later, show a snack before it. Each has an on/off switch.' },
     { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="settings"]'], target: '[data-day-reminders]', title: 'Reminders', text: 'Turn on notifications before each item. The badge says whether they are on. Below are how Today looks and your own item types.' },
   ] },
   { id: 'workout', title: 'Workout', about: 'Logging a session and what the notes mean', steps: [
     { tab: 'today', target: '[data-tour="wk-date"]', title: 'Which date', text: 'The arrows move between dates. Past days keep what you logged, so you can look back or fill one in.' },
     { tab: 'today', target: '[data-tour="wk-days"]', title: 'Your plan\'s days', text: 'The days of your training plan. Tap one to jump to the date it falls on.' },
-    { tab: 'today', target: '[data-skip]', title: 'Can\'t train', text: 'If today is not happening, this moves the session forward instead of losing it. You can undo it.' },
-    { tab: 'today', target: '[data-tour="wk-block"]', title: 'The session', text: 'A session is split into blocks, with the exercises in the order to do them.' },
-    { tab: 'today', target: '[data-tour="wk-exercise"]', title: 'An exercise', text: 'Tap it to open. You get what you did last time, what to aim for today, a form guide and a row per set for weight and reps. The circle ticks the whole exercise.' },
+    { tab: 'today', target: '[data-skip]', title: 'Can\'t train', text: 'If today is not happening, this moves the session forward instead of losing it. You can undo it.', miss: 'It shows on a training day with nothing logged yet. This day is a rest day, already has sets logged, or was already moved.' },
+    { tab: 'today', target: '[data-tour="wk-block"]', title: 'The session', text: 'A session is split into blocks, with the exercises in the order to do them.', miss: 'This day has no session to show. It is a rest day, or the session was moved.' },
+    { tab: 'today', target: '[data-tour="wk-exercise"]', title: 'An exercise', text: 'Tap it to open. You get what you did last time, what to aim for today, a form guide and a row per set for weight and reps. The circle ticks the whole exercise.', miss: 'There is no lift with sets to log on this day. Pick a lifting day from the row of days at the top.' },
+    { tab: 'today', go: ['[data-wk-ex-toggle]'], target: '[data-wk-aim]', title: 'What to aim for', text: 'Inside an open exercise, this box comes first. It shows what you lifted last time and the weight to use today, with the reason. Fill puts that weight into the set rows. The first time you do a lift, it says how to find a starting weight.', miss: 'There is no lift with sets to log on this day, so there is no exercise to open. Pick a lifting day from the row of days at the top.' },
+    { tab: 'today', go: ['[data-wk-ex-toggle]'], target: '[data-wk-set="0"]', title: 'Log a set', text: 'One row per set. Type the weight and the reps you got. Entering reps starts the rest timer. A green tick shows when you reach the top of the rep range.', miss: 'There is no lift with sets to log on this day. Pick a lifting day from the row of days at the top.' },
+    { tab: 'today', go: ['[data-wk-ex-toggle]'], target: '[data-wk-rest]', title: 'Rest timer', text: 'Starts the rest countdown yourself, at any time. You set how long it runs in Settings, under Preferences.', miss: 'There is no lift with sets to log on this day. Pick a lifting day from the row of days at the top.' },
     { tab: 'today', target: '[data-tour="wk-extras"]', title: 'Further down', text: 'Below the session: how your lifts rank, a map of the muscles you have trained, and the program coach.' },
   ] },
   { id: 'food', title: 'Food', about: 'Logging meals and reading your targets', steps: [
     { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Calories, protein, carbs and fat so far, against today\'s targets. The targets come from Settings and change with the kind of day (lift, cardio or rest).' },
-    { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.' },
+    { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
     { tab: 'food', target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
-    { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'The meal tree: the rest of today\'s meals, each sized to fit your targets. Tap I ate this on a meal to log it. The two Meal tree lessons go through it.' },
+    { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'The meal tree: the rest of today\'s meals, each sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods.' },
-    { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Micronutrients from what you logged. The ones furthest from target show first.' },
+    { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Vitamins, minerals and other micronutrients from what you logged. The ones you are lowest on show first.' },
   ] },
   { id: 'meals', title: 'Meal tree', about: 'How the day\'s meals are planned and sized', steps: [
     { tab: 'food', title: 'What the meal tree is', text: 'The meal plan on Food is a tree. It lays out the rest of today\'s meals and sizes each one so the day lands inside your calories and macros. Eat something different and the meals still to come re-size to make up for it.' },
     { tab: 'food', target: '[data-meal-budget]', title: 'Where the day lands', text: 'A bar each for calories, protein, carbs and fat. The green band is the allowed range, the white tick is the aim, and grey is where the tree takes you by the end of the day. The line under the bars says if you are on track.' },
     { tab: 'food', target: '[data-meal-mains]', title: 'Narrow it down', text: 'Pick a protein to see only meals built on it. In my kitchen shows meals you can make from your pantry, allowing one missing item. It needs a pantry first, which a scanned receipt in Spend fills.' },
-    { tab: 'food', target: '[data-tour="meal-next"]', title: 'Down the line', text: 'Meals run top to bottom. Eaten ones are ticked. The one marked Next is open, and beside its name is what it aims for. Later meals show their planned pick. Tap one to open it early.' },
-    { tab: 'food', target: '[data-meal-log]', title: 'I ate this', text: 'Logs the meal to the food log further down and ticks it off. The meals still to come then re-size around what you have eaten. Undo on a ticked meal takes its food back out.' },
+    { tab: 'food', target: '[data-tour="meal-next"]', title: 'Down the line', text: 'Meals run top to bottom. Eaten ones are ticked. The one marked Next is open, and beside its name is what it aims for. Later meals show their planned pick. Tap one to open it early.', miss: 'Every meal for this day is already ticked, so none is marked Next.' },
+    { tab: 'food', target: '[data-meal-log]', title: 'I ate this', text: 'Logs the meal to the food log further down and ticks it off. The meals still to come then re-size around what you have eaten. Undo on a ticked meal takes its food back out.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Food logged elsewhere', text: 'Food you log with Add food counts too. If it is about the size of a meal you have not eaten yet, it stands in for that meal and ticks it. If it picked the wrong meal, tap Not this meal on it.' },
-    { tab: 'food', target: '[data-meal-snack-add]', title: 'Add a snack', text: 'Adds one more snack to the day, up to four extra. The other meals shrink to make room for it.' },
+    { tab: 'food', target: '[data-meal-snack-add]', title: 'Add a snack', text: 'Adds one more snack to the day, up to four extra. The other meals shrink to make room for it.', miss: 'All four extra snacks are already added for this day.' },
     { tab: 'food', target: '[data-tour="meal-stall"]', title: 'Stall rule', text: 'Adds 150 calories of carbs to every kind of day. The note under it reads your weigh-ins from the last 14 days and says when it is worth turning on or off.' },
   ] },
   { id: 'meal', title: 'Inside a meal', about: 'Swaps, add-ons and eating something else', steps: [
-    { tab: 'food', target: '[data-meal-title]', title: 'The suggestion', text: 'The meal it suggests for now. Under the name: how long it takes and, once you have a pantry, how many of its ingredients are likely in your kitchen and what it would use up. The star saves it as a favourite.' },
-    { tab: 'food', target: '[data-meal-tabs]', title: 'Amounts and Recipe', text: 'Amounts lists each food with how much to use, already sized for this meal. Recipe has the steps to cook it. Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.' },
-    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-item]', title: 'Swap a food', text: 'Tap a food to swap it. Each choice shows its tier (Tier 1 is the closest match) and how the meal changes. The other amounts re-size themselves. The small eye under a food shows how much that is without a scale.' },
-    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.' },
-    { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea moves to the next suggestion. All recipes opens every option, in folders by type of dish. Ate other lets you describe or photograph what you really had, and it counts as this meal.' },
+    { tab: 'food', target: '[data-meal-title]', title: 'The suggestion', text: 'The meal it suggests for now. Under the name: how long it takes and, once you have a pantry, how many of its ingredients are likely in your kitchen and what it would use up. The star saves it as a favourite.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', target: '[data-meal-tabs]', title: 'Amounts and Recipe', text: 'Amounts lists each food with how much to use, already sized for this meal. Recipe has the steps to cook it. Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-item]', title: 'Swap a food', text: 'Tap a food to swap it. Each choice shows its tier (Tier 1 is the closest match) and how the meal changes. The other amounts re-size themselves. The small eye under a food shows how much that is without a scale.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea moves to the next suggestion. All recipes opens every option, in folders by type of dish. Ate other lets you describe or photograph what you really had, and it counts as this meal.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
   ] },
   { id: 'progress', title: 'Progress', about: 'How you are doing, then the detail', steps: [
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-tour="prog-tabs"]', title: 'Four views', text: 'Overview is the answer at a glance. Weight, Scans and Photos hold the detail and are where each thing gets logged.' },
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-goal]', title: 'Where you stand', text: 'Your latest weight and how far along you are from start to target. Under the bar is your pace over the last 4 weeks, against your goal pace, and about when you would reach the target.' },
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-log]', title: 'Log something', text: 'Three buttons: a weigh-in, an InBody scan or a photo. Each opens the right place with the form ready, and shows how long ago you last logged one.' },
-    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-chart]', title: 'The chart', text: 'Each dot is a weigh-in, placed by date, so a gap in weigh-ins looks like a gap. The bold line is the overall direction. You do not need to weigh every day.' },
+    { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-chart]', title: 'The chart', text: 'Each dot is a weigh-in or a scan, placed by date, so a gap in weigh-ins looks like a gap. The bold line is the overall direction. You do not need to weigh every day.', miss: 'No weight yet. The chart appears after your first weigh-in or scan.' },
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-tiles]', title: 'Since you started', text: 'Weight, body fat, muscle and waist: the latest number and how far each has moved since the first reading. Green is the direction you want. Tap one to open its detail.' },
-    { tab: 'progress', go: ['[data-prog-tab="measurements"]'], target: '[data-prog-tab="measurements"]', title: 'Weight', text: 'Add a weigh-in or tape measurements, or import from Apple Health. Below: the chart, tape trends, checkpoints on the way to your target, and every entry to edit.' },
+    { tab: 'progress', go: ['[data-prog-tab="measurements"]'], target: '[data-prog-tab="measurements"]', title: 'Weight', text: 'Add a weigh-in or tape measurements, or import from Health. Below: the chart, tape trends, milestones on the way to your target, and every entry to edit.' },
     { tab: 'progress', go: ['[data-prog-tab="scans"]'], target: '[data-prog-tab="scans"]', title: 'Scans', text: 'New scan is at the top: photograph the InBody sheet and it reads the numbers. Your latest metrics follow. The detailed drawings are folded into groups you can open.' },
     { tab: 'progress', go: ['[data-prog-tab="photos"]'], target: '[data-prog-tab="photos"]', title: 'Photos', text: 'Front, side and back photos, kept by date so you can compare. The first and latest front photo also show on Overview.' },
   ] },
@@ -22129,21 +22132,47 @@ const TOUR_CHAPTERS = [
     { tab: 'receipts', target: '[data-tour="spend-tabs"]', title: 'Three views', text: 'Receipts, your pantry, and the shopping list.' },
     { tab: 'receipts', go: ['[data-spend-tab="receipts"]'], target: '[data-tour="spend-add"]', title: 'Add a receipt', text: 'Photograph a grocery receipt. It reads the items and prices, tracks what you spend, and puts the food in your pantry.' },
     { tab: 'receipts', go: ['[data-spend-tab="pantry"]'], target: '[data-spend-tab="pantry"]', title: 'Pantry', text: 'What is in your kitchen and freezer now, and what is about to go past its date.' },
-    { tab: 'receipts', go: ['[data-spend-tab="shopping"]'], target: '[data-spend-tab="shopping"]', title: 'Shop', text: 'Your shopping list, with what today\'s meal plan needs. Tick things off as you buy them.' },
+    { tab: 'receipts', go: ['[data-spend-tab="shopping"]'], target: '[data-spend-tab="shopping"]', title: 'Shop', text: 'Your shopping list. Recipes you have planned in the Library add what they need. Tick things off as you buy them.' },
   ] },
   { id: 'calendar', title: 'Calendar', about: 'Reading the month', steps: [
-    { tab: 'calendar', target: '[data-tour="cal-stats"]', title: 'This month', text: 'Your streak, how many sessions you logged, and the split between lifting and cardio.' },
+    { tab: 'calendar', target: '[data-tour="cal-stats"]', title: 'This month', text: 'Your current workout streak, then this month: how many sessions you logged and the split between lifting and cardio.' },
     { tab: 'calendar', target: '[data-tour="cal-grid"]', title: 'The month', text: 'Each day is marked with how training and food went. Tap a day to open its workout.' },
-    { tab: 'calendar', target: '[data-tour="cal-legend"]', title: 'What the marks mean', text: 'The key for the marks on each day.' },
+    { tab: 'calendar', target: '[data-tour="cal-legend"]', title: 'What the marks mean', text: 'The key for the training mark on each day: done, partial or missed.' },
+    { tab: 'calendar', target: '[data-cal-food-legend]', title: 'Food dots', text: 'The dot on a day is how food went: on target, one of the two (calories or protein), or off. How close counts as on target is set in Settings, under Preferences.' },
+  ] },
+  { id: 'settings', title: 'Settings', about: 'Plans, targets, preferences and backup', steps: [
+    { tab: 'day', target: '[data-tour="settings"]', title: 'The gear', text: 'Settings open from the gear at the top right of every screen. The next steps go inside. Each part is a section: tap it to open it, and tap it again to fold it away.' },
+    { settings: true, target: '[data-settings-section="plan"]', title: 'Workout plan', text: 'Your training plans. Switch between them, bring one in from a document, set which day of the plan you are on, enter your 1RMs and browse the exercise library.' },
+    { settings: true, target: '[data-settings-section="body"]', title: 'Body and goals', text: 'Your starting and target weight, your calorie and macro targets, and refeeds. The BMR calculator under them works out what you burn, and can follow your newest scan or weigh-in.' },
+    { settings: true, target: '[data-settings-section="food"]', title: 'Food and prices', text: 'What ingredients cost, and what the app has learned from your receipts: package sizes, serving sizes and which category a food belongs to.' },
+    { settings: true, target: '[data-settings-section="prefs"]', title: 'Preferences', text: 'The day your week starts on, how close counts as on target for food, extra snacks, whether food you log fills the meal plan, and how long the rest timer runs.' },
+    { settings: true, target: '[data-settings-section="look"]', title: 'Appearance', text: 'The accent colour and the background, with dark and light choices.' },
+    { settings: true, target: '[data-settings-section="data"]', title: 'Data and backup', text: 'Save a backup file of everything the app has stored, or restore from one. Worth doing now and then.' },
+    { settings: true, target: '[data-guide-open]', title: 'This guide', text: 'Every lesson stays here. Start one you skipped, replay one, or pick up one you left part way.' },
   ] },
 ];
 function tourClean(raw) {
   const done = {};
   for (const c of TOUR_CHAPTERS) if (Number(raw?.done?.[c.id]) > 0) done[c.id] = Number(raw.done[c.id]);
-  return { done, offer: raw?.offer !== false };
+  // at: the lesson left part way and the step it was on
+  const ch = TOUR_CHAPTERS.find((c) => c.id === raw?.at?.id), i = Math.floor(Number(raw?.at?.i));
+  return { done, offer: raw?.offer !== false, at: ch && i > 0 && i < ch.steps.length ? { id: ch.id, i } : null };
 }
 // The first lesson not finished yet, or null when all are.
 function tourNext(done) { return (TOUR_CHAPTERS.find((c) => !done?.[c.id]) || {}).id || null; }
+// The lesson to offer after finishing one: the first unfinished lesson after it,
+// else the first unfinished lesson before it, else none.
+function tourAfter(done, id) {
+  const k = TOUR_CHAPTERS.findIndex((c) => c.id === id);
+  const open = (c) => c.id !== id && !done?.[c.id];
+  return (TOUR_CHAPTERS.slice(k + 1).find(open) || TOUR_CHAPTERS.slice(0, Math.max(0, k)).find(open) || {}).id || null;
+}
+// How far to scroll so a target of height h whose top is at `top` sits well:
+// centred with room for the card, or near the top when it is tall.
+function tourScrollBy(top, h, vh) {
+  const want = h > vh * 0.4 ? 96 : Math.max(96, Math.round((vh - h) / 2 - 120));
+  return Math.round(top - want);
+}
 // Where the card goes for a target rect (or none): under it, else over it, else
 // along the bottom with the spotlight clipped above the card.
 function tourPlace(rect, cardH, vw, vh) {
@@ -22157,50 +22186,75 @@ function tourPlace(rect, cardH, vw, vh) {
 }
 // <<< TOUR
 
-function tourIsPinned(el) {
-  for (let n = el; n && n !== document.body; n = n.parentElement) { const p = getComputedStyle(n).position; if (p === 'fixed' || p === 'sticky') return true; }
-  return false;
+// What scrolls a target into view: the nearest scrolling box around it (Settings
+// scrolls inside its own sheet), the window (null), or 'pinned' when the target is
+// fixed or sticky and cannot be scrolled to.
+function tourScroller(el) {
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (n !== el && /^(auto|scroll)$/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1) return n;
+    if (cs.position === 'fixed' || cs.position === 'sticky') return 'pinned';
+  }
+  return null;
 }
-function TourOverlay({ chapter, setTab, onEnd, onDone }) {
-  const [i, setI] = useState(0);
+function TourOverlay({ chapter, startAt = 0, nextId, setTab, setSettings, onEnd, onDone }) {
+  const [i, setI] = useState(() => Math.min(Math.max(0, startAt | 0), chapter.steps.length - 1));
   const [rect, setRect] = useState(null);
   const [ready, setReady] = useState(false);
   const [cardH, setCardH] = useState(190);
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
   const cardRef = useRef(null);
   const steps = chapter.steps, step = steps[i], last = i === steps.length - 1;
+  const nextTitle = (TOUR_CHAPTERS.find((c) => c.id === nextId) || {}).title || '';
   useEffect(() => {
-    let live = true, timer = 0, cleanup = null;
+    let live = true, timer = 0, settle = 0, el = null, touched = false;
     setReady(false); setRect(null);
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const find = () => (step.target ? document.querySelector(step.target) : null);
+    const centre = () => {
+      if (!el || !el.isConnected) return;
+      const sc = tourScroller(el); if (sc === 'pinned') return;
+      const b = el.getBoundingClientRect(), d = tourScrollBy(b.top, b.height, window.innerHeight);
+      if (Math.abs(d) > 2) (sc || window).scrollBy(0, d);
+    };
+    const measure = () => {
+      if (!live) return;
+      setVp((v) => (v.w === window.innerWidth && v.h === window.innerHeight ? v : { w: window.innerWidth, h: window.innerHeight }));
+      // the screen may redraw the target, or draw it late: look for it again
+      if (step.target && (!el || !el.isConnected)) { el = find(); if (el && !touched) centre(); }
+      if (!el) { setRect(null); return; }
+      const b = el.getBoundingClientRect();
+      if (b.width < 2 || b.height < 2) { setRect(null); return; }
+      setRect((r) => (r && r.top === b.top && r.left === b.left && r.width === b.width && r.height === b.height ? r : { top: b.top, left: b.left, width: b.width, height: b.height, bottom: b.bottom }));
+    };
+    const onTouch = () => { touched = true; };
     (async () => {
-      if (step.tab) { setTab(step.tab); await wait(90); }
-      for (const sel of step.go || []) { const el = document.querySelector(sel); if (el && el.getAttribute('aria-selected') !== 'true') { el.click(); await wait(90); } }
-      let el = null;
-      if (step.target) for (let n = 0; n < 12 && live && !el; n++) { el = document.querySelector(step.target); if (!el) await wait(100); }
+      setSettings(!!step.settings);
+      if (step.tab) setTab(step.tab);
+      await wait(90);
+      for (const sel of step.go || []) {
+        if (!live) return;
+        const g = document.querySelector(sel);
+        if (g && g.getAttribute('aria-selected') !== 'true' && g.getAttribute('aria-expanded') !== 'true') { g.click(); await wait(90); }
+      }
+      for (let n = 0; n < 12 && live && !el; n++) { el = find(); if (!el) await wait(100); }
       if (!live) return;
-      if (el && !tourIsPinned(el)) {
-        const b = el.getBoundingClientRect(), vh = window.innerHeight;
-        const want = b.height > vh * 0.4 ? 96 : Math.max(96, Math.round((vh - b.height) / 2 - 120));
-        window.scrollBy(0, Math.round(b.top - want));
-        await wait(60);
-      } else if (!el) window.scrollTo(0, 0);
+      if (el) { centre(); await wait(60); } else if (!step.settings) window.scrollTo(0, 0);
       if (!live) return;
-      const measure = () => {
-        setVp((v) => (v.w === window.innerWidth && v.h === window.innerHeight ? v : { w: window.innerWidth, h: window.innerHeight }));
-        if (!el || !el.isConnected) { setRect(null); return; }
-        const b = el.getBoundingClientRect();
-        if (!b.width && !b.height) { setRect(null); return; }
-        setRect((r) => (r && r.top === b.top && r.left === b.left && r.width === b.width && r.height === b.height ? r : { top: b.top, left: b.left, width: b.width, height: b.height, bottom: b.bottom }));
-      };
       measure(); setReady(true);
       timer = setInterval(measure, 200);
-      window.addEventListener('scroll', measure, { passive: true });
+      // parts of a screen that load late can push the target away: put it back once
+      settle = setTimeout(() => { if (live && !touched) { centre(); measure(); } }, 500);
+      document.addEventListener('scroll', measure, { passive: true, capture: true });
       window.addEventListener('resize', measure);
-      const off = () => { window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
-      if (!live) off(); else cleanup = off;
+      window.addEventListener('touchstart', onTouch, { passive: true });
+      window.addEventListener('wheel', onTouch, { passive: true });
     })();
-    return () => { live = false; clearInterval(timer); if (cleanup) cleanup(); };
+    return () => {
+      live = false; clearInterval(timer); clearTimeout(settle);
+      document.removeEventListener('scroll', measure, { capture: true }); window.removeEventListener('resize', measure);
+      window.removeEventListener('touchstart', onTouch); window.removeEventListener('wheel', onTouch);
+    };
   }, [i, chapter.id]);
   useLayoutEffect(() => { const h = cardRef.current?.offsetHeight; if (h && Math.abs(h - cardH) > 1) setCardH(h); });
   const place = tourPlace(rect, cardH, vp.w, vp.h);
@@ -22222,16 +22276,22 @@ function TourOverlay({ chapter, setTab, onEnd, onDone }) {
         {(arrowUp || arrowDown) && <span aria-hidden="true" className={`absolute w-3.5 h-3.5 rotate-45 bg-stone-900 border-stone-700 ${arrowUp ? 'border-l border-t' : 'border-r border-b'}`} style={{ left: place.arrowX - 7, [arrowUp ? 'top' : 'bottom']: -8 }} />}
         <div className="flex items-center gap-2 mb-1.5">
           <span className="flex-1 mono text-[10px] uppercase tracking-wider text-stone-500 truncate">{chapter.title} · {i + 1} of {steps.length}</span>
-          <button onClick={onEnd} aria-label="End the guide" data-tour-end className="-m-1.5 p-1.5 text-stone-400"><X size={16} /></button>
+          <button onClick={() => onEnd(chapter.id, i)} aria-label="End the guide" data-tour-end className="-m-1.5 p-1.5 text-stone-400"><X size={16} /></button>
         </div>
         <div className="text-[16px] font-semibold text-stone-50 leading-snug" data-tour-title>{step.title}</div>
         <div className="text-[13.5px] text-stone-300 leading-snug mt-1" data-tour-text>{step.text}</div>
-        {step.target && ready && !rect && <div className="text-[11px] text-stone-500 leading-snug mt-1.5" data-tour-missing>It is not on screen right now, so there is nothing to point at.</div>}
+        {step.target && ready && !rect && <div className="text-[12px] text-stone-400 leading-snug mt-2 rounded-lg border border-stone-700 px-2.5 py-1.5" data-tour-missing>{step.miss || 'It is not on screen right now, so there is nothing to point at.'}</div>}
         <div className="h-1 rounded-full bg-stone-800 overflow-hidden mt-3"><div className="h-full bg-amber-400" style={{ width: `${((i + 1) / steps.length) * 100}%`, transition: 'width .2s' }} /></div>
         <div className="flex gap-2 mt-3">
           {i > 0 && <button onClick={() => setI(i - 1)} data-tour-back className="px-4 py-2 rounded-lg border border-stone-700 text-[13px] text-stone-200">Back</button>}
-          <button onClick={() => { if (last) onDone(chapter.id); else setI(i + 1); }} data-tour-next className="flex-1 py-2 rounded-lg bg-amber-400 text-stone-950 text-[14px] font-semibold">{last ? 'Done' : 'Next'}</button>
+          {last && nextTitle
+            ? <>
+                <button onClick={() => onDone(chapter.id)} data-tour-next className="px-4 py-2 rounded-lg border border-stone-700 text-[13px] text-stone-200">Done</button>
+                <button onClick={() => onDone(chapter.id, nextId)} data-tour-next-lesson className="flex-1 py-2 rounded-lg bg-amber-400 text-stone-950 text-[14px] font-semibold">Next lesson</button>
+              </>
+            : <button onClick={() => { if (last) onDone(chapter.id); else setI(i + 1); }} data-tour-next className="flex-1 py-2 rounded-lg bg-amber-400 text-stone-950 text-[14px] font-semibold">{last ? 'Done' : 'Next'}</button>}
         </div>
+        {last && nextTitle && <div className="text-[11px] text-stone-500 leading-snug mt-2 text-center truncate" data-tour-upnext>Next lesson: {nextTitle}</div>}
       </div>
     </div>, document.body);
 }
@@ -22249,14 +22309,14 @@ function TourMenu({ tour, justDone, onStart, onClose }) {
           <button onClick={onClose} aria-label="Close the guide" data-tour-menu-close className="p-1.5 -m-1 text-stone-400"><X size={20} /></button>
         </div>
         <div className="mt-3 space-y-2">
-          {TOUR_CHAPTERS.map((c) => { const done = !!tour.done[c.id], up = c.id === next; return (
-            <button key={c.id} onClick={() => onStart(c.id)} data-tour-chapter={c.id} data-tour-done={done ? '1' : undefined} className={`w-full flex items-center gap-3 rounded-xl border px-3 py-3 text-left ${up ? 'border-amber-400/60 bg-stone-950' : 'border-stone-800 bg-stone-950'}`}>
+          {TOUR_CHAPTERS.map((c) => { const done = !!tour.done[c.id], up = c.id === next, at = tour.at?.id === c.id ? tour.at.i : 0; return (
+            <button key={c.id} onClick={() => onStart(c.id)} data-tour-chapter={c.id} data-tour-done={done ? '1' : undefined} data-tour-at={at || undefined} className={`w-full flex items-center gap-3 rounded-xl border px-3 py-3 text-left ${up ? 'border-amber-400/60 bg-stone-950' : 'border-stone-800 bg-stone-950'}`}>
               <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 border ${done ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-stone-500'}`}>{done ? <Check size={15} strokeWidth={3} /> : <Play size={12} />}</span>
               <span className="flex-1 min-w-0">
                 <span className="block text-[14px] text-stone-100">{c.title}{up && <span className="ml-2 text-[10px] uppercase tracking-wider mono text-amber-300">Up next</span>}</span>
-                <span className="block text-[12px] text-stone-500 leading-snug">{c.about} · {c.steps.length} steps</span>
+                <span className="block text-[12px] text-stone-500 leading-snug">{c.about} · {at ? `you stopped at step ${at + 1} of ${c.steps.length}` : `${c.steps.length} steps`}</span>
               </span>
-              <span className="text-[12px] text-stone-400 shrink-0">{done ? 'Replay' : 'Start'}</span>
+              <span className="text-[12px] text-stone-400 shrink-0">{at ? 'Resume' : done ? 'Replay' : 'Start'}</span>
             </button>
           ); })}
         </div>
@@ -22299,8 +22359,23 @@ export default function FitnessTracker() {
   useEffect(() => { storage.get('tour:state').then((v) => setTourRaw(tourClean(v))).catch(() => setTourRaw(tourClean(null))); }, []);
   const saveTour = (next) => { setTourRaw(next); storage.set('tour:state', next); };
   useEffect(() => { const h = () => { setTourJust(''); setGuideOpen(true); }; window.addEventListener('sft:guide', h); return () => window.removeEventListener('sft:guide', h); }, []);
-  const startTour = (id) => { setShowSettings(false); setGuideOpen(false); setTourJust(''); window.scrollTo(0, 0); setTourOn(id); if (tour?.offer) saveTour({ ...tour, offer: false }); };
-  const doneTour = (id) => { const c = TOUR_CHAPTERS.find((x) => x.id === id); saveTour({ ...(tour || tourClean(null)), offer: false, done: { ...(tour?.done || {}), [id]: Date.now() } }); setTourOn(null); setTab('day'); window.scrollTo(0, 0); setTourJust(c?.title || ''); setGuideOpen(true); };
+  const [tourFrom, setTourFrom] = useState(0);
+  const tourKeep = useRef(undefined); // the Routines & rules section showing before a lesson tapped through them
+  const tourHold = () => { storage.get('ui:routineSec').then((v) => { tourKeep.current = v ?? null; }).catch(() => {}); };
+  const tourPutBack = () => { const v = tourKeep.current; tourKeep.current = undefined; if (v === undefined) return; storage.get('ui:routineSec').then((now) => { if ((now ?? null) === v) return; return v === null ? storage.delete('ui:routineSec') : storage.set('ui:routineSec', v); }).catch(() => {}); };
+  // Starting a lesson picks up where it was left, if it was left part way.
+  const startTour = (id) => { setShowSettings(false); setGuideOpen(false); setTourJust(''); window.scrollTo(0, 0); setTourFrom(tour?.at?.id === id ? tour.at.i : 0); tourHold(); setTourOn(id); if (tour?.offer) saveTour({ ...tour, offer: false }); };
+  // Leaving with the X remembers the step, unless it was the first one.
+  const endTour = (id, i) => { const base = tour || tourClean(null); saveTour(tourClean({ ...base, offer: false, at: i > 0 ? { id, i } : (base.at?.id === id ? null : base.at) })); tourPutBack(); setTourOn(null); };
+  // Finishing a lesson goes back to the lesson list, or straight on to another lesson.
+  const doneTour = (id, thenId) => {
+    const c = TOUR_CHAPTERS.find((x) => x.id === id), base = tour || tourClean(null);
+    saveTour({ ...base, offer: false, done: { ...base.done, [id]: Date.now() }, at: base.at?.id === id ? null : base.at });
+    setShowSettings(false); window.scrollTo(0, 0);
+    tourPutBack();
+    if (thenId && TOUR_CHAPTERS.some((x) => x.id === thenId)) { tourHold(); setTourFrom(base.at?.id === thenId ? base.at.i : 0); setTourOn(thenId); return; }
+    setTourOn(null); setTab('day'); setTourJust(c?.title || ''); setGuideOpen(true);
+  };
   // Accent theme (recolors the whole UI). Applied synchronously on mount so
   // there's no flash of the default color.
   const [accentTheme, setAccentTheme] = useState(getSavedAccentTheme);
@@ -22470,7 +22545,7 @@ export default function FitnessTracker() {
       {showSettings && <SettingsView onClose={() => setShowSettings(false)} onCycleChange={() => setCycleVersion((v) => v + 1)} accentTheme={accentTheme} onAccentChange={(id) => { setAccentTheme(id); try { localStorage.setItem('sft:accentTheme', id); } catch {} }} bgTheme={bgTheme} onBgChange={(id) => { setBgTheme(id); try { localStorage.setItem('sft:bgTheme', id); } catch {} }} />}
       <RestTimerBar />
       {guideOpen && tour && !tourOn && <TourMenu tour={tour} justDone={tourJust} onStart={startTour} onClose={() => setGuideOpen(false)} />}
-      {tourOn && TOUR_CHAPTERS.some((c) => c.id === tourOn) && <TourOverlay key={tourOn} chapter={TOUR_CHAPTERS.find((c) => c.id === tourOn)} setTab={setTab} onEnd={() => setTourOn(null)} onDone={doneTour} />}
+      {tourOn && TOUR_CHAPTERS.some((c) => c.id === tourOn) && <TourOverlay key={`lesson-${tourOn}`} chapter={TOUR_CHAPTERS.find((c) => c.id === tourOn)} startAt={tourFrom} nextId={tourAfter(tour?.done, tourOn)} setTab={setTab} setSettings={setShowSettings} onEnd={endTour} onDone={doneTour} />}
     </div>
     </ErrorBoundary>
   );
@@ -32028,6 +32103,8 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
         <CheckButton />
         <button
           onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          data-wk-ex-toggle
           className="flex-1 flex items-center justify-between text-left"
         >
           <div className="flex-1">
@@ -32068,7 +32145,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
           {/* Last-time / today recommendation panel */}
           {plan ? (
-            <div className="bg-stone-950/60 border border-amber-400/30 rounded-md px-3 py-2.5 mb-3" data-scheme-today>
+            <div className="bg-stone-950/60 border border-amber-400/30 rounded-md px-3 py-2.5 mb-3" data-scheme-today data-wk-aim>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="mono text-[11px] uppercase tracking-wider text-amber-400">Today's weights</div>
@@ -32089,7 +32166,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               )}
             </div>
           ) : rec ? (
-            <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2.5 mb-3">
+            <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2.5 mb-3" data-wk-aim>
               <div className="grid grid-cols-[58px_1fr_auto] gap-x-3 gap-y-1.5 items-center">
                 <div className="mono text-[11px] uppercase tracking-wider text-stone-500">Last</div>
                 <div className="mono tabular text-xs text-stone-300">
@@ -32129,7 +32206,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             </div>
           ) : (
             exercise.track && (
-              <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2 mb-3 text-[12px] mono text-stone-500">
+              <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2 mb-3 text-[12px] mono text-stone-500" data-wk-aim>
                 First time logging — start light, find a weight that lets you hit {exercise.reps} reps at {firstRpeText(exercise.rpe)}.
               </div>
             )
@@ -32156,7 +32233,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
                   {ps.rest > 0 && <button onClick={() => startRest(ps.rest)} className="shrink-0 mono text-[11px] text-stone-300 border border-stone-700 rounded px-2 py-1 flex items-center gap-1"><Clock size={11} /> Rest {schemeRestText(ps.rest)}</button>}
                 </div>
               )}
-              <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5">
+              <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5" data-wk-set={i}>
                 <div className="w-6 mono text-xs text-stone-500">{i + 1}</div>
                 <input
                   type="number"
@@ -32187,10 +32264,11 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               enter reps for the first time on a set). */}
           <button
             onClick={() => startRest(PREFS.restSec)}
+            data-wk-rest
             className="w-full mt-2 flex items-center justify-center gap-1.5 bg-stone-950/60 border border-stone-800 hover:border-amber-400/40 rounded-md py-2 text-[12px] mono text-stone-400 hover:text-amber-400 transition-colors active:scale-[0.98]"
           >
             <Clock size={12} />
-            Start rest · 1:30
+            Start rest · {Math.floor(PREFS.restSec / 60)}:{String(PREFS.restSec % 60).padStart(2, '0')}
           </button>
 
           {history.length > 0 && (
