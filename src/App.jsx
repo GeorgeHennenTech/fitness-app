@@ -1143,14 +1143,44 @@ function routineRuleParts(r) {
 function routineRuleText(r) { const [when, then] = routineRuleParts(r); return `If ${when}, ${then}`; }
 // What to do with a free block of `mins`: open to-dos, small wins and goals, best first.
 // Done-able things must fit; ongoing goals can take a slice of the time. Also a set that fills it.
-function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
+// Home location. place:home = { lat, lng, at }. It stays on this device.
+const PLACE = { radius: 150, slack: 150, maxAcc: 1000, fresh: 5, soon: 90 };
+function placeHomeClean(raw) {
+  const lat = Number(raw?.lat), lng = Number(raw?.lng);
+  if (raw?.lat == null || raw?.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng, at: Number(raw.at) || 0 };
+}
+// Metres between two points.
+function placeDist(a, b) {
+  const rad = (d) => (d * Math.PI) / 180, dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(h))));
+}
+// 'home' | 'away' for a reading { lat, lng, acc } against home, or null when it can't tell
+// (no home, no reading, or a reading too rough to trust). A rough reading widens the circle a little.
+function placeAt(home, pos) {
+  const h = placeHomeClean(home), p = placeHomeClean(pos);
+  if (!h || !p) return null;
+  const acc = Number(pos.acc);
+  if (acc > PLACE.maxAcc) return null;
+  return placeDist(h, p) <= PLACE.radius + Math.min(PLACE.slack, acc > 0 ? acc : 0) ? 'home' : 'away';
+}
+// Does where you are say anything about a block? Only one that is on now or starts soon.
+function placeFor(place, start, end, now) {
+  return place && end > now && start - now <= PLACE.soon ? place : null;
+}
+// place: 'home' | 'away' | null. At home, errands are left out and At home to-dos go first;
+// out, At home to-dos are left out and errands go first. Untagged ones can be done anywhere.
+function routineSuggest(mins, goals, todos, todayStr, workedToday, energy, place) {
   const dayN = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${todayStr}T12:00:00Z`)) / 86400000) : null);
   const pool = [
-    ...(todos || []).filter((t) => !t.done).map((t) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, star: !!t.star, when: t.due ? '' : (t.when || 'week'), due: t.due, fit: routineEnergyFit(t, energy) })),
+    ...(todos || []).filter((t) => !t.done).map((t) => ({ id: t.id, src: 'todo', title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, star: !!t.star, when: t.due ? '' : (t.when || 'week'), due: t.due, fit: routineEnergyFit(t, energy), where: t.where })),
     ...(goals || []).filter((g) => !g.done).map((g) => ({ id: g.id, src: g.kind, title: g.title, mins: g.mins || ROUTINE_SUGGEST[g.kind] || 30, due: g.due })),
   ];
-  const picks = [];
+  const picks = []; let hidden = 0;
+  const cant = place === 'home' ? 'errand' : place === 'away' ? 'home' : null, suits = place === 'home' ? 'home' : place === 'away' ? 'errand' : null;
   for (const p of pool) {
+    if (cant && p.where === cant) { hidden++; continue; }
     let use = p.mins;
     if (use > mins) { if (p.src !== 'long' && p.src !== 'short') continue; use = mins; }
     if (use < ROUTINE_SUGGEST.minUse) continue;
@@ -1160,6 +1190,7 @@ function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
     // energy matches today's check-in.
     if (p.star) { score += 1.5; why.push('starred'); }
     if (p.when === 'today') { score += 1; why.push('for today'); } else if (p.when === 'someday') score -= 0.5;
+    if (suits && p.where === suits) { score += 1.5; why.push(place === 'home' ? 'you are at home' : 'you are out'); }
     if (p.fit === 'fits') { score += 1; why.push(energy <= CHECKIN_LOW_ENERGY ? 'easy on a low-energy day' : 'good use of high energy'); }
     else if (p.fit === 'heavy') { score -= 1.5; why.push('hard on a low-energy day'); }
     const dd = dayN(p.due);
@@ -1175,7 +1206,7 @@ function routineSuggest(mins, goals, todos, todayStr, workedToday, energy) {
   picks.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
   const plan = []; let left = mins;
   for (const x of picks) if (x.mins <= left && !(workedToday || []).includes(x.id)) { plan.push(x); left -= x.mins; }
-  return { picks: picks.slice(0, 5), plan: plan.length > 1 ? plan : [], left };
+  return { picks: picks.slice(0, 5), plan: plan.length > 1 ? plan : [], left, hidden };
 }
 // Days in a row something (by name) was ticked off. Today counts once done; until then it runs to yesterday.
 function routineStreak(title, logs, todayStr) {
@@ -1548,6 +1579,57 @@ function usePrefs() {
   useEffect(() => { const fn = () => force((x) => x + 1); _prefsListeners.add(fn); return () => { _prefsListeners.delete(fn); }; }, []);
   return PREFS;
 }
+// Where you are, against the home you set. Nothing is asked for until a home is set, the
+// reading is taken only while the app is open, and it never leaves the device.
+let PLACE_NOW = { home: null, pos: null, at: 0, err: '', loaded: false };
+const _placeListeners = new Set();
+const _placeTell = (patch) => { PLACE_NOW = { ...PLACE_NOW, ...patch }; _placeListeners.forEach((fn) => fn()); };
+function placeRead() {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return reject(new Error('none'));
+    navigator.geolocation.getCurrentPosition(
+      (g) => resolve({ lat: g.coords.latitude, lng: g.coords.longitude, acc: g.coords.accuracy }),
+      (e) => reject(new Error(e?.code === 1 ? 'denied' : 'failed')),
+      { enableHighAccuracy: true, maximumAge: 60000, timeout: 20000 });
+  });
+}
+let _placeBusy = null;
+function placeRefresh(force) {
+  if (!PLACE_NOW.home) return Promise.resolve();
+  if (!force && PLACE_NOW.at && Date.now() - PLACE_NOW.at < PLACE.fresh * 60000) return Promise.resolve();
+  if (_placeBusy) return _placeBusy;
+  _placeBusy = placeRead().then((pos) => _placeTell({ pos, at: Date.now(), err: '' }), (e) => _placeTell({ pos: null, at: Date.now(), err: e.message })).finally(() => { _placeBusy = null; });
+  return _placeBusy;
+}
+async function placeLoad() { _placeTell({ home: placeHomeClean(await storage.get('place:home')), loaded: true }); placeRefresh(); }
+async function placeSetHome() {
+  const pos = await placeRead();
+  if (pos.acc > PLACE.radius) throw new Error('rough');
+  const home = { lat: pos.lat, lng: pos.lng, at: Date.now() };
+  await storage.set('place:home', home);
+  _placeTell({ home, pos, at: Date.now(), err: '' });
+}
+async function placeForget() { await storage.delete('place:home'); _placeTell({ home: null, pos: null, at: 0, err: '' }); }
+// { home, place: 'home' | 'away' | null, dist, err }. Re-checks when the app comes back to the front and every few minutes.
+function usePlace() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const fn = () => force((x) => x + 1); _placeListeners.add(fn);
+    if (!PLACE_NOW.loaded) placeLoad(); else placeRefresh();
+    const vis = () => { if (document.visibilityState === 'visible') placeRefresh(); };
+    document.addEventListener('visibilitychange', vis);
+    const t = setInterval(vis, 60000);
+    return () => { _placeListeners.delete(fn); document.removeEventListener('visibilitychange', vis); clearInterval(t); };
+  }, []);
+  const { home, pos, err } = PLACE_NOW;
+  return { home, err, place: placeAt(home, pos), dist: home && pos ? placeDist(home, pos) : null };
+}
+const PLACE_MSG = {
+  none: 'This browser cannot share a location.',
+  denied: 'Location is blocked for this app. On iPhone: Settings → Privacy & Security → Location Services → Safari Websites (or this app) → While Using.',
+  failed: 'Could not get a location just now. Try again in a moment.',
+  rough: 'The reading was too rough to trust. Try again near a window, with Wi-Fi on.',
+};
 
 // ============================================================================
 // REST TIMER — global pub/sub, accessible from any component
@@ -19785,6 +19867,43 @@ async function remindOff() {
 }
 function remindTest() { const now = Date.now(); return remindSync([{ k: `test:${now}`, at: now, start: now + ROUTINE_REMIND.lead * 60000, title: 'Test reminder', body: `Reminders work. Real ones come ${ROUTINE_REMIND.lead} minutes before each item.` }]); }
 const remindClock = (ms) => { const d = new Date(ms); return routineClock(d.getHours() * 60 + d.getMinutes()); };
+// Home location: set it once where you live; free time then knows if you are at home.
+function DayPlace() {
+  const here = usePlace();
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const run = async (what, fn) => { setBusy(what); setMsg(''); try { await fn(); } catch (e) { setMsg(PLACE_MSG[e.message] || e.message); } setBusy(''); };
+  const far = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1609.34).toFixed(1)} mi`);
+  const pill = !here.home ? 'Off' : here.place === 'home' ? 'At home' : here.place === 'away' ? 'Out' : 'On';
+  return (
+    <div className="mb-4" data-day-place>
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><IcHome size={13} /> Home location<span data-day-place-pill className={`ml-auto normal-case tracking-normal rounded-full px-2 py-0.5 text-[11px] ${here.home ? 'bg-emerald-400/15 text-emerald-300' : 'bg-stone-800 text-stone-400'}`}>{pill}</span></div>
+      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
+        {here.home ? (
+          <>
+            <div className="text-[13px] text-stone-100" data-day-place-state={here.place || 'unknown'}>
+              {here.place === 'home' ? 'You are at home right now.' : here.place === 'away' ? `You are out right now, about ${far(here.dist)} from home.` : here.err ? 'Home is set, but your location is not coming through.' : 'Home is set. Checking where you are…'}
+            </div>
+            <div className="text-[12px] text-stone-400 leading-snug">A free block that is on now or starts within {PLACE.soon} minutes uses this. At home: To-dos marked At home come first and Errands are left out. Out: the other way round. To-dos with no Where, and goals, show either way.</div>
+            {here.err && !here.place && <div className="text-[12px] text-amber-300 leading-snug" data-day-place-err>{PLACE_MSG[here.err] || here.err}</div>}
+            <div className="flex gap-2">
+              <button onClick={() => run('check', () => placeRefresh(true))} disabled={!!busy} data-day-place-check className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-stone-100 disabled:opacity-50">{busy === 'check' ? 'Checking…' : 'Check now'}</button>
+              <button onClick={() => run('set', placeSetHome)} disabled={!!busy} data-day-place-reset className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'set' ? 'Finding you…' : 'Home is here'}</button>
+              <button onClick={() => run('off', placeForget)} disabled={!!busy} data-day-place-off className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">Turn off</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="text-[12px] text-stone-400 leading-snug">Do this once while you are at home. After that, free time suggests things you can do where you are: At home to-dos when you are home, Errands when you are out.</div>
+            <button onClick={() => run('set', placeSetHome)} disabled={!!busy} data-day-place-on className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy === 'set' ? 'Finding you…' : 'I am at home now: set it'}</button>
+          </>
+        )}
+        {msg && <div className="text-[12px] text-amber-300 leading-snug" data-day-place-msg>{msg}</div>}
+        <div className="text-[11px] text-stone-500 leading-snug">Your location stays on this phone. It is read only while the app is open and is never sent anywhere.</div>
+      </div>
+    </div>
+  );
+}
 function DayReminders() {
   const [cfg, setCfg] = useState(null);
   const [busy, setBusy] = useState('');
@@ -20014,6 +20133,7 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
 
 function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, tickTodo, areas, setAreas, notes, setNotes, goTab, onEdit }) {
   const isToday = date === today();
+  const here = usePlace();
   const [log, setLogRaw] = useState(null);
   const [linked, setLinked] = useState({ meals: {}, workout: null, supps: false, suppN: '', sizes: {} });
   const [arrange, setArrange] = useState(false);
@@ -20411,7 +20531,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const streak = x.kind !== 'free' ? routineStreak(x.title, logsAll, date) : 0;
           const overdue = isToday && !isDone && !x.skipped && !isNow && x.end <= now;
           const orig = tpl.items.find((it) => it.id === x.id);
-          const sug = x.kind === 'free' && !x.skipped ? routineSuggest(x.mins, goals, todos, date, worked, ci?.energy) : null;
+          const at = x.kind === 'free' && isToday ? placeFor(here.place, x.start, x.end, now) : null;
+          const sug = x.kind === 'free' && !x.skipped ? routineSuggest(x.mins, goals, todos, date, worked, ci?.energy, at) : null;
           const chosen = (L.picks?.[x.id] || []).map((id) => [...todos.map((t) => ({ id: t.id, src: 'todo', title: t.text, done: t.done, mins: t.mins || ROUTINE_SUGGEST.todo })), ...goals.map((g) => ({ id: g.id, src: g.kind, title: g.title, done: g.done, mins: g.mins }))].find((c) => c.id === id)).filter(Boolean);
           // One detail under the name, the most useful one.
           const sub = [];
@@ -20532,6 +20653,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                   {sug && (
                     <div className="rounded-lg border border-violet-400/40 bg-violet-400/5 p-2.5" data-day-suggest>
                       <div className="flex items-center gap-1.5 text-[12px] text-violet-200 mb-1.5"><Lightbulb size={13} /> For these {routineSpan(x.mins)}</div>
+                      {at && <div className="flex items-start gap-1.5 text-[11px] text-stone-400 leading-snug mb-1.5" data-day-suggest-place={at}>{at === 'home' ? <IcHome size={12} className="shrink-0 mt-px" /> : <IcCar size={12} className="shrink-0 mt-px" />}<span>{at === 'home' ? 'You are at home. At home to-dos come first' : 'You are out. Errands come first'}{sug.hidden ? `, and ${sug.hidden} ${at === 'home' ? (sug.hidden === 1 ? 'errand is' : 'errands are') : (sug.hidden === 1 ? 'At home to-do is' : 'At home to-dos are')} left out.` : '.'}</span></div>}
                       {chosen.length > 0 && (
                         <div className="mb-2 space-y-1" data-day-chosen>
                           {chosen.map((c) => (
@@ -20552,7 +20674,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                         </div>
                       ))}
                       {sug.plan.length > 1 && !chosen.length && <button onClick={() => pick(x.id, sug.plan.map((p) => p.id), true, Object.fromEntries(sug.plan.map((p) => [p.id, p.mins])))} data-day-fill className="mt-1.5 w-full text-[12px] text-violet-200 border border-violet-400/40 rounded-md py-2">Fill it: {sug.plan.map((p) => p.title).join(' + ')} ({routineSpan(x.mins - sug.left)})</button>}
-                      {!sug.picks.length && !chosen.length && <div className="text-[12px] text-stone-500 leading-snug">Nothing to suggest yet. Add goals, small wins or to-dos on the Goals tab and the list below, and they show up here.</div>}
+                      {!sug.picks.length && !chosen.length && sug.hidden > 0 && <div className="text-[12px] text-stone-500 leading-snug">Nothing else fits this block from here.</div>}
+                      {!sug.picks.length && !chosen.length && !sug.hidden && <div className="text-[12px] text-stone-500 leading-snug">Nothing to suggest yet. Add goals, small wins or to-dos on the Goals tab and the list below, and they show up here.</div>}
                     </div>
                   )}
 
@@ -21993,6 +22116,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
       {sec === 'settings' && (
       <div className="mb-4" data-day-settings>
       <DayReminders />
+      <DayPlace />
 
       <div className="mb-4" data-day-look>
         <button onClick={() => setLookOpen(!lookOpen)} aria-expanded={lookOpen} data-day-look-fold className="w-full flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-900 px-3 py-3 text-left">

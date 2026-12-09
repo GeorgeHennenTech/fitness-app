@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -678,3 +678,45 @@ test('routines page: parts, day words, item extras, rule groups and the off swit
 });
 
 console.log(`\n${n} day routine tests passed`);
+
+test('home location: at home, out, and too rough to tell', () => {
+  const home = { lat: 40, lng: -75, at: 1 };
+  assert.equal(R.placeHomeClean({ lat: 'x', lng: 2 }), null);
+  assert.equal(R.placeHomeClean({ lat: 95, lng: 2 }), null);
+  assert.equal(R.placeHomeClean(null), null);
+  assert.equal(R.placeDist(home, home), 0);
+  const d = R.placeDist(home, { lat: 40.001, lng: -75 });
+  assert.ok(d > 105 && d < 117, `about 111 m, got ${d}`);
+  assert.equal(R.placeAt(home, { lat: 40.001, lng: -75, acc: 20 }), 'home');
+  assert.equal(R.placeAt(home, { lat: 40.002, lng: -75, acc: 20 }), 'away', '222 m with a sharp reading is out');
+  assert.equal(R.placeAt(home, { lat: 40.002, lng: -75, acc: 120 }), 'home', 'a rough reading widens the circle');
+  assert.equal(R.placeAt(home, { lat: 40.02, lng: -75, acc: 400 }), 'away');
+  assert.equal(R.placeAt(home, { lat: 40, lng: -75, acc: 5000 }), null, 'too rough to trust');
+  assert.equal(R.placeAt(null, { lat: 40, lng: -75, acc: 5 }), null);
+  assert.equal(R.placeAt(home, null), null);
+  // Only a block that is on now or starts soon is told where you are.
+  assert.equal(R.placeFor('home', 600, 660, 630), 'home');
+  assert.equal(R.placeFor('home', 600, 660, 600 - R.PLACE.soon), 'home');
+  assert.equal(R.placeFor('home', 600, 660, 600 - R.PLACE.soon - 1), null, 'too far ahead to know');
+  assert.equal(R.placeFor('home', 600, 660, 660), null, 'already over');
+  assert.equal(R.placeFor(null, 600, 660, 630), null);
+});
+
+test('free-time suggestions: where you are decides which to-dos show', () => {
+  const todos = [{ id: 'e', text: 'Post office', mins: 15, where: 'errand', star: true }, { id: 'h', text: 'Laundry', mins: 15, where: 'home' }, { id: 'p', text: 'Call bank', mins: 15, where: 'phone' }, { id: 'n', text: 'Plan week', mins: 15 }];
+  const goals = [{ id: 'g', kind: 'long', title: 'Guitar', mins: 15 }];
+  const any = R.routineSuggest(60, goals, todos, '2026-12-09', []);
+  assert.equal(any.picks.length, 5); assert.equal(any.hidden, 0); assert.equal(any.picks[0].id, 'e');
+  const home = R.routineSuggest(60, goals, todos, '2026-12-09', [], undefined, 'home');
+  assert.ok(!home.picks.some((p) => p.id === 'e'), 'no errands at home, even starred');
+  assert.ok(!home.plan.some((p) => p.id === 'e'), 'and not in the fill either');
+  assert.equal(home.hidden, 1);
+  assert.equal(home.picks[0].id, 'h');
+  assert.ok(home.picks[0].why.includes('you are at home'));
+  assert.ok(['p', 'n', 'g'].every((id) => home.picks.some((p) => p.id === id)), 'untagged, phone and goals still show');
+  const out = R.routineSuggest(60, goals, todos, '2026-12-09', [], undefined, 'away');
+  assert.ok(!out.picks.some((p) => p.id === 'h'));
+  assert.equal(out.picks[0].id, 'e');
+  assert.ok(out.picks[0].why.includes('you are out'));
+  assert.equal(out.hidden, 1);
+});
