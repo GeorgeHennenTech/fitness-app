@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> PROGRESS OVERVIEW'), b = src.indexOf('// <<< PROGRESS OVERVIEW');
 assert.ok(a >= 0 && b > a, 'could not find the PROGRESS OVERVIEW block');
-const P = new Function(`${src.slice(a, b)}\nreturn { PROG, progDays, progSeries, progChange, progTrend, progGoal, progAgo, progChart, progPhotoPick };`)();
+const P = new Function(`${src.slice(a, b)}\nreturn { PROG, progDays, progSeries, progChange, progTrend, progGoal, progAgo, progChart, progPhotoPick, PHOTO_FOLDERS_DEFAULT, photoFoldersClean, photoAnglesClean, photoFolderOf, photoFolderId, photoKey, photoFolderStats };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -86,6 +86,36 @@ test('photos: the first and latest front photo, picked from their keys', () => {
   const one = P.progPhotoPick(['photo:2026-11-01-front-5', 'photo:2026-11-01-front-9']); assert.equal(one.last, null, 'two photos on one day are not a before and after');
   const side = P.progPhotoPick(['photo:2026-11-01-side-5', 'photo:2026-11-09-back-6', 'photo:2026-11-20-side-7']);
   assert.equal(side.first.angle, 'side'); assert.equal(side.last.key, 'photo:2026-11-20-side-7', 'with no front photos it compares like with like');
+});
+
+
+test('photo folders: defaults, cleaning, physique always first and kept', () => {
+  const d = P.photoFoldersClean(null);
+  assert.deepEqual(d.map((f) => f.id), ['physique', 'hairline', 'beard', 'posture']);
+  d[0].angles.push('x');
+  assert.deepEqual(P.PHOTO_FOLDERS_DEFAULT[0].angles, ['front', 'side', 'back'], 'defaults are copied, not shared');
+  const c = P.photoFoldersClean([{ id: 'beard', name: ' Beard ', angles: ['Front', 'front', ' LEFT ', ''] }, { id: 'beard', name: 'Again' }, { id: 'Bad Id', name: 'x' }, { id: 'skin', name: '' }, { id: 'arms', name: 'Arms', angles: [] }]);
+  assert.deepEqual(c, [{ id: 'physique', name: 'Physique', angles: ['front', 'side', 'back'] }, { id: 'beard', name: 'Beard', angles: ['front', 'left'] }, { id: 'arms', name: 'Arms', angles: ['front'] }]);
+  const moved = P.photoFoldersClean([{ id: 'beard', name: 'Beard', angles: ['front'] }, { id: 'physique', name: 'Body', angles: ['front'] }]);
+  assert.deepEqual(moved.map((f) => f.id), ['physique', 'beard']);
+  assert.equal(moved[0].name, 'Body', 'a renamed physique keeps its name');
+  assert.equal(P.photoAnglesClean(['a', 'b', 'c', 'd', 'e', 'f', 'g']).length, 6);
+  assert.deepEqual(P.photoFoldersClean([]).map((f) => f.id), ['physique'], 'an empty saved list keeps physique only');
+});
+
+test('photo folders: ids, keys and which folder a photo is in', () => {
+  assert.equal(P.photoFolderId('My Skin!', [{ id: 'myskin' }, { id: 'myskin2' }]), 'myskin3');
+  assert.equal(P.photoFolderId('!!!', []), 'folder');
+  assert.equal(P.photoFolderOf({ date: '2026-12-01' }), 'physique', 'old photos are physique');
+  assert.equal(P.photoFolderOf({ folder: 'beard' }), 'beard');
+  assert.equal(P.photoKey('physique', '2026-12-10', 'side', 5), 'photo:2026-12-10-side-5');
+  const k = P.photoKey('hairline', '2026-12-10', 'top', 5);
+  assert.equal(k, 'photo:f-hairline-2026-12-10-5');
+  const pick = P.progPhotoPick(['photo:2026-11-01-front-1', k, P.photoKey('beard', '2026-12-11', 'front', 6), 'photo:2026-12-05-front-2']);
+  assert.equal(pick.total, 2, 'Overview only counts physique photos');
+  assert.equal(pick.last.date, '2026-12-05');
+  const st = P.photoFolderStats([{ date: '2026-12-03' }, { date: '2026-11-01', folder: 'beard' }, { date: '2026-12-09', folder: 'beard' }]);
+  assert.deepEqual(st, { physique: { n: 1, first: '2026-12-03', last: '2026-12-03' }, beard: { n: 2, first: '2026-11-01', last: '2026-12-09' } });
 });
 
 console.log(`\n${n} progress tests passed`);

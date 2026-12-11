@@ -5545,7 +5545,63 @@ function progChart(series, todayStr, range = 0) {
   }
   return { pts: out, min, max, lo, hi, from, to: pts[pts.length - 1].date, fit };
 }
-// The oldest and newest progress photo, from their storage keys (photo:YYYY-MM-DD-angle-stamp),
+// Photo folders, kept in photofolders: [{ id, name, angles: [..] }]. Physique is always first
+// and holds every photo saved before folders existed (a photo with no folder).
+// Physique photos keep their keys (photo:YYYY-MM-DD-angle-stamp); the others are
+// photo:f-{folder}-YYYY-MM-DD-stamp, so the Overview only ever picks physique ones.
+const PHOTO_FOLDERS_DEFAULT = [
+  { id: 'physique', name: 'Physique', angles: ['front', 'side', 'back'] },
+  { id: 'hairline', name: 'Hairline', angles: ['front', 'top', 'left', 'right'] },
+  { id: 'beard', name: 'Beard', angles: ['front', 'left', 'right'] },
+  { id: 'posture', name: 'Posture', angles: ['front', 'side', 'back'] },
+];
+const PHOTO_LIMITS = { name: 24, angle: 16, angles: 6, folders: 12 };
+function photoAnglesClean(raw) {
+  const out = [];
+  for (const a of Array.isArray(raw) ? raw : []) {
+    const v = String(a ?? '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, PHOTO_LIMITS.angle);
+    if (v && !out.includes(v) && out.length < PHOTO_LIMITS.angles) out.push(v);
+  }
+  return out;
+}
+function photoFoldersClean(raw) {
+  if (!Array.isArray(raw)) return PHOTO_FOLDERS_DEFAULT.map((f) => ({ ...f, angles: [...f.angles] }));
+  const out = [], seen = new Set();
+  for (const f of raw) {
+    const id = String(f?.id ?? '').trim(), name = String(f?.name ?? '').trim().slice(0, PHOTO_LIMITS.name);
+    if (!/^[a-z0-9]+$/.test(id) || !name || seen.has(id) || out.length >= PHOTO_LIMITS.folders) continue;
+    seen.add(id);
+    const angles = photoAnglesClean(f.angles);
+    out.push({ id, name, angles: angles.length ? angles : ['front'] });
+  }
+  const i = out.findIndex((f) => f.id === 'physique');
+  const phys = i >= 0 ? out.splice(i, 1)[0] : { ...PHOTO_FOLDERS_DEFAULT[0], angles: [...PHOTO_FOLDERS_DEFAULT[0].angles] };
+  return [phys, ...out];
+}
+function photoFolderOf(photo) { return /^[a-z0-9]+$/.test(String(photo?.folder || '')) ? photo.folder : 'physique'; }
+// A new folder's id: letters from its name, made unique.
+function photoFolderId(name, folders) {
+  const base = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'folder';
+  const ids = new Set((folders || []).map((f) => f.id));
+  let id = base, n = 2;
+  while (ids.has(id)) id = `${base}${n++}`;
+  return id;
+}
+function photoKey(folder, date, angle, stamp) {
+  return folder === 'physique' ? `photo:${date}-${String(angle).replace(/[^a-z]/g, '') || 'front'}-${stamp}` : `photo:f-${folder}-${date}-${stamp}`;
+}
+// Counts by folder, and each folder's first and latest date.
+function photoFolderStats(photos) {
+  const out = {};
+  for (const p of photos || []) {
+    const f = photoFolderOf(p), o = out[f] || (out[f] = { n: 0, first: null, last: null });
+    o.n++;
+    if (p.date && (!o.first || p.date < o.first)) o.first = p.date;
+    if (p.date && (!o.last || p.date > o.last)) o.last = p.date;
+  }
+  return out;
+}
+// The oldest and newest physique photo, from their storage keys (photo:YYYY-MM-DD-angle-stamp),
 // so only two photos are ever loaded. Front photos when there are any.
 function progPhotoPick(keys) {
   const all = (keys || []).map((k) => { const m = /^photo:(\d{4}-\d{2}-\d{2})-([a-z]+)-(\d+)$/.exec(k); return m ? { key: k, date: m[1], angle: m[2], at: Number(m[3]) } : null; }).filter(Boolean);
@@ -22250,7 +22306,7 @@ const TOUR_CHAPTERS = [
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-prog-tiles]', title: 'Since you started', text: 'Weight, body fat, muscle and waist: the latest number and how far each has moved since the first reading. Green is the direction you want. Tap one to open its detail.' },
     { tab: 'progress', go: ['[data-prog-tab="measurements"]'], target: '[data-prog-tab="measurements"]', title: 'Weight', text: 'Add a weigh-in or tape measurements, or import from Health. Below: the chart, tape trends, milestones on the way to your target, and every entry to edit.' },
     { tab: 'progress', go: ['[data-prog-tab="scans"]'], target: '[data-prog-tab="scans"]', title: 'Scans', text: 'New scan is at the top: photograph the InBody sheet and it reads the numbers. Your latest metrics follow. The detailed drawings are folded into groups you can open.' },
-    { tab: 'progress', go: ['[data-prog-tab="photos"]'], target: '[data-prog-tab="photos"]', title: 'Photos', text: 'Front, side and back photos, kept by date so you can compare. The first and latest front photo also show on Overview.' },
+    { tab: 'progress', go: ['[data-prog-tab="photos"]'], target: '[data-prog-tab="photos"]', title: 'Photos', text: 'Photos are kept in folders: Physique, Hairline, Beard and Posture to start, and you can add your own with their own angles. Each folder has its own side-by-side. The first and latest Physique front photo also show on Overview.' },
   ] },
   { id: 'spend', title: 'Spend', about: 'Receipts, pantry and shopping list', steps: [
     { tab: 'receipts', target: '[data-tour="spend-tabs"]', title: 'Three views', text: 'Receipts, your pantry, and the shopping list.' },
@@ -39503,34 +39559,47 @@ function MacroRing({ label, current, target, color, unit = '' }) {
 
 function PhotosView() {
   const [photos, setPhotos] = useState([]);
+  const [folders, setFoldersRaw] = useState(null);
+  const [folder, setFolderRaw] = useState(() => { try { return JSON.parse(localStorage.getItem('sft:ui:photoFolder')) || 'physique'; } catch { return 'physique'; } });
   const [compare, setCompare] = useState({ a: null, b: null });
   const [angle, setAngle] = useState('front');
+  const [edit, setEdit] = useState(null); // { id|null, name, angles: string } while the folder form is open
 
   const load = useCallback(async () => {
     const keys = await storage.list('photo:');
     const list = [];
     for (const k of keys) {
       const p = await storage.get(k);
-      if (p) list.push({ ...p, key: k });
+      if (p && typeof p === 'object') list.push({ ...p, key: k, folder: photoFolderOf(p) });
     }
-    list.sort((a, b) => b.date.localeCompare(a.date));
+    list.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.key).localeCompare(String(a.key)));
     setPhotos(list);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); storage.get('photofolders').then((v) => setFoldersRaw(photoFoldersClean(v))).catch(() => setFoldersRaw(photoFoldersClean(null))); }, [load]);
+  const setFolders = (next) => { setFoldersRaw(next); storage.set('photofolders', next); };
+  const cur = (folders || []).find((f) => f.id === folder) || (folders || [])[0];
+  const setFolder = (id) => { setFolderRaw(id); setCompare({ a: null, b: null }); setEdit(null); try { localStorage.setItem('sft:ui:photoFolder', JSON.stringify(id)); } catch {} };
+  useEffect(() => { if (cur && !cur.angles.includes(angle)) setAngle(cur.angles[0]); }, [cur, angle]);
+  if (!folders || !cur) return <div className="text-[12px] text-stone-500 py-8 text-center">Loading…</div>;
+
+  const stats = photoFolderStats(photos);
+  const shown = photos.filter((p) => p.folder === cur.id);
 
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
       // Always compress — progress photos are stored long-term and accumulate.
       // 1200px @ 0.75 quality typically drops a 6 MB phone photo to ~250 KB
       // with no visible loss for body-progress comparison shots.
       const dataUrl = await compressImageFile(file, { maxDim: 1200, quality: 0.75 });
-      const date = today();
-      const id = `${date}-${angle}-${Date.now()}`;
-      const photo = { id, date, angle, dataUrl };
-      await storage.set(`photo:${id}`, photo);
+      const date = today(), stamp = Date.now();
+      const key = photoKey(cur.id, date, angle, stamp);
+      const photo = { id: key.slice(6), date, angle, folder: cur.id, dataUrl };
+      const ok = await storage.set(key, photo);
+      if (ok === false) throw new Error(storage.lastError || 'could not save');
       load();
     } catch (err) {
       console.error('Photo upload failed:', err);
@@ -39541,24 +39610,68 @@ function PhotosView() {
   const deletePhoto = async (key) => {
     if (!confirm('Delete this photo?')) return;
     await storage.delete(key);
+    setCompare((c) => ({ a: c.a?.key === key ? null : c.a, b: c.b?.key === key ? null : c.b }));
     load();
   };
 
+  const saveFolder = () => {
+    const name = edit.name.trim().slice(0, PHOTO_LIMITS.name);
+    const angles = photoAnglesClean(edit.angles.split(','));
+    if (!name) return;
+    if (edit.id) setFolders(photoFoldersClean(folders.map((f) => (f.id === edit.id ? { ...f, name, angles: angles.length ? angles : f.angles } : f))));
+    else { const id = photoFolderId(name, folders); setFolders(photoFoldersClean([...folders, { id, name, angles: angles.length ? angles : ['front'] }])); setFolder(id); }
+    setEdit(null);
+  };
+  const deleteFolder = async () => {
+    const n = stats[cur.id]?.n || 0;
+    if (!confirm(n ? `Delete the ${cur.name} folder and its ${n} photo${n === 1 ? '' : 's'}? This cannot be undone.` : `Delete the ${cur.name} folder?`)) return;
+    for (const p of shown) await storage.delete(p.key);
+    setFolders(folders.filter((f) => f.id !== cur.id));
+    setFolder('physique');
+    load();
+  };
+
+  const s0 = stats[cur.id];
   return (
-    <div>
+    <div data-photos>
+      {/* Folders */}
+      <div className="flex gap-2 overflow-x-auto pb-1 mb-3 -mx-1 px-1" role="tablist" aria-label="Photo folders" data-photo-folders>
+        {folders.map((f) => (
+          <button key={f.id} role="tab" aria-selected={f.id === cur.id} onClick={() => setFolder(f.id)} data-photo-folder={f.id}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] border flex items-center gap-1.5 ${f.id === cur.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>
+            {f.name}<span className={`mono text-[11px] ${f.id === cur.id ? 'text-stone-800' : 'text-stone-500'}`}>{stats[f.id]?.n || 0}</span>
+          </button>
+        ))}
+        {folders.length < PHOTO_LIMITS.folders && (
+          <button onClick={() => setEdit({ id: null, name: '', angles: 'front, side' })} data-photo-folder-add className="shrink-0 rounded-full px-3 py-1.5 text-[13px] border border-dashed border-stone-700 text-stone-400 flex items-center gap-1"><Plus size={13} /> Folder</button>
+        )}
+      </div>
+
+      {edit && (
+        <div className="bg-stone-900 border border-stone-700 rounded-xl p-4 mb-4 space-y-3" data-photo-folder-form>
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">{edit.id ? `Edit ${cur.name}` : 'New folder'}</div>
+          <label className="block"><span className="block text-[12px] text-stone-400 mb-1">Name</span>
+            <input autoFocus value={edit.name} maxLength={PHOTO_LIMITS.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="e.g. Skin, Arms, Teeth" data-photo-folder-name className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-2 text-[16px] text-stone-100" /></label>
+          <label className="block"><span className="block text-[12px] text-stone-400 mb-1">Angles, separated by commas (up to {PHOTO_LIMITS.angles})</span>
+            <input value={edit.angles} onChange={(e) => setEdit({ ...edit, angles: e.target.value })} placeholder="front, left, right" data-photo-folder-angles className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-2 text-[16px] text-stone-100" /></label>
+          <div className="flex gap-2">
+            <button onClick={saveFolder} disabled={!edit.name.trim()} data-photo-folder-save className="flex-1 bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{edit.id ? 'Save' : 'Add folder'}</button>
+            <button onClick={() => setEdit(null)} className="flex-1 border border-stone-800 text-stone-300 rounded-lg py-2 text-sm">Cancel</button>
+          </div>
+          {edit.id && edit.id !== 'physique' && <button onClick={deleteFolder} data-photo-folder-delete className="text-[12px] text-rose-300 underline underline-offset-2">Delete this folder{s0?.n ? ` and its ${s0.n} photo${s0.n === 1 ? '' : 's'}` : ''}</button>}
+          {edit.id === 'physique' && <div className="text-[11px] text-stone-500 leading-snug">Physique can be renamed but not deleted: its first and latest front photos show on Overview.</div>}
+        </div>
+      )}
+
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-4">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">Capture</div>
-        <div className="flex gap-2 mb-3">
-          {['front', 'side', 'back'].map((a) => (
-            <button
-              key={a}
-              onClick={() => setAngle(a)}
-              className={`flex-1 mono text-[11px] py-2 rounded border transition-colors ${
-                angle === a
-                  ? 'bg-amber-400 text-stone-950 border-amber-400 font-semibold'
-                  : 'bg-stone-950 text-stone-400 border-stone-800'
-              }`}
-            >
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-[11px] uppercase tracking-wider text-stone-500 mono">Capture · {cur.name}</span>
+          {!edit && <button onClick={() => setEdit({ id: cur.id, name: cur.name, angles: cur.angles.join(', ') })} data-photo-folder-edit className="text-[12px] text-stone-400 flex items-center gap-1"><Pencil size={12} /> Edit folder</button>}
+        </div>
+        <div className="flex flex-wrap gap-2 mb-3" data-photo-angles>
+          {cur.angles.map((a) => (
+            <button key={a} onClick={() => setAngle(a)} aria-pressed={angle === a} data-photo-angle={a}
+              className={`flex-1 min-w-[64px] mono text-[11px] py-2 rounded border transition-colors ${angle === a ? 'bg-amber-400 text-stone-950 border-amber-400 font-semibold' : 'bg-stone-950 text-stone-400 border-stone-800'}`}>
               {a}
             </button>
           ))}
@@ -39567,19 +39680,24 @@ function PhotosView() {
           <input type="file" accept="image/*" onChange={handleUpload} className="hidden" data-photo-input />
           <div className="bg-stone-950 border border-dashed border-stone-700 rounded-lg p-6 text-center cursor-pointer hover:border-amber-400 transition-colors">
             <ImageIcon size={24} className="mx-auto text-stone-600 mb-2" />
-            <div className="text-xs mono text-stone-400">Take a photo or pick one · {angle.toUpperCase()}</div>
+            <div className="text-xs mono text-stone-400">Take a photo or pick one · {cur.name} · {angle.toUpperCase()}</div>
           </div>
         </label>
+        {s0?.n > 0 && <div className="text-[11px] text-stone-500 mt-2 leading-snug" data-photo-folder-span>{s0.n} photo{s0.n === 1 ? '' : 's'}{s0.first !== s0.last ? ` from ${fmtDate(s0.first)} to ${fmtDate(s0.last)}` : `, ${fmtDate(s0.last)}`}. Same light, distance and angle each time makes the change easier to see.</div>}
       </div>
 
       {/* Compare */}
-      {photos.length >= 2 && (
-        <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
-          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">Side-by-Side</div>
+      {shown.length >= 2 && (
+        <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-photo-compare>
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">Side-by-Side · {cur.name}</div>
           <div className="grid grid-cols-2 gap-2 mb-2">
-            <PhotoPicker photos={photos} selected={compare.a} onSelect={(p) => setCompare({ ...compare, a: p })} label="A" />
-            <PhotoPicker photos={photos} selected={compare.b} onSelect={(p) => setCompare({ ...compare, b: p })} label="B" />
+            <PhotoPicker photos={shown} selected={compare.a} onSelect={(p) => setCompare({ ...compare, a: p })} label="A" />
+            <PhotoPicker photos={shown} selected={compare.b} onSelect={(p) => setCompare({ ...compare, b: p })} label="B" />
           </div>
+          {!(compare.a && compare.b) && (() => {
+            const byAngle = cur.angles.map((a) => shown.filter((p) => p.angle === a)).find((l) => l.length >= 2 && l[0].date !== l[l.length - 1].date);
+            return byAngle ? <button onClick={() => setCompare({ a: byAngle[byAngle.length - 1], b: byAngle[0] })} data-photo-compare-quick className="w-full text-[12px] text-amber-300 border border-stone-800 rounded py-2">First vs latest · {byAngle[0].angle}</button> : null;
+          })()}
           {compare.a && compare.b && (
             <div className="grid grid-cols-2 gap-2 mt-3">
               <div>
@@ -39596,10 +39714,11 @@ function PhotosView() {
       )}
 
       {/* Gallery */}
-      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Gallery · {photos.length} photos</div>
-      <div className="grid grid-cols-3 gap-2">
-        {photos.map((p) => (
-          <div key={p.key} className="relative group">
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">{cur.name} · {shown.length} photo{shown.length === 1 ? '' : 's'}</div>
+      {shown.length === 0 && <div className="text-[12px] text-stone-500 leading-snug mb-3" data-photo-empty>No {cur.name.toLowerCase()} photos yet. Pick an angle above and take the first one.</div>}
+      <div className="grid grid-cols-3 gap-2" data-photo-gallery>
+        {shown.map((p) => (
+          <div key={p.key} className="relative group" data-photo={p.key}>
             <img src={p.dataUrl} className="w-full aspect-[3/4] object-cover rounded" />
             <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 rounded-b">
               <div className="text-[11px] mono text-stone-200 tabular">{fmtDate(p.date)}</div>
@@ -39607,7 +39726,8 @@ function PhotosView() {
             </div>
             <button
               onClick={() => deletePhoto(p.key)}
-              className="absolute top-1 right-1 bg-black/70 text-stone-300 rounded p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+              aria-label="Delete this photo"
+              className="absolute top-1 right-1 bg-black/70 text-stone-300 rounded p-1"
             >
               <Trash2 size={11} />
             </button>
