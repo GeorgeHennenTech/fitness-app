@@ -22296,7 +22296,7 @@ const TOUR_CHAPTERS = [
     { tab: 'food', target: '[data-meal-tabs]', title: 'Amounts and Recipe', text: 'Amounts lists each food with how much to use, already sized for this meal. Recipe has the steps to cook it. Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
     { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-item]', title: 'Swap a food', text: 'Tap a food to swap it. Each choice shows its tier (Tier 1 is the closest match) and how the meal changes. The other amounts re-size themselves. The small eye under a food shows how much that is without a scale.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
     { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
-    { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea moves to the next suggestion. All recipes opens every option, in folders by type of dish. Ate other lets you describe or photograph what you really had, and it counts as this meal.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea: the next suggestion. All recipes: every option, by type of dish. Ate other: type, photograph, search, scan or enter what you had, and it counts as this meal. Skip this meal ticks it off and moves its share to the meals left.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
   ] },
   { id: 'progress', title: 'Progress', about: 'How you are doing, then the detail', steps: [
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-tour="prog-tabs"]', title: 'Four views', text: 'Overview is the answer at a glance. Weight, Scans and Photos hold the detail and are where each thing gets logged.' },
@@ -30018,6 +30018,15 @@ function mealClaimSlot(logged, wants, limits = MEAL_CLAIM) {
   }
   return best ? { slot: best.slot, ratio: best.ratio } : null;
 }
+// "Ate other → Search / Barcode / Enter it" pins the next food logged on Food
+// to that meal. The pin holds for 30 minutes, for that date only, and only
+// while the meal is still open. Returns the slot, or null.
+const MEAL_PIN_MS = 30 * 60 * 1000;
+function mealPinnedSlot(pin, date, done, slotList, now) {
+  if (!pin || pin.date !== date || !slotList.includes(pin.slot) || done?.[pin.slot]) return null;
+  if (!(now - (pin.at || 0) >= 0 && now - pin.at < MEAL_PIN_MS)) return null;
+  return pin.slot;
+}
 // Food logged within 20 minutes of a meal that Fuel filled is part of that meal.
 function mealClaimSitting(done, now) {
   let hit = null;
@@ -30134,14 +30143,22 @@ function mealLibSig(r) {
 // Fuel calls this after logging food that did not come from the tree. If the
 // food stands in for an open meal, that meal is marked done and its slot is
 // returned so the entries can be tagged. Null when it is not a tree meal.
+let MEAL_PIN = null; // { date, slot, at }: set from a meal's Ate other panel
 async function mealTreeClaim(date, scheduleType, before, added) {
   const [m, st] = await Promise.all([storage.get(`mealtree:${date}`), storage.get('mealtree:settings')]);
   const mt = m && typeof m === 'object' ? { done: {}, ...m } : { done: {} };
-  if (!PREFS.treeMatch) return null;
   const slotList = mealSlotList(mt.extraSnacks ?? PREFS.extraSnacks);
-  const sum = (list) => { const t = mealZero(); for (const e of list) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; } return t; };
   const openAfter = (slot) => slotList.filter((s) => s !== slot && !mt.done?.[s]);
   const now = Date.now();
+  const pinned = mealPinnedSlot(MEAL_PIN, date, mt.done, slotList, now);
+  if (MEAL_PIN?.date === date) MEAL_PIN = null;
+  if (pinned) {
+    const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Food';
+    await storage.set(`mealtree:${date}`, { ...mt, done: { ...mt.done, [pinned]: { label, at: now, from: 'fuel' } } });
+    return { slot: pinned, joined: false, pinned: true, open: openAfter(pinned) };
+  }
+  if (!PREFS.treeMatch) return null;
+  const sum = (list) => { const t = mealZero(); for (const e of list) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; } return t; };
   const sitting = mealClaimSitting(mt.done, now);
   if (sitting && slotList.includes(sitting)) return { slot: sitting, joined: true, open: openAfter(sitting) };
   const targets = mealTargetsFromGoals(GOALS?.macros) || MEAL_TARGETS;
@@ -30545,6 +30562,18 @@ function MealTreeView({ day, activeDate }) {
     const nextSlot = slotList.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
+  // Skip: the meal is ticked off with no food, so what it was aiming for moves to the meals still open.
+  const skipSlot = async (slot) => {
+    await saveMt({ ...mt, done: { ...mt.done, [slot]: { label: 'Skipped', at: Date.now(), skipped: true, from: 'skip' } } });
+    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setFlow((f) => f + 1);
+    const nextSlot = slotList.find((s) => s !== slot && !mt.done?.[s]);
+    setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+  };
+  // Search, barcode or enter it: opens Food's Add food with the next thing logged pinned to this meal.
+  const addVia = (slot, how) => {
+    setFree(null);
+    window.dispatchEvent(new CustomEvent('sft:meal-add', { detail: { date, slot, how } }));
+  };
   const undoSlot = async (slot) => {
     // Food the tree logged is removed. Food logged in Fuel stays in the log and just stops counting as this meal.
     const next = entries.filter((e) => !(e.source === 'mealtree' && e.mealSlot === slot)).map((e) => { if (e.mealSlot !== slot) return e; const { mealSlot, ...restOf } = e; return restOf; });
@@ -30725,11 +30754,15 @@ function MealTreeView({ day, activeDate }) {
             return (
               <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-4 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state="done">
                 <div className="absolute -left-7 top-0 bottom-[-16px] w-5 flex justify-center"><div className="w-0.5 h-full bg-amber-400" /></div>
-                <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-amber-400 flex items-center justify-center mt-dot-done"><Check size={12} className="text-stone-950" strokeWidth={3} /></div>
-                <div className="flex items-center justify-between">
+                {done.skipped
+                  ? <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-stone-600 flex items-center justify-center mt-dot-done"><X size={12} className="text-stone-950" strokeWidth={3} /></div>
+                  : <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-amber-400 flex items-center justify-center mt-dot-done"><Check size={12} className="text-stone-950" strokeWidth={3} /></div>}
+                <div className="flex items-center justify-between" data-meal-skipped={done.skipped ? slot : undefined}>
                   <div>
                     <div className="text-sm text-stone-300">{MEAL_SLOT_LABELS[slot]} · <span className="text-stone-100">{done.label}</span></div>
-                    <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Food' : ''}</div>
+                    {done.skipped
+                      ? <div className="text-[11px] text-stone-500">Its share moved to the meals still to come.</div>
+                      : <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Food' : ''}</div>}
                   </div>
                   <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="text-[11px] mono text-stone-500 underline underline-offset-2">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
                 </div>
@@ -30784,6 +30817,13 @@ function MealTreeView({ day, activeDate }) {
                         <button onClick={() => freeLibraryRef.current?.click()} disabled={free.busy} data-meal-free-library className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-1.5"><Images size={14} /> Camera roll</button>
                       </div>
                       <div className="text-[11px] text-stone-500 mt-1">Or use a photo. Anything typed above is sent with it as a caption.</div>
+                      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mt-3 mb-1">More ways</div>
+                      <div className="grid grid-cols-3 gap-2" data-meal-free-more>
+                        <button onClick={() => addVia(slot, 'saved')} disabled={free.busy} data-meal-free-search className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex flex-col items-center gap-1"><Search size={14} /> Search foods</button>
+                        <button onClick={() => addVia(slot, 'barcode')} disabled={free.busy} data-meal-free-barcode className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex flex-col items-center gap-1"><ScanBarcode size={14} /> Barcode</button>
+                        <button onClick={() => addVia(slot, 'custom')} disabled={free.busy} data-meal-free-manual className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex flex-col items-center gap-1"><Pencil size={14} /> Enter it</button>
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-1">Your saved foods and meals, any food online, a barcode, or the numbers yourself. Whatever you log next counts as {MEAL_SLOT_LABELS[slot].toLowerCase()}.</div>
                       {free.error && <div className="text-xs text-amber-300 mt-2">{free.error}</div>}
                       {free.items && (
                         <div className="mt-3" data-meal-free-confirm>
@@ -31022,6 +31062,7 @@ function MealTreeView({ day, activeDate }) {
                         <button onClick={() => setBrowse(browse === slot ? null : slot)} data-meal-browse className={`text-[12px] font-semibold rounded-md py-2 ${browse === slot ? 'bg-amber-400/15 text-amber-300' : 'bg-stone-800 text-stone-200'}`}>All recipes</button>
                         <button onClick={() => { setFree({ slot, text: '' }); setBrowse(null); }} data-meal-free-open className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Ate other</button>
                       </div>
+                      <button onClick={() => skipSlot(slot)} data-meal-skip className="mt-2 w-full text-[12px] text-stone-400 underline underline-offset-2 py-1">Skip this meal: move its share to the meals left</button>
                       <div className="text-[11px] text-stone-600 mt-2">{recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
                     </div>
                   )}
@@ -36539,6 +36580,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const treeSeen = useRef(new Set());
   const treeTags = useRef({});
   const [treeClaim, setTreeClaim] = useState(null); // { slot, ids, open, joined }
+  const [addTo, setAddTo] = useState(null); // the tree meal the next food logged is pinned to
+  useEffect(() => { setAddTo(null); }, [key]);
   useEffect(() => { treeSeen.current = new Set(); treeTags.current = {}; setTreeClaim(null); }, [key]);
   const withTreeTags = (list) => list.map((e) => (treeTags.current[e.id] && !e.mealSlot ? { ...e, mealSlot: treeTags.current[e.id] } : e));
   const save = async (next) => {
@@ -36550,6 +36593,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       try {
         const ids = new Set(added.map((e) => e.id));
         const c = await mealTreeClaim(dateForKey, SCHEDULE[day]?.type || 'rest', next.filter((e) => !ids.has(e.id)), added);
+        if (c?.pinned || !MEAL_PIN) setAddTo(null);
         if (c) {
           for (const e of added) treeTags.current[e.id] = c.slot;
           setTreeClaim({ slot: c.slot, ids: [...ids], open: c.open, joined: c.joined });
@@ -36865,6 +36909,21 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   }, [search, savedItems, addHistory]);
 
   // Close the whole sheet and clear any transient add state.
+  const cancelAddTo = () => { MEAL_PIN = null; setAddTo(null); };
+  // A meal in the tree asked to log through here (Ate other → Search / Barcode / Enter it).
+  useEffect(() => {
+    const h = (e) => {
+      const d = e.detail || {};
+      if (d.date !== dateForKey || !d.slot) return;
+      MEAL_PIN = { date: d.date, slot: d.slot, at: Date.now() };
+      setAddTo(d.slot); setTreeClaim(null);
+      if (d.how === 'barcode') { setAddOpen(false); setShowFuelScan(true); return; }
+      setAddOpen(true); setAddTab(d.how === 'custom' ? 'custom' : 'saved'); setExpandedItem(null);
+      setTimeout(() => document.querySelector('[data-add-to]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+    };
+    window.addEventListener('sft:meal-add', h);
+    return () => window.removeEventListener('sft:meal-add', h);
+  }, [dateForKey]);
   const closeAdd = () => {
     setAddOpen(false);
     setSearch('');
@@ -36974,6 +37033,12 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
 
       {plan && <div className="mb-5" data-food-plan>{plan}</div>}
 
+      {addTo && (
+        <div className="flex items-center justify-between gap-2 bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2 mb-2" data-add-to={addTo}>
+          <span className="text-[13px] text-stone-100">Logging to <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[addTo]}</span> in Meals</span>
+          <button onClick={cancelAddTo} data-add-to-cancel className="text-[11px] mono text-stone-400 underline underline-offset-2 shrink-0">Cancel</button>
+        </div>
+      )}
       {/* Add food — one entry point for every logging method. */}
       {!addOpen && (
         <button
@@ -37024,7 +37089,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             >
               <Sparkles size={15} />
             </button>
-            <button onClick={closeAdd} className="shrink-0 p-2 text-stone-500 hover:text-stone-300" aria-label="Close">
+            <button onClick={() => { cancelAddTo(); closeAdd(); }} className="shrink-0 p-2 text-stone-500 hover:text-stone-300" aria-label="Close">
               <X size={16} />
             </button>
           </div>

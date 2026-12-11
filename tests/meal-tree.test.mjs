@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN, mealTargetsShift, mealTargetsFor };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealPinnedSlot, MEAL_PIN_MS, mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN, mealTargetsShift, mealTargetsFor };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -743,6 +743,31 @@ test('steps: the tree is sized for steps eaten back, in carbs, like Fuel', () =>
   // the whole tree follows: open meals share the extra
   const mk = (t) => api.mealBuildTree({ tree, targets: t, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix });
   assert.equal(Math.round(mk(up).remaining.kcal - mk(targets).remaining.kcal), 188);
+});
+
+test('skipping a meal moves its share to the meals left', () => {
+  const eaten = api.mealZero();
+  const all = api.mealSlotWants({ tree, targets, dayType: 'lift', stall: false, eaten, doneSlots: [], ix });
+  const skip = api.mealSlotWants({ tree, targets, dayType: 'lift', stall: false, eaten, doneSlots: ['breakfast'], ix });
+  assert.ok(!skip.breakfast);
+  const sum = (w) => Object.values(w).reduce((t, x) => t + x.kcal, 0);
+  near(sum(skip), sum(all), 1, 'the whole day is still planned');
+  for (const s of Object.keys(skip)) assert.ok(skip[s].kcal > all[s].kcal, `${s} grows`);
+  near(sum(skip), sum(all), 1);
+  const pSkip = Object.values(skip).reduce((t, x) => t + x.protein, 0), pAll = Object.values(all).reduce((t, x) => t + x.protein, 0);
+  near(pSkip, pAll, 1, 'protein moves too');
+});
+
+test('a meal pinned from Ate other takes the next food logged', () => {
+  const slots = ['breakfast', 'lunch', 'dinner', 'snack_1'];
+  const now = 1_000_000_000;
+  const pin = { date: '2026-12-11', slot: 'lunch', at: now - 60_000 };
+  assert.equal(api.mealPinnedSlot(pin, '2026-12-11', {}, slots, now), 'lunch');
+  assert.equal(api.mealPinnedSlot(pin, '2026-12-12', {}, slots, now), null, 'other day');
+  assert.equal(api.mealPinnedSlot(pin, '2026-12-11', { lunch: { label: 'x' } }, slots, now), null, 'already done');
+  assert.equal(api.mealPinnedSlot({ ...pin, slot: 'snack_4' }, '2026-12-11', {}, slots, now), null, 'not on today\'s list');
+  assert.equal(api.mealPinnedSlot({ ...pin, at: now - api.MEAL_PIN_MS }, '2026-12-11', {}, slots, now), null, 'expired');
+  assert.equal(api.mealPinnedSlot(null, '2026-12-11', {}, slots, now), null);
 });
 
 console.log(`\n${passed} tests passed`);
