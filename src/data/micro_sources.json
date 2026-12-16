@@ -1,0 +1,1262 @@
+{
+ "vitaminA": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminA-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 6582,
+    "unit": "mcg RAE",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Sweet potato, baked in skin",
+    "serving": "1 whole",
+    "amount": 1403,
+    "unit": "mcg RAE",
+    "fortified": false
+   },
+   {
+    "food": "Spinach, frozen, boiled",
+    "serving": "½ cup",
+    "amount": 573,
+    "unit": "mcg RAE",
+    "fortified": false
+   },
+   {
+    "food": "Carrots, raw",
+    "serving": "½ cup",
+    "amount": 459,
+    "unit": "mcg RAE",
+    "fortified": false
+   },
+   {
+    "food": "Herring, Atlantic, pickled",
+    "serving": "3 ounces",
+    "amount": 219,
+    "unit": "mcg RAE",
+    "fortified": false
+   },
+   {
+    "food": "Milk, skim, with added vitamin A and vitamin D",
+    "serving": "1 cup",
+    "amount": 149,
+    "unit": "mcg RAE",
+    "fortified": true
+   },
+   {
+    "food": "Cantaloupe, raw",
+    "serving": "½ cup",
+    "amount": 135,
+    "unit": "mcg RAE",
+    "fortified": false
+   }
+  ]
+ },
+ "vitaminC": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminC-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Red pepper, sweet, raw",
+    "serving": "½ cup",
+    "amount": 95,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Orange juice",
+    "serving": "¾ cup",
+    "amount": 93,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Orange",
+    "serving": "1 medium",
+    "amount": 70,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Grapefruit juice",
+    "serving": "¾ cup",
+    "amount": 70,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Kiwifruit",
+    "serving": "1 medium",
+    "amount": 64,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Green pepper, sweet, raw",
+    "serving": "½ cup",
+    "amount": 60,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Broccoli, cooked",
+    "serving": "½ cup",
+    "amount": 51,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "vitaminD": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Trout (rainbow), farmed, cooked",
+    "serving": "3 ounces",
+    "amount": 16.2,
+    "unit": "mcg",
+    "fortified": false,
+    "iu": 645
+   },
+   {
+    "food": "Salmon (sockeye), cooked",
+    "serving": "3 ounces",
+    "amount": 14.2,
+    "unit": "mcg",
+    "fortified": false,
+    "iu": 570
+   },
+   {
+    "food": "Mushrooms, white, raw, sliced, exposed to UV light",
+    "serving": "½ cup",
+    "amount": 9.2,
+    "unit": "mcg",
+    "fortified": false,
+    "iu": 366
+   },
+   {
+    "food": "Milk, 2% milkfat, vitamin D fortified",
+    "serving": "1 cup",
+    "amount": 2.9,
+    "unit": "mcg",
+    "fortified": true,
+    "iu": 120
+   },
+   {
+    "food": "Sardines (Atlantic), canned in oil, drained",
+    "serving": "2 sardines",
+    "amount": 1.2,
+    "unit": "mcg",
+    "fortified": false,
+    "iu": 46
+   },
+   {
+    "food": "Egg, scrambled",
+    "serving": "1 large",
+    "amount": 1.1,
+    "unit": "mcg",
+    "fortified": false,
+    "iu": 44
+   },
+   {
+    "food": "Liver, beef, braised",
+    "serving": "3 ounces",
+    "amount": 1.0,
+    "unit": "mcg",
+    "fortified": false,
+    "organ": true,
+    "iu": 42
+   }
+  ]
+ },
+ "vitaminE": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminE-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Sunflower seeds, dry roasted",
+    "serving": "1 ounce",
+    "amount": 7.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Almonds, dry roasted",
+    "serving": "1 ounce",
+    "amount": 6.8,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Sunflower oil",
+    "serving": "1 tablespoon",
+    "amount": 5.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Hazelnuts, dry roasted",
+    "serving": "1 ounce",
+    "amount": 4.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Peanut butter",
+    "serving": "2 tablespoons",
+    "amount": 2.9,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Peanuts, dry roasted",
+    "serving": "1 ounce",
+    "amount": 2.2,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Spinach, boiled",
+    "serving": "½ cup",
+    "amount": 1.9,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "vitaminK": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminK-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Collards, frozen, boiled",
+    "serving": "½ cup",
+    "amount": 530,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Turnip greens, frozen, boiled",
+    "serving": "½ cup",
+    "amount": 426,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Spinach, raw",
+    "serving": "1 cup",
+    "amount": 145,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Kale, raw",
+    "serving": "1 cup",
+    "amount": 113,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Broccoli, chopped, boiled",
+    "serving": "½ cup",
+    "amount": 110,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Soybeans, roasted",
+    "serving": "½ cup",
+    "amount": 43,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Edamame, frozen, prepared",
+    "serving": "½ cup",
+    "amount": 21,
+    "unit": "mcg",
+    "fortified": false
+   }
+  ]
+ },
+ "thiamin": {
+  "url": "https://ods.od.nih.gov/factsheets/Thiamin-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Pork chop, bone in, broiled",
+    "serving": "3 ounces",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Trout, cooked, dry heat",
+    "serving": "3 ounces",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Black beans, boiled",
+    "serving": "½ cup",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Mussels, blue, cooked, moist heat",
+    "serving": "3 ounces",
+    "amount": 0.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Tuna, bluefin, cooked, dry heat",
+    "serving": "3 ounces",
+    "amount": 0.2,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Macaroni, whole wheat, cooked",
+    "serving": "1 cup",
+    "amount": 0.2,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Acorn squash, cubed, baked",
+    "serving": "½ cup",
+    "amount": 0.2,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "riboflavin": {
+  "url": "https://ods.od.nih.gov/factsheets/Riboflavin-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 2.9,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Yogurt, plain, fat free",
+    "serving": "1 cup",
+    "amount": 0.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Milk, 2% fat",
+    "serving": "1 cup",
+    "amount": 0.5,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef, tenderloin steak, boneless, trimmed of fat, grilled",
+    "serving": "3 ounces",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Clams, mixed species, cooked, moist heat",
+    "serving": "3 ounces",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Almonds, dry roasted",
+    "serving": "1 ounce",
+    "amount": 0.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Cheese, Swiss",
+    "serving": "3 ounces",
+    "amount": 0.3,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "niacin": {
+  "url": "https://ods.od.nih.gov/factsheets/Niacin-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 14.9,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Chicken breast, meat only, grilled",
+    "serving": "3 ounces",
+    "amount": 10.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Turkey breast, meat only, roasted",
+    "serving": "3 ounces",
+    "amount": 10.0,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Salmon, sockeye, cooked",
+    "serving": "3 ounces",
+    "amount": 8.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Tuna, light, canned in water, drained",
+    "serving": "3 ounces",
+    "amount": 8.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Pork, tenderloin, roasted",
+    "serving": "3 ounces",
+    "amount": 6.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef, ground, 90% lean, pan browned",
+    "serving": "3 ounces",
+    "amount": 5.8,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "pantothenic": {
+  "url": "https://ods.od.nih.gov/factsheets/PantothenicAcid-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, boiled",
+    "serving": "3 ounces",
+    "amount": 8.3,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Shitake mushrooms, cooked, pieces",
+    "serving": "½ cup",
+    "amount": 2.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Sunflower seeds",
+    "serving": "¼ cup",
+    "amount": 2.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Chicken, breast meat, skinless, roasted",
+    "serving": "3 ounces",
+    "amount": 1.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Tuna, fresh, bluefin, cooked",
+    "serving": "3 ounces",
+    "amount": 1.2,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Avocado, raw",
+    "serving": "½",
+    "amount": 1.0,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Milk, 2% milkfat",
+    "serving": "1 cup",
+    "amount": 0.9,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "vitaminB6": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminB6-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Chickpeas, canned",
+    "serving": "1 cup",
+    "amount": 1.1,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 0.9,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Tuna, yellowfin, fresh, cooked",
+    "serving": "3 ounces",
+    "amount": 0.9,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Salmon, sockeye, cooked",
+    "serving": "3 ounces",
+    "amount": 0.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Chicken breast, roasted",
+    "serving": "3 ounces",
+    "amount": 0.5,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Potatoes, boiled",
+    "serving": "1 cup",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Turkey, meat only, roasted",
+    "serving": "3 ounces",
+    "amount": 0.4,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "folate": {
+  "url": "https://ods.od.nih.gov/factsheets/Folate-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, braised",
+    "serving": "3 ounces",
+    "amount": 215,
+    "unit": "mcg DFE",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Spinach, boiled",
+    "serving": "½ cup",
+    "amount": 131,
+    "unit": "mcg DFE",
+    "fortified": false
+   },
+   {
+    "food": "Black-eyed peas (cowpeas), boiled",
+    "serving": "½ cup",
+    "amount": 105,
+    "unit": "mcg DFE",
+    "fortified": false
+   },
+   {
+    "food": "Asparagus, boiled",
+    "serving": "4 spears",
+    "amount": 89,
+    "unit": "mcg DFE",
+    "fortified": false
+   },
+   {
+    "food": "Brussels sprouts, frozen, boiled",
+    "serving": "½ cup",
+    "amount": 78,
+    "unit": "mcg DFE",
+    "fortified": false
+   },
+   {
+    "food": "Lettuce, romaine, shredded",
+    "serving": "1 cup",
+    "amount": 64,
+    "unit": "mcg DFE",
+    "fortified": false
+   },
+   {
+    "food": "Avocado, raw, sliced",
+    "serving": "½ cup",
+    "amount": 59,
+    "unit": "mcg DFE",
+    "fortified": false
+   }
+  ]
+ },
+ "vitaminB12": {
+  "url": "https://ods.od.nih.gov/factsheets/VitaminB12-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, cooked, pan fried",
+    "serving": "3 ounces",
+    "amount": 70.7,
+    "unit": "mcg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Clams (without shells), cooked",
+    "serving": "3 ounces",
+    "amount": 17,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Oysters, eastern, wild, cooked",
+    "serving": "3 ounces",
+    "amount": 14.9,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Salmon, Atlantic, cooked",
+    "serving": "3 ounces",
+    "amount": 2.6,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Tuna, light, canned in water",
+    "serving": "3 ounces",
+    "amount": 2.5,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Beef, ground, 85% lean meat/15% fat, pan browned",
+    "serving": "3 ounces",
+    "amount": 2.4,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Milk, 2% milkfat",
+    "serving": "1 cup",
+    "amount": 1.3,
+    "unit": "mcg",
+    "fortified": false
+   }
+  ]
+ },
+ "choline": {
+  "url": "https://ods.od.nih.gov/factsheets/Choline-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 356,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Egg, hard boiled",
+    "serving": "1 large",
+    "amount": 147,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef top round, separable lean only, braised",
+    "serving": "3 ounces",
+    "amount": 117,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Soybeans, roasted",
+    "serving": "½ cup",
+    "amount": 107,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Chicken breast, roasted",
+    "serving": "3 ounces",
+    "amount": 72,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef, ground, 93% lean meat, broiled",
+    "serving": "3 ounces",
+    "amount": 72,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Fish, cod, Atlantic, cooked, dry heat",
+    "serving": "3 ounces",
+    "amount": 71,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "calcium": {
+  "url": "https://ods.od.nih.gov/factsheets/Calcium-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Yogurt, plain, low fat",
+    "serving": "8 ounces",
+    "amount": 415,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Orange juice, calcium fortified",
+    "serving": "1 cup",
+    "amount": 349,
+    "unit": "mg",
+    "fortified": true
+   },
+   {
+    "food": "Mozzarella, part skim",
+    "serving": "1.5 ounces",
+    "amount": 333,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Sardines, canned in oil, with bones",
+    "serving": "3 ounces",
+    "amount": 325,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Milk, nonfat",
+    "serving": "1 cup",
+    "amount": 299,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Soymilk, calcium fortified",
+    "serving": "1 cup",
+    "amount": 299,
+    "unit": "mg",
+    "fortified": true
+   },
+   {
+    "food": "Tofu, firm, made with calcium sulfate",
+    "serving": "½ cup",
+    "amount": 253,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "iron": {
+  "url": "https://ods.od.nih.gov/factsheets/Iron-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Oysters, eastern, cooked with moist heat",
+    "serving": "3 ounces",
+    "amount": 8,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "White beans, canned",
+    "serving": "1 cup",
+    "amount": 8,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 5,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Lentils, boiled and drained",
+    "serving": "½ cup",
+    "amount": 3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Spinach, boiled and drained",
+    "serving": "½ cup",
+    "amount": 3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Tofu, firm",
+    "serving": "½ cup",
+    "amount": 3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Kidney beans, canned",
+    "serving": "½ cup",
+    "amount": 2,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "magnesium": {
+  "url": "https://ods.od.nih.gov/factsheets/Magnesium-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Pumpkin seeds, roasted",
+    "serving": "1 ounce",
+    "amount": 156,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Chia seeds",
+    "serving": "1 ounce",
+    "amount": 111,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Almonds, dry roasted",
+    "serving": "1 ounce",
+    "amount": 80,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Spinach, boiled",
+    "serving": "½ cup",
+    "amount": 78,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Cashews, dry roasted",
+    "serving": "1 ounce",
+    "amount": 74,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Peanuts, oil roasted",
+    "serving": "¼ cup",
+    "amount": 63,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Black beans, cooked",
+    "serving": "½ cup",
+    "amount": 60,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "phosphorus": {
+  "url": "https://ods.od.nih.gov/factsheets/Phosphorus-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Yogurt, plain, low fat",
+    "serving": "6-ounce container",
+    "amount": 245,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Milk, 2% milkfat",
+    "serving": "1 cup",
+    "amount": 226,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Salmon, Atlantic, farmed, cooked",
+    "serving": "3 ounces",
+    "amount": 214,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Cheese, mozzarella, part skim",
+    "serving": "1.5 ounces",
+    "amount": 197,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Chicken, breast meat, roasted",
+    "serving": "3 ounces",
+    "amount": 182,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Lentils, boiled",
+    "serving": "½ cup",
+    "amount": 178,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef patty, ground, 90% lean meat, broiled",
+    "serving": "3 ounces",
+    "amount": 172,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "potassium": {
+  "url": "https://ods.od.nih.gov/factsheets/Potassium-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Apricots, dried",
+    "serving": "½ cup",
+    "amount": 755,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Lentils, cooked",
+    "serving": "1 cup",
+    "amount": 731,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Squash, acorn, mashed",
+    "serving": "1 cup",
+    "amount": 644,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Prunes, dried",
+    "serving": "½ cup",
+    "amount": 635,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Raisins",
+    "serving": "½ cup",
+    "amount": 618,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Potato, baked, flesh only",
+    "serving": "1 medium",
+    "amount": 610,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Kidney beans, canned",
+    "serving": "1 cup",
+    "amount": 607,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "zinc": {
+  "url": "https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Oysters, Eastern, farmed, raw",
+    "serving": "3 ounces",
+    "amount": 32,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Beef, bottom sirloin, roasted",
+    "serving": "3 ounces",
+    "amount": 3.8,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Blue crab, cooked",
+    "serving": "3 ounces",
+    "amount": 3.2,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Cereals, oats, regular and quick, unenriched, cooked with water",
+    "serving": "1 cup",
+    "amount": 2.3,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Pumpkin seeds, roasted",
+    "serving": "1 ounce",
+    "amount": 2.2,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Pork, center loin (chops), bone in, broiled",
+    "serving": "3 ounces",
+    "amount": 1.9,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Turkey breast, meat only, roasted",
+    "serving": "3 ounces",
+    "amount": 1.5,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "copper": {
+  "url": "https://ods.od.nih.gov/factsheets/Copper-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Beef, liver, pan fried",
+    "serving": "3 ounces",
+    "amount": 12.4,
+    "unit": "mg",
+    "fortified": false,
+    "organ": true
+   },
+   {
+    "food": "Oysters, eastern, wild, cooked",
+    "serving": "3 ounces",
+    "amount": 4.85,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Potatoes, cooked, flesh and skin",
+    "serving": "1 medium potato",
+    "amount": 0.675,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Mushrooms, shiitake, cooked, cut pieces",
+    "serving": "½ cup",
+    "amount": 0.65,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Cashew nuts, dry roasted",
+    "serving": "1 ounce",
+    "amount": 0.629,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Crab, Dungeness, cooked",
+    "serving": "3 ounces",
+    "amount": 0.624,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Sunflower seed kernels, toasted",
+    "serving": "¼ cup",
+    "amount": 0.615,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "manganese": {
+  "url": "https://ods.od.nih.gov/factsheets/Manganese-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Mussels, blue, cooked",
+    "serving": "3 ounces",
+    "amount": 5.8,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Hazelnuts, dry roasted",
+    "serving": "1 ounce",
+    "amount": 1.6,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Pecans, dry roasted",
+    "serving": "1 ounce",
+    "amount": 1.1,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Brown rice, medium grain, cooked",
+    "serving": "½ cup",
+    "amount": 1.1,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Oysters, Pacific, cooked",
+    "serving": "3 ounces",
+    "amount": 1.0,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Clams, cooked",
+    "serving": "3 ounces",
+    "amount": 0.9,
+    "unit": "mg",
+    "fortified": false
+   },
+   {
+    "food": "Chickpeas, cooked",
+    "serving": "½ cup",
+    "amount": 0.9,
+    "unit": "mg",
+    "fortified": false
+   }
+  ]
+ },
+ "selenium": {
+  "url": "https://ods.od.nih.gov/factsheets/Selenium-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Brazil nuts",
+    "serving": "1 ounce (6–8 nuts)",
+    "amount": 544,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Tuna, yellowfin, cooked",
+    "serving": "3 ounces",
+    "amount": 92,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Sardines, canned in oil, drained solids with bone",
+    "serving": "3 ounces",
+    "amount": 45,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Shrimp, cooked",
+    "serving": "3 ounces",
+    "amount": 42,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Pork chop, bone-in, broiled",
+    "serving": "3 ounces",
+    "amount": 37,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Beef steak, bottom round, roasted",
+    "serving": "3 ounces",
+    "amount": 37,
+    "unit": "mcg",
+    "fortified": false
+   },
+   {
+    "food": "Spaghetti, cooked",
+    "serving": "1 cup",
+    "amount": 33,
+    "unit": "mcg",
+    "fortified": false
+   }
+  ]
+ },
+ "omega3ALA": {
+  "url": "https://ods.od.nih.gov/factsheets/Omega3FattyAcids-HealthProfessional/",
+  "rows": [
+   {
+    "food": "Flaxseed oil",
+    "serving": "1 tbsp",
+    "amount": 7.26,
+    "unit": "g",
+    "fortified": false
+   },
+   {
+    "food": "Chia seeds",
+    "serving": "1 ounce",
+    "amount": 5.06,
+    "unit": "g",
+    "fortified": false
+   },
+   {
+    "food": "English walnuts",
+    "serving": "1 ounce",
+    "amount": 2.57,
+    "unit": "g",
+    "fortified": false
+   },
+   {
+    "food": "Flaxseed, whole",
+    "serving": "1 tbsp",
+    "amount": 2.35,
+    "unit": "g",
+    "fortified": false
+   },
+   {
+    "food": "Canola oil",
+    "serving": "1 tbsp",
+    "amount": 1.28,
+    "unit": "g",
+    "fortified": false
+   },
+   {
+    "food": "Soybean oil",
+    "serving": "1 tbsp",
+    "amount": 0.92,
+    "unit": "g",
+    "fortified": false
+   },
+   {
+    "food": "Black walnuts",
+    "serving": "1 ounce",
+    "amount": 0.76,
+    "unit": "g",
+    "fortified": false
+   }
+  ]
+ }
+}

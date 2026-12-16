@@ -8,6 +8,7 @@ import MEAL_TIER2_CSV from './data/swaps/tier2_same_macros.csv?raw';
 import MEAL_TIER3_CSV from './data/swaps/tier3_looser.csv?raw';
 import MEAL_TARGETS from './data/targets.json';
 import MEAL_TREE_1 from './data/breakfast_tree_1.json';
+import MICRO_SOURCES from './data/micro_sources.json';
 
 // ============================================================================
 // SCHEDULE DATA — default schedule, sourced from Seth_Weekly_Schedule_v6.docx
@@ -35407,6 +35408,243 @@ function MiniChart({ data, label, unit, color }) {
 // etc. Nutrients with a reference value get a progress bar (target fills green,
 // limit warns red); those without (amino acids, individual fats) show the raw
 // amount. "Hide empty" is on by default so untracked nutrients don't clutter.
+// >>> MICRO TRENDS
+// Micronutrient trends and weak spots, worked out from the food log. Only
+// "full" days count: enough calories logged to judge (60% of your lowest daily
+// calorie target) and at least 80% of those calories from food with nutrient
+// data. A half-logged day would otherwise look like a deficiency.
+const MICRO_TREND = { window: 14, minDays: 5, low: 0.75, veryLow: 0.5, over: 1.1, fullDay: 0.6, covered: 0.8, weeks: 8, weekMin: 2, trendStep: 0.1, help: 0.1, reported: 0.5, show: 5 };
+function microTrendDate(d, n) { const t = new Date(`${d}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+const microHasData = (e) => !!e?.micros && Object.values(e.micros).some((v) => parseFloat(v) > 0);
+// One day's totals for the given keys, and whether the day is full enough to judge.
+function microTrendDay(entries, keys, minKcal) {
+  const totals = {}; for (const k of keys) totals[k] = 0;
+  let kcal = 0, withData = 0;
+  for (const e of entries || []) {
+    const c = parseFloat(e?.cal) || 0; kcal += c;
+    if (microHasData(e)) { withData += c; for (const k of keys) { const v = parseFloat(e.micros[k]); if (v > 0) totals[k] += v; } }
+  }
+  const covered = kcal > 0 ? withData / kcal : 0;
+  return { totals, kcal, covered, full: kcal > 0 && kcal >= minKcal && covered >= MICRO_TREND.covered };
+}
+// Supplements that likely cover a nutrient the food log can't see.
+const MICRO_SUPP = [
+  [/vitamin\s*d|\bd3\b|\bd-3\b/i, ['vitaminD']], [/fish oil|omega|krill|algae oil|\bepa\b|\bdha\b/i, ['omega3EPA', 'omega3DHA']],
+  [/magnesium|\bzma\b/i, ['magnesium']], [/\bzinc\b|\bzma\b/i, ['zinc']], [/\biron\b/i, ['iron']], [/\bb-?12\b|cobalamin/i, ['vitaminB12']],
+  [/calcium/i, ['calcium']], [/potassium/i, ['potassium']], [/vitamin\s*c\b/i, ['vitaminC']], [/folate|folic/i, ['folate']], [/\bk2\b|vitamin\s*k/i, ['vitaminK']],
+  [/b[\s-]*complex/i, ['thiamin', 'riboflavin', 'niacin', 'pantothenic', 'vitaminB6', 'folate', 'vitaminB12']], [/fiber|psyllium/i, ['fiber']],
+  [/multi/i, ['vitaminA', 'vitaminC', 'vitaminD', 'vitaminE', 'vitaminK', 'thiamin', 'riboflavin', 'niacin', 'pantothenic', 'vitaminB6', 'folate', 'vitaminB12', 'zinc', 'selenium', 'copper', 'manganese']],
+];
+function microSuppFor(supps, key) {
+  return (supps || []).filter((s) => MICRO_SUPP.some(([re, keys]) => keys.includes(key) && re.test(s?.name || ''))).map((s) => s.name);
+}
+// days: [{ date, entries }] (any order). targets: { key: { rdv, type } }. minKcal: what makes a day full.
+// Returns { full, need, spots, ok, over, noData: [key] } where each spot is
+// { key, avg, pct, daysUnder, days, weeks: [pct | null], trend: 'up' | 'down' | null, level: 'veryLow' | 'low' | 'over', supps }.
+function microWeakSpots({ days, targets, todayStr, minKcal, supps }) {
+  const keys = Object.keys(targets || {}).filter((k) => targets[k]?.rdv > 0 && (targets[k].type === 'target' || targets[k].type === 'limit'));
+  const byDate = {};
+  for (const d of days || []) if (d?.date && d.date <= todayStr) byDate[d.date] = microTrendDay(d.entries, keys, minKcal);
+  const fullIn = (from, to) => Object.keys(byDate).filter((d) => d >= from && d <= to && byDate[d].full);
+  const winFrom = microTrendDate(todayStr, -(MICRO_TREND.window - 1));
+  const win = fullIn(winFrom, todayStr);
+  const avgOf = (dates, k) => dates.reduce((t, d) => t + byDate[d].totals[k], 0) / dates.length;
+  const weekDates = [];
+  for (let i = MICRO_TREND.weeks - 1; i >= 0; i--) { const to = microTrendDate(todayStr, -7 * i); weekDates.push(fullIn(microTrendDate(to, -6), to)); }
+  const out = { full: win.length, need: MICRO_TREND.minDays, spots: [], ok: 0, over: 0, noData: [] };
+  if (win.length < MICRO_TREND.minDays) return out;
+  for (const k of keys) {
+    const { rdv, type } = targets[k];
+    // A nutrient none of your foods report is missing data, not zero: judge it only
+    // when at least half the full days have some of it.
+    if (win.filter((d) => byDate[d].totals[k] > 0).length < Math.max(MICRO_TREND.minDays, win.length * MICRO_TREND.reported)) { out.noData.push(k); continue; }
+    const avg = avgOf(win, k), pct = avg / rdv;
+    const weeks = weekDates.map((ds) => (ds.length >= MICRO_TREND.weekMin ? avgOf(ds, k) / rdv : null));
+    const recent = weeks.slice(-2).filter((x) => x != null), before = weeks.slice(-6, -2).filter((x) => x != null);
+    let trend = null;
+    if (recent.length && before.length) {
+      const diff = recent.reduce((a, b) => a + b, 0) / recent.length - before.reduce((a, b) => a + b, 0) / before.length;
+      if (Math.abs(diff) >= MICRO_TREND.trendStep) trend = diff > 0 ? 'up' : 'down';
+    }
+    const supp = microSuppFor(supps, k);
+    if (type === 'limit') {
+      if (pct > MICRO_TREND.over) { out.over++; out.spots.push({ key: k, avg, pct, days: win.length, daysUnder: win.filter((d) => byDate[d].totals[k] > rdv).length, weeks, trend, level: 'over', supps: supp }); }
+      continue;
+    }
+    if (pct >= MICRO_TREND.low) { out.ok++; continue; }
+    out.spots.push({ key: k, avg, pct, days: win.length, daysUnder: win.filter((d) => byDate[d].totals[k] < rdv * MICRO_TREND.low).length, weeks, trend, level: pct < MICRO_TREND.veryLow ? 'veryLow' : 'low', supps: supp });
+  }
+  // Lowest first; anything a supplement probably covers goes last; limits after targets.
+  const rank = (s) => (s.level === 'over' ? 2 : 0) + (s.supps.length ? 1 : 0);
+  out.spots.sort((a, b) => rank(a) - rank(b) || (a.level === 'over' ? b.pct - a.pct : a.pct - b.pct));
+  return out;
+}
+// Foods from your own log that close today's gaps. foods: [{ name, cal, micros, n }] (one serving each).
+// Each pick: { name, cal, n, helps: [{ key, share }], score }. Foods heavy in a limit you are over are left out.
+function microFoodPicks({ spots, foods, targets, limit = 4 }) {
+  const lows = (spots || []).filter((s) => s.level !== 'over' && !s.supps?.length);
+  const overs = (spots || []).filter((s) => s.level === 'over');
+  const picks = [];
+  for (const f of foods || []) {
+    if (!f?.micros || !f.name) continue;
+    if (overs.some((s) => (parseFloat(f.micros[s.key]) || 0) > targets[s.key].rdv * 0.25)) continue;
+    const helps = [];
+    let score = 0;
+    for (const s of lows) {
+      const share = (parseFloat(f.micros[s.key]) || 0) / targets[s.key].rdv;
+      if (share >= MICRO_TREND.help) { helps.push({ key: s.key, share }); score += Math.min(share, 1 - s.pct); }
+    }
+    if (!helps.length) continue;
+    helps.sort((a, b) => b.share - a.share);
+    picks.push({ name: f.name, cal: f.cal, n: f.n || 1, helps, score: score / Math.max(1, (parseFloat(f.cal) || 0) / 400) });
+  }
+  picks.sort((a, b) => b.score - a.score);
+  return picks.slice(0, limit);
+}
+// Your logged foods, one row per food name (its latest serving), with how often you had it.
+function microFoodsEaten(days) {
+  const byName = {};
+  const sorted = [...(days || [])].sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const d of sorted) for (const e of d.entries || []) {
+    if (!microHasData(e) || !e.name) continue;
+    const k = String(e.food || e.name).toLowerCase().replace(/\s*[×x]\s*[\d.]+\s*$/, '').replace(/\s+/g, ' ').trim();
+    if (!k) continue;
+    const n = (byName[k]?.n || 0) + 1;
+    const mult = parseFloat(e.servings) > 0 ? parseFloat(e.servings) : 1;
+    const per = {}; for (const [mk, v] of Object.entries(e.micros)) { const x = parseFloat(v); if (x > 0) per[mk] = x / mult; }
+    byName[k] = { name: String(e.food || e.name).replace(/\s*×\s*[\d.]+\s*$/, ''), cal: (parseFloat(e.cal) || 0) / mult, micros: per, n };
+  }
+  return Object.values(byName);
+}
+// <<< MICRO TRENDS
+
+// Micronutrient trends: weak spots over the last two weeks of full days, how
+// each has moved over eight weeks, and what to eat more of, from your own log
+// first, then the NIH lists of top food sources.
+const MICRO_LABEL = MICRONUTRIENTS.reduce((acc, m) => { acc[m.key] = m; return acc; }, {});
+function MicroTrends({ entries, date, calTarget, bust = 0 }) {
+  const [past, setPast] = useState(null);
+  const [supps, setSupps] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [openKey, setOpenKey] = useState(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const days = [];
+      for (let i = 1; i < MICRO_TREND.weeks * 7; i++) {
+        const d = addDays(date, -i); const arr = await storage.get(`nutrition:${d}`);
+        if (Array.isArray(arr) && arr.length) days.push({ date: d, entries: arr });
+      }
+      const sl = await storage.get('supplements:list');
+      if (!cancelled) { setPast(days); setSupps(Array.isArray(sl) ? suppClean(sl) : SUPP_DEFAULT); }
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [date, bust]);
+  const bodyComp = useBodyComp();
+  const goals = useGoals();
+  const targets = useMemo(() => microTargetsFor(bodyComp, calTarget || goals.macros.lift.cal), [bodyComp, calTarget, goals]);
+  const minKcal = useMemo(() => {
+    const cals = Object.values(goals?.macros || {}).map((x) => parseFloat(x?.cal)).filter((x) => x > 0);
+    return Math.round((cals.length ? Math.min(...cals) : 2000) * MICRO_TREND.fullDay);
+  }, [goals]);
+  const allDays = useMemo(() => (past ? [...past, { date, entries: entries || [] }] : null), [past, date, entries]);
+  const res = useMemo(() => (allDays ? microWeakSpots({ days: allDays, targets, todayStr: date, minKcal, supps }) : null), [allDays, targets, date, minKcal, supps]);
+  const foods = useMemo(() => (allDays ? microFoodsEaten(allDays) : []), [allDays]);
+  const picks = useMemo(() => (res ? microFoodPicks({ spots: res.spots, foods, targets }) : []), [res, foods, targets]);
+  if (!res) return null;
+  const lows = res.spots.filter((s) => s.level !== 'over');
+  const shown = lows.filter((s) => !s.supps.length).slice(0, 3);
+  const pctTxt = (p) => `${Math.round(p * 100)}%`;
+  const amt = (v, unit) => `${v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100} ${unit}`;
+  const sub = res.full < res.need
+    ? `Needs ${res.need} fully logged days in the last 2 weeks (${res.full} so far)`
+    : shown.length ? `Low lately: ${shown.map((s) => `${MICRO_LABEL[s.key].label} ${pctTxt(s.pct)}`).join(', ')}` : 'No weak spots in the last 2 weeks';
+  const ownFor = (k) => foods.map((f) => ({ f, share: (parseFloat(f.micros[k]) || 0) / targets[k].rdv })).filter((x) => x.share >= MICRO_TREND.help).sort((a, b) => b.share - a.share).slice(0, 2);
+  const srcFor = (k) => { const s = MICRO_SOURCES[k]; return s ? { url: s.url, rows: (s.rows || []).filter((r) => !r.organ).slice(0, 4) } : null; };
+  const trendTxt = (s) => (s.trend === 'up' ? (s.level === 'over' ? 'Rising' : 'Getting better') : s.trend === 'down' ? (s.level === 'over' ? 'Coming down' : 'Slipping') : null);
+  return (
+    <div className="mt-3 bg-stone-900 border border-stone-800 rounded-xl overflow-hidden" data-micro-trends>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} data-micro-trends-toggle className="w-full flex items-center gap-2 px-4 py-3 text-left">
+        <TrendingUp size={15} className="text-sky-300 shrink-0" />
+        <span className="flex-1 min-w-0"><span className="block text-sm font-semibold text-stone-100">Micronutrient trends</span><span className="block text-[11px] text-stone-500" data-micro-trends-sub>{sub}</span></span>
+        <span className="text-[12px] text-sky-300 shrink-0">{open ? 'Hide' : 'Open'}</span>
+        <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="border-t border-stone-800 px-4 py-3 space-y-3">
+          <div className="text-[11px] text-stone-500 leading-snug">
+            Averages over the last 14 days, counting only full days: at least {minKcal} kcal logged, mostly from food with nutrient data. {res.full} {res.full === 1 ? 'day counts' : 'days count'}. Low means under 75% of your target on average.
+          </div>
+          {res.full < res.need ? (
+            <div className="text-[13px] text-stone-300" data-micro-trends-wait>Log {res.need - res.full} more full {res.need - res.full === 1 ? 'day' : 'days'} and your weak spots show here.</div>
+          ) : (
+            <>
+              {lows.length === 0 && <div className="text-[13px] text-emerald-300" data-micro-trends-clear>Every target is averaging at least 75%. Nothing to fix.</div>}
+              {picks.length > 0 && (
+                <div className="rounded-lg bg-stone-950 px-3 py-2.5" data-micro-picks>
+                  <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1.5">Eat more of (you already have these)</div>
+                  {picks.map((p) => (
+                    <div key={p.name} className="py-1" data-micro-pick>
+                      <div className="flex items-baseline justify-between gap-2"><span className="text-[13px] text-stone-100 truncate">{p.name}</span><span className="mono text-[11px] text-stone-500 shrink-0">{Math.round(p.cal)} kcal · had {p.n}×</span></div>
+                      <div className="text-[11px] text-emerald-300/90">{p.helps.slice(0, 3).map((h) => `${MICRO_LABEL[h.key].label} ${pctTxt(h.share)}`).join(' · ')} of your target per serving</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(all ? res.spots : res.spots.slice(0, MICRO_TREND.show)).map((s) => {
+                const m = MICRO_LABEL[s.key]; const isOpen = openKey === s.key; const own = ownFor(s.key); const src = srcFor(s.key); const tt = trendTxt(s);
+                const over = s.level === 'over';
+                return (
+                  <div key={s.key} data-micro-spot={s.key} data-micro-level={s.level}>
+                    <button onClick={() => setOpenKey(isOpen ? null : s.key)} className="w-full text-left">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[13px] text-stone-100">{m.label}{s.supps.length > 0 && <span className="ml-1 text-[11px] text-stone-500">· supplement</span>}</span>
+                        <span className={`mono tabular text-[12px] ${over ? 'text-rose-300' : s.level === 'veryLow' ? 'text-rose-300' : 'text-sky-300'}`}>{pctTxt(s.pct)}{tt ? ` · ${tt}` : ''}</span>
+                      </div>
+                      <div className="flex items-end gap-0.5 h-6 mt-1" aria-label={`${m.label}, last 8 weeks`} data-micro-weeks>
+                        {s.weeks.map((w, i) => (
+                          <span key={i} className="flex-1 bg-stone-950 rounded-sm h-full flex items-end overflow-hidden">
+                            {w != null && <span className={`block w-full rounded-sm ${over ? (w > 1 ? 'bg-rose-400/70' : 'bg-emerald-400/60') : w >= 1 ? 'bg-emerald-400/60' : w >= MICRO_TREND.low ? 'bg-sky-400/60' : 'bg-rose-400/60'}`} style={{ height: `${Math.max(6, Math.min(100, (w / 1.5) * 100))}%` }} />}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">8 weeks, oldest left · {amt(s.avg, m.unit)} a day vs {over ? 'a limit of' : 'a target of'} {amt(targets[s.key].rdv, m.unit)} · {over ? 'over' : 'under 75%'} on {s.daysUnder} of {s.days} days</div>
+                    </button>
+                    {isOpen && (
+                      <div className="mt-1.5 rounded-md bg-stone-950 px-2.5 py-2 space-y-1.5 text-[12px] leading-snug" data-micro-spot-detail>
+                        {s.supps.length > 0 && <div className="text-stone-300">You take {s.supps.join(', ')}, which the food log doesn't see, so this is probably covered.</div>}
+                        {over ? <div className="text-stone-300">Averaging {pctTxt(s.pct)} of the limit. Tap it in Micronutrients above to see which foods it comes from.</div> : (
+                          <>
+                            {own.length > 0 && <div><span className="text-emerald-300/90 mono text-[11px] uppercase tracking-wide">You already eat </span><span className="text-stone-300">{own.map((x) => `${x.f.name} (${pctTxt(x.share)} a serving)`).join(', ')}</span></div>}
+                            {src && src.rows.length > 0 && (
+                              <div data-micro-sources-nih>
+                                <span className="text-sky-300/90 mono text-[11px] uppercase tracking-wide">Top sources </span>
+                                <span className="text-stone-300">{src.rows.map((r) => `${r.food}, ${r.serving}: ${r.amount} ${r.unit}${r.fortified ? ' (fortified)' : ''}`).join(' · ')}</span>
+                                <a href={src.url} target="_blank" rel="noopener noreferrer" className="ml-1 text-sky-300 underline underline-offset-2">NIH fact sheet</a>
+                              </div>
+                            )}
+                            {MICRO_INFO[s.key]?.low && <div className="text-stone-400">Running low: {MICRO_INFO[s.key].low}</div>}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {res.spots.length > MICRO_TREND.show && (
+                <button onClick={() => setAll((v) => !v)} data-micro-trends-all className="text-[12px] text-sky-300 underline underline-offset-2">{all ? 'Show the top 5' : `Show all ${res.spots.length}`}</button>
+              )}
+              <div className="text-[11px] text-stone-500">{res.ok} {res.ok === 1 ? 'target is' : 'targets are'} on track{res.over ? ` · ${res.over} over a limit` : ''}. Tap a row for what to eat.</div>
+              {res.noData.length > 0 && <div className="text-[11px] text-stone-600 leading-snug" data-micro-trends-nodata>Not enough data to judge: {res.noData.map((k) => MICRO_LABEL[k].label).join(', ')}. Your logged foods rarely report {res.noData.length === 1 ? 'it' : 'them'}.</div>}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt-6', emptyText = null, footer = null, defaultOpen = false, calTarget = null, personal = false, date = null, filling = false, weekBust = 0, calEaten = 0 }) {
   const { totals, any } = useMemo(() => sumMicros(entries), [entries]);
   // Nutrients where at least part of the day's total is an AI estimate.
@@ -37775,6 +38013,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
 
       {/* Micronutrients: their own card, with the ones furthest from target showing. */}
       <MicronutrientPanel entries={entries} personal calTarget={targets.cal} date={dateForKey} filling={microFilling} weekBust={microWeekBust} calEaten={totals.cal} />
+      <MicroTrends entries={entries} date={dateForKey} calTarget={targets.cal} bust={microWeekBust} />
 
       <details className="mt-4 rounded-xl border border-stone-800 bg-stone-900/60 px-3 py-2.5" data-food-more>
         <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><Target size={14} className="text-stone-400" /><span className="flex-1">Protein per meal guide</span><ChevronDown size={14} className="text-stone-600" /></summary>
