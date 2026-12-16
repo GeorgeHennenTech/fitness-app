@@ -37640,7 +37640,6 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       )}
       <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
 
-      {plan && <div className="mb-5" data-food-plan>{plan}</div>}
 
       {!addOpen && addTo && addTo !== 'none' && (
         <div className="flex items-center justify-between gap-2 bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2 mb-2" data-add-to={addTo}>
@@ -38307,6 +38306,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           </div>
         </div>
       )}
+
+      {plan && <div className="mb-5" data-food-plan>{plan}</div>}
 
       {/* Meal list */}
       {entries.length > 0 && (
