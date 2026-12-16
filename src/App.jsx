@@ -494,6 +494,28 @@ function routineSpan(mins) { const m = Math.max(0, Math.round(mins)); return m >
 function routineWeekday(dateStr) { const g = new Date(`${dateStr}T12:00:00`).getDay(); return ((g + 6) % 7) + 1; }
 const routineKey = (t) => String(t ?? '').trim().toLowerCase();
 const routineMins = (n) => Math.min(720, Math.max(0, Math.round(Number(n)) || 0));
+// Icons you make (Make an icon): { id, name, paths: [svg path d] } on a 24×24 grid, drawn as a line icon.
+// An item or type points at one as 'g:<id>'. Path data is held to plain path commands and numbers.
+const ROUTINE_ICON_MADE = { max: 60, paths: 8, pathLen: 700 };
+const ROUTINE_PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9 ,.\-]+$/;
+function routineIconOk(k) { return ROUTINE_ICONS.some(([x]) => x === k) || /^g:[a-z0-9]{4,24}$/.test(String(k || '')); }
+function routineIconPathsClean(raw) {
+  return (Array.isArray(raw) ? raw : []).map((d) => String(d ?? '').trim().replace(/\s+/g, ' '))
+    .filter((d) => d && d.length <= ROUTINE_ICON_MADE.pathLen && ROUTINE_PATH_RE.test(d) && /^[Mm]/.test(d)).slice(0, ROUTINE_ICON_MADE.paths);
+}
+function routineIconsClean(raw) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).map((x) => {
+    const id = String(x?.id ?? ''); const paths = routineIconPathsClean(x?.paths);
+    if (!/^[a-z0-9]{4,24}$/.test(id) || !paths.length || seen.has(id)) return null; seen.add(id);
+    return { id, name: String(x?.name ?? '').trim().slice(0, 40) || 'Icon', paths };
+  }).filter(Boolean).slice(0, ROUTINE_ICON_MADE.max);
+}
+// The model's reply → path list, or [] if it isn't usable.
+function routineIconFromReply(text) {
+  const m = /\{[\s\S]*\}/.exec(String(text || '')); if (!m) return [];
+  try { return routineIconPathsClean(JSON.parse(m[0])?.paths); } catch { return []; }
+}
 function routineItemClean(raw) {
   const kind = ROUTINE_KINDS.some(([k]) => k === raw?.kind) ? raw.kind : 'task';
   const title = String(raw?.title ?? '').trim();
@@ -511,7 +533,7 @@ function routineItemClean(raw) {
   if (raw?.pair?.id && String(raw.pair.id) !== out.id && (raw.pair.side === 'before' || raw.pair.side === 'after')) out.pair = { id: String(raw.pair.id), side: raw.pair.side };
   if (kind === 'workout' && routineMin(raw?.lateAt) != null) out.lateAt = routineHHMM(routineMin(raw.lateAt));
   if (typeof raw?.type === 'string' && raw.type) out.type = raw.type;
-  if (ROUTINE_ICONS.some(([k]) => k === raw?.icon)) out.icon = raw.icon;
+  if (routineIconOk(raw?.icon)) out.icon = raw.icon;
   const steps = (Array.isArray(raw?.steps) ? raw.steps : []).map((st) => ({ id: String(st?.id || routineUid('s')), text: String(st?.text ?? '').trim() })).filter((st) => st.text).slice(0, 12);
   if (steps.length) out.steps = steps;
   if (out.lock && raw?.block) out.block = true;
@@ -522,7 +544,7 @@ function routineItemClean(raw) {
 function routineDaysClean(raw) { return [...new Set((Array.isArray(raw) ? raw : []).map(Number).filter((d) => d >= 1 && d <= 7))].sort(); }
 function routineTypeClean(raw) {
   const name = String(raw?.name ?? '').trim(); if (!name) return null;
-  return { id: String(raw?.id || routineUid('k')), name, icon: ROUTINE_ICONS.some(([k]) => k === raw?.icon) ? raw.icon : 'task', color: ROUTINE_COLORS.some(([k]) => k === raw?.color) ? raw.color : 'gray' };
+  return { id: String(raw?.id || routineUid('k')), name, icon: routineIconOk(raw?.icon) ? raw.icon : 'task', color: ROUTINE_COLORS.some(([k]) => k === raw?.color) ? raw.color : 'gray' };
 }
 function routineLookClean(raw) { return { rows: ROUTINE_ROWS.some(([k]) => k === raw?.rows) ? raw.rows : 'comfy', times: raw?.times !== false, kcal: raw?.kcal !== false }; }
 // How an item looks: its own icon, else its type's, else its kind's; colour from its type, else its kind.
@@ -586,7 +608,8 @@ function routineStateClean(raw) {
     if (t) t.items.find((it) => it.kind === 'supps').daily = true;
   }
   let out = { wakeRow: true, stepsRow: true, tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
-    types: (Array.isArray(raw?.types) ? raw.types : []).map(routineTypeClean).filter(Boolean), look: routineLookClean(raw?.look) };
+    types: (Array.isArray(raw?.types) ? raw.types : []).map(routineTypeClean).filter(Boolean), look: routineLookClean(raw?.look),
+    icons: routineIconsClean(raw?.icons) };
   for (const t of tpls) if (t.items.some((it) => it.daily)) out = routineDailySync(null, out, t.id);
   return out;
 }
@@ -20166,15 +20189,76 @@ function DayReminders() {
     </div>
   );
 }
-function DayIconGrid({ value, tone, onPick, dflt }) {
+// Icons you made, for every list that draws routine icons (set from the routine state as it renders).
+let DAY_MADE_ICONS = new Map();
+function dayIconsSet(list) { DAY_MADE_ICONS = new Map((list || []).map((x) => [x.id, x])); }
+function MadeIcon({ paths, size = 16, className, style }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} style={style} aria-hidden="true">{(paths || []).map((d, i) => <path key={i} d={d} />)}</svg>;
+}
+const DAY_MADE_CACHE = new Map();
+function dayIcon(k) {
+  if (DAY_ICONS[k]) return DAY_ICONS[k];
+  if (typeof k !== 'string' || !k.startsWith('g:')) return null;
+  if (!DAY_MADE_CACHE.has(k)) DAY_MADE_CACHE.set(k, function MadeIconFor(props) { const ic = DAY_MADE_ICONS.get(k.slice(2)); return ic ? <MadeIcon paths={ic.paths} {...props} /> : <Check {...props} />; });
+  return DAY_MADE_CACHE.get(k);
+}
+function dayIconPrompt(name, tries) {
+  return `Draw one simple line icon that means: "${String(name).replace(/["\n]/g, ' ').slice(0, 40)}". It is shown at 16 to 20 px in a phone app, beside a list item, in the style of Lucide icons: a 24 by 24 grid, 2 px round strokes, no fill, no letters or text, 2 to 6 paths, everything inside 2 to 22 on both axes, clear at a small size.${tries > 0 ? ' Make it a clearly different design from the usual first idea.' : ''} Reply with JSON only, no other words: {"paths": ["M ...", "..."]}. Each path is SVG path data using only the commands M L H V C S Q T A Z and numbers.`;
+}
+// The icon picker: the built-in icons, the ones you made, and Make an icon (drawn once by the AI, then kept).
+function DayIconGrid({ value, tone, onPick, dflt, made = [], onKeep, name = '' }) {
+  const [making, setMaking] = useState(false);
+  const [what, setWhat] = useState(name);
+  const [draft, setDraft] = useState(null); // paths shown before you keep them
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [tries, setTries] = useState(0);
+  const cell = (on) => `aspect-square rounded-lg flex items-center justify-center border ${on ? 'border-stone-400' : 'border-transparent'}`;
+  const bg = (on) => ({ background: `rgb(${tone} / ${on ? 0.28 : 0.12})`, color: `rgb(${tone})` });
+  const make = async () => {
+    const n = what.trim(); if (!n) { setErr('Say what the icon is for.'); return; }
+    setBusy(true); setErr('');
+    try {
+      const paths = routineIconFromReply(await aiPrompt(dayIconPrompt(n, tries)));
+      if (!paths.length) throw new Error("That one didn't come out right. Try again.");
+      setDraft(paths); setTries((t) => t + 1);
+    } catch (e) { setErr(e?.message || 'Could not make an icon. Try again.'); }
+    setBusy(false);
+  };
+  const keep = () => { if (!draft || !onKeep) return; const k = onKeep(what.trim(), draft); setDraft(null); setMaking(false); setTries(0); if (k) onPick(k); };
   return (
-    <div className="grid grid-cols-6 gap-1.5" data-day-icon-grid>
-      {dflt && <button onClick={() => onPick(null)} aria-pressed={!value} data-day-icon-pick="" className={`col-span-6 text-[12px] rounded-md py-1.5 border ${!value ? 'border-stone-500 text-stone-100 bg-stone-800' : 'border-stone-800 text-stone-400'}`}>{dflt}</button>}
-      {ROUTINE_ICONS.map(([k, label]) => { const I = DAY_ICONS[k] || Check; const on = value === k; return (
-        <button key={k} onClick={() => onPick(k)} aria-label={label} title={label} aria-pressed={on} data-day-icon-pick={k}
-          className={`aspect-square rounded-lg flex items-center justify-center border ${on ? 'border-stone-400' : 'border-transparent'}`}
-          style={{ background: `rgb(${tone} / ${on ? 0.28 : 0.12})`, color: `rgb(${tone})` }}><I size={17} /></button>
-      ); })}
+    <div data-day-icon-grid>
+      <div className="grid grid-cols-6 gap-1.5">
+        {dflt && <button onClick={() => onPick(null)} aria-pressed={!value} data-day-icon-pick="" className={`col-span-6 text-[12px] rounded-md py-1.5 border ${!value ? 'border-stone-500 text-stone-100 bg-stone-800' : 'border-stone-800 text-stone-400'}`}>{dflt}</button>}
+        {made.length > 0 && <div className="col-span-6 text-[11px] text-stone-500 mt-0.5">Yours</div>}
+        {made.map((m) => { const k = `g:${m.id}`; const on = value === k; return (
+          <button key={k} onClick={() => onPick(k)} aria-label={m.name} title={m.name} aria-pressed={on} data-day-icon-pick={k} className={cell(on)} style={bg(on)}><MadeIcon paths={m.paths} size={17} /></button>
+        ); })}
+        {made.length > 0 && <div className="col-span-6 text-[11px] text-stone-500 mt-0.5">Built in</div>}
+        {ROUTINE_ICONS.map(([k, label]) => { const I = DAY_ICONS[k] || Check; const on = value === k; return (
+          <button key={k} onClick={() => onPick(k)} aria-label={label} title={label} aria-pressed={on} data-day-icon-pick={k} className={cell(on)} style={bg(on)}><I size={17} /></button>
+        ); })}
+      </div>
+      {onKeep && (!making
+        ? <button onClick={() => { setMaking(true); setWhat(what || name); }} data-day-icon-make className="mt-2 w-full text-[12px] text-sky-300 border border-dashed border-stone-700 rounded-md py-2 flex items-center justify-center gap-1"><Wand2 size={13} /> None fit? Make an icon</button>
+        : (
+          <div className="mt-2 rounded-lg border border-stone-800 bg-stone-950 p-2.5 space-y-2" data-day-icon-maker>
+            <div className="text-[11px] text-stone-400 leading-snug">Say what it's for. The AI draws it once; keep it and it's yours in every routine.</div>
+            <div className="flex gap-1.5">
+              <input value={what} onChange={(e) => { setWhat(e.target.value); setErr(''); }} placeholder="Guitar practice" aria-label="What the icon is for" maxLength={40} data-day-icon-what className={`${DAY_FIELD_FIT} flex-1 text-[13px] py-1.5`} />
+              <button onClick={make} disabled={busy} data-day-icon-generate className="shrink-0 rounded-md px-3 text-[12px] font-semibold bg-sky-400 text-stone-950 disabled:opacity-50 flex items-center gap-1">{busy ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}{draft ? 'Try again' : 'Make it'}</button>
+            </div>
+            {err && <div className="text-[11px] text-rose-300" data-day-icon-err>{err}</div>}
+            {draft && (
+              <div className="flex items-center gap-3" data-day-icon-draft>
+                <span className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style={bg(true)}><MadeIcon paths={draft} size={26} /></span>
+                <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={bg(false)}><MadeIcon paths={draft} size={16} /></span>
+                <button onClick={keep} data-day-icon-keep className="flex-1 rounded-md py-2 text-[13px] font-semibold bg-emerald-400 text-stone-950">Keep it</button>
+              </div>
+            )}
+            <button onClick={() => { setMaking(false); setDraft(null); setErr(''); }} className="text-[11px] text-stone-500 underline underline-offset-2">Cancel</button>
+          </div>
+        ))}
     </div>
   );
 }
@@ -20311,6 +20395,7 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   }, []);
   // Saved as typed (tidied when loaded), so a space at the end of a word survives.
   const setState = (fn) => setStateRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:state', next); return next; });
+  if (state) dayIconsSet(state.icons);
   const setGoals = (fn) => setGoalsRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:goals', next); return next; });
   const setTodos = (fn) => setTodosRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:todos', next); return next; });
   const setNotes = (fn) => setNotesRaw((cur) => { const next = typeof fn === 'function' ? fn(cur) : fn; storage.set('routine:notes', next); return next; });
@@ -20600,7 +20685,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         const head = nw.cur || nw.next;
         const then = timed.find((t) => head && t.start > head.start && t.id !== head.id && !done[t.id] && !t.skipped && t.kind !== 'divider');
         const headLook = head ? routineLook(head, state.types) : null;
-        const HeadIcon = headLook ? DAY_ICONS[headLook.icon] || Check : Check;
+        const HeadIcon = headLook ? dayIcon(headLook.icon) || Check : Check;
         return (
         <div className="relative rounded-xl border border-stone-800 bg-stone-900 mb-3 overflow-hidden" data-day-now>
           <div className="flex items-center gap-3 pl-3 pr-1.5 py-3">
@@ -20714,7 +20799,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         {timed.map((x, i) => {
           const isDone = !!done[x.id], isOpen = open === x.id;
           const lk = routineLook(x, state.types);
-          const Icon = DAY_ICONS[lk.icon] || Check;
+          const Icon = dayIcon(lk.icon) || Check;
           const tone = lk.color;
           const isNow = isToday && nw.cur?.id === x.id;
           const stacked = stackedIds.has(x.id);
@@ -21840,7 +21925,7 @@ function DayGoals({ goals, setGoals, areas, todos, addGoalTodo }) {
 }
 
 // One place to add to a routine: pick what kind of thing, or one of the quick picks.
-const DAY_ADD_KINDS = [['task', Check, 'Task'], ['meal', Utensils, 'Meal'], ['workout', Dumbbell, 'Workout'], ['free', Sparkles, 'Free time']];
+const DAY_ADD_KINDS = [['task', Pencil, 'Your own'], ['meal', Utensils, 'Meal'], ['workout', Dumbbell, 'Workout'], ['free', Sparkles, 'Free time']];
 function DayAddChooser({ quick, onKind, onQuick, onClose, more }) {
   return (
     <div className="px-3 py-2.5 bg-stone-950/40 border-b border-stone-800" data-day-add-chooser>
@@ -21977,6 +22062,8 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
   useEffect(() => { if (editTpl) return; storage.get('ui:routineSec').then((v) => { if (['routines', 'rules', 'settings'].includes(v)) setSecRaw(v); }); }, []);
   const setSec = (v) => { setSecRaw(v); storage.set('ui:routineSec', v); };
   const types = state.types || [];
+  const madeIcons = state.icons || [];
+  const keepIcon = (name, paths) => { const id = routineUid('').replace(/[^a-z0-9]/g, '').slice(0, 20); setState((cur) => ({ ...cur, icons: routineIconsClean([...(cur.icons || []), { id, name, paths }]) })); dayIconsSet([...madeIcons, { id, name, paths }]); return `g:${id}`; };
   const look = state.look || routineLookClean(null);
   const setLook = (patch) => setState((cur) => ({ ...cur, look: { ...(cur.look || routineLookClean(null)), ...patch } }));
   const editType = (id, fn) => setState((cur) => ({ ...cur, types: (cur.types || []).map((t) => { if (t.id !== id) return t; const c = { ...t }; fn(c); return c; }) }));
@@ -22203,7 +22290,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
         </div>
         <div ref={dnd.box} data-day-tpl-items>
           {tpl.items.map((it, i) => {
-            const x = timed[i]; const isOpen = open === it.id; const lk = routineLook(it, types); const Icon = DAY_ICONS[lk.icon] || Check;
+            const x = timed[i]; const isOpen = open === it.id; const lk = routineLook(it, types); const Icon = dayIcon(lk.icon) || Check;
             const isDiv = it.kind === 'divider';
             const gap = !arrange && gapAt.get(i); const odd = !arrange && oddAt.get(it.id);
             const part = partAt.get(i); const folded = isFolded(part); const hide = folded && !isDiv;
@@ -22259,7 +22346,11 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                 )}
                 {isOpen && !isDiv && (
                   <div className="px-3 pb-3 space-y-3" data-day-tpl-panel>
-                    <input value={it.title} onChange={(e) => editItem(it.id, (r) => { r.title = e.target.value; })} placeholder="What is it?" aria-label="Name" data-day-item-title className={DAY_FIELD} />
+                    <div className="flex gap-2" data-day-item-icon>
+                      <button onClick={() => setIconFor(iconFor === it.id ? null : it.id)} aria-expanded={iconFor === it.id} aria-label="Icon" data-day-item-icon-btn className="w-10 shrink-0 rounded-md flex items-center justify-center border border-stone-800" style={{ background: `rgb(${lk.color} / 0.16)`, color: `rgb(${lk.color})` }}><Icon size={17} /></button>
+                      <input value={it.title} onChange={(e) => editItem(it.id, (r) => { r.title = e.target.value; })} placeholder="Name it anything: Guitar, Pick up kids…" aria-label="Name" data-day-item-title className={DAY_FIELD} />
+                    </div>
+                    {iconFor === it.id && <DayIconGrid value={it.icon || null} tone={lk.color} dflt={`Use the ${lk.type || 'default'} icon`} made={madeIcons} onKeep={keepIcon} name={it.title} onPick={(k) => { editItem(it.id, (r) => { if (k) r.icon = k; else delete r.icon; }); setIconFor(null); }} />}
                     <div data-day-item-start>
                       <span className={DAY_LABEL}>Starts</span>
                       <div className="ios-seg" role="radiogroup" aria-label="When it starts">
@@ -22293,9 +22384,9 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                           className={`text-[12px] py-1.5 rounded-md border ${on ? (it.days ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-600 text-stone-200') : 'border-stone-800 text-stone-600'}`}>{d}</button>
                       ); })}</div>
                     </div>
-                    {(() => { const extras = routineItemExtras({ ...it, days: undefined }); const more = moreFor === it.id; return (
+                    {(() => { const extras = routineItemExtras({ ...it, days: undefined, icon: undefined }); const more = moreFor === it.id; return (
                     <button onClick={() => setMoreFor(more ? null : it.id)} aria-expanded={more} data-day-item-more className="w-full flex items-center justify-between gap-2 text-left rounded-lg border border-stone-800 px-3 py-2">
-                      <span className="min-w-0"><span className="block text-[13px] text-stone-200">Extras</span><span className="block text-[11px] text-stone-500 truncate" data-day-item-more-sum>{extras.length ? extras.join(' · ') : 'Kind, checklist, backup plan, note, icon. All optional.'}</span></span>
+                      <span className="min-w-0"><span className="block text-[13px] text-stone-200">Extras</span><span className="block text-[11px] text-stone-500 truncate" data-day-item-more-sum>{extras.length ? extras.join(' · ') : 'Kind, checklist, backup plan, note. All optional.'}</span></span>
                       <ChevronDown size={14} className={`text-stone-600 shrink-0 transition-transform ${more ? 'rotate-180' : ''}`} />
                     </button>); })()}
                     {moreFor === it.id && (<div className="space-y-2.5" data-day-item-more-panel>
@@ -22312,14 +22403,6 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                           <span className="block text-[11px] text-stone-500 leading-snug">{it.block ? `Anything that would run into it goes after it (${routineClock(routineMin(it.at))}–${routineClock(routineMin(it.at) + (it.mins || 0))}).` : 'For things like work: what would overlap it moves after it instead.'}</span></span>
                       </button>
                     )}
-                    <div data-day-item-icon>
-                      <button onClick={() => setIconFor(iconFor === it.id ? null : it.id)} aria-expanded={iconFor === it.id} className="w-full flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
-                        <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: `rgb(${lk.color} / 0.16)`, color: `rgb(${lk.color})` }}><Icon size={15} /></span>
-                        <span className="flex-1 text-[13px] text-stone-100">Icon{it.icon ? '' : <span className="text-stone-500"> · {lk.type ? `from ${lk.type}` : 'default'}</span>}</span>
-                        <ChevronDown size={14} className={`text-stone-600 transition-transform ${iconFor === it.id ? 'rotate-180' : ''}`} />
-                      </button>
-                      {iconFor === it.id && <div className="mt-2"><DayIconGrid value={it.icon || null} tone={lk.color} dflt={`Use the ${lk.type || 'default'} icon`} onPick={(k) => { editItem(it.id, (r) => { if (k) r.icon = k; else delete r.icon; }); setIconFor(null); }} /></div>}
-                    </div>
                     <button onClick={() => editItem(it.id, (r) => { if (r.daily) delete r.daily; else r.daily = true; })} role="checkbox" aria-checked={!!it.daily} data-day-item-daily
                       className="w-full flex items-center gap-2 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2">
                       <CalendarCheck size={14} className={it.daily ? 'text-amber-400' : 'text-stone-500'} />
@@ -22499,7 +22582,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${typesOpen ? 'rotate-180' : ''}`} />
         </button>
         {typesOpen && (<div className="mt-2 rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2">
-          {types.map((t) => { const tone = (ROUTINE_COLORS.find(([k]) => k === t.color) || ROUTINE_COLORS[0])[1]; const TI = DAY_ICONS[t.icon] || Check; const key = `type:${t.id}`; return (
+          {types.map((t) => { const tone = (ROUTINE_COLORS.find(([k]) => k === t.color) || ROUTINE_COLORS[0])[1]; const TI = dayIcon(t.icon) || Check; const key = `type:${t.id}`; return (
             <div key={t.id} className="border-b border-stone-800 pb-2 last:border-b-0" data-day-type={t.id}>
               <div className="flex items-center gap-2">
                 <button onClick={() => setIconFor(iconFor === key ? null : key)} aria-label={`Icon for ${t.name}`} className="w-9 h-9 rounded-[11px] flex items-center justify-center shrink-0" style={{ background: `rgb(${tone} / 0.16)`, color: `rgb(${tone})` }}><TI size={17} /></button>
@@ -22507,7 +22590,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                 <button onClick={() => setState((cur) => ({ ...cur, types: (cur.types || []).filter((y) => y.id !== t.id) }))} aria-label={`Delete ${t.name}`} className="text-stone-500 px-1"><Trash2 size={13} /></button>
               </div>
               <div className="flex gap-1.5 mt-2 pl-11" data-day-type-colors>{ROUTINE_COLORS.map(([k, rgb]) => <button key={k} onClick={() => editType(t.id, (c) => { c.color = k; })} aria-label={k} aria-pressed={t.color === k} className={`w-6 h-6 rounded-full ${t.color === k ? 'ring-2 ring-offset-2 ring-offset-stone-900 ring-stone-300' : ''}`} style={{ background: `rgb(${rgb})` }} />)}</div>
-              {iconFor === key && <div className="mt-2"><DayIconGrid value={t.icon} tone={tone} onPick={(k) => { if (k) editType(t.id, (c) => { c.icon = k; }); setIconFor(null); }} /></div>}
+              {iconFor === key && <div className="mt-2"><DayIconGrid value={t.icon} tone={tone} made={madeIcons} onKeep={keepIcon} name={t.name} onPick={(k) => { if (k) editType(t.id, (c) => { c.icon = k; }); setIconFor(null); }} /></div>}
             </div>
           ); })}
           <div className="flex gap-1.5">

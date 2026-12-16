@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -720,6 +720,18 @@ test('Build my day: workout times and no workout', () => {
   assert.ok(!none.items.some((x) => x.kind === 'workout' || /^snack/.test(x.slot || '')));
   // bad input is cleaned: a fixed block that ends before it starts is dropped
   assert.equal(R.routineBuildClean({ fixed: [{ title: 'X', from: '10:00', to: '09:00' }] }).fixed.length, 0);
+});
+
+test('made icons: only plain path data is kept, and items can point at them', () => {
+  const reply = 'Here you go: {"paths": ["M4 20 L20 4", "M6 6 h4 v4 z", "<script>x</script>", "M2 2 L3 3 onload x"]}';
+  assert.deepEqual(R.routineIconFromReply(reply), ['M4 20 L20 4', 'M6 6 h4 v4 z']);
+  assert.deepEqual(R.routineIconFromReply('no json'), []);
+  assert.deepEqual(R.routineIconFromReply('{"paths": ["L4 4"]}'), []); // must start with a move
+  const icons = R.routineIconsClean([{ id: 'abcd1234', name: 'Guitar', paths: ['M4 4 L8 8'] }, { id: 'BAD id', paths: ['M1 1'] }, { id: 'abcd1234', paths: ['M1 1'] }, { id: 'zzzz9999', paths: [] }]);
+  assert.deepEqual(icons.map((x) => x.id), ['abcd1234']);
+  assert.ok(R.routineIconOk('g:abcd1234')); assert.ok(R.routineIconOk('coffee')); assert.ok(!R.routineIconOk('g:<x>')); assert.ok(!R.routineIconOk('nope'));
+  assert.equal(R.routineItemClean({ title: 'Guitar', icon: 'g:abcd1234' }).icon, 'g:abcd1234');
+  assert.equal(R.routineItemClean({ title: 'Guitar', icon: 'javascript:x' }).icon, undefined);
 });
 
 console.log(`\n${n} day routine tests passed`);
