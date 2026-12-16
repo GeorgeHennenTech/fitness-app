@@ -448,7 +448,7 @@ function skipMissed(rows) {
 // one day (routine:day:{date}): { tpl?, done: { id: { at, title } }, swap: { id: altId }, skip: { id: true }, order: [ids],
 //         workout: 'on'|'moved'|'off', after: id, delays: [{ from: id, mins }], picks: { id: [ids] }, review: { note, at },
 //         steps: { itemId: [stepIds ticked] } }
-const ROUTINE_KINDS = [['task', 'Task'], ['meal', 'Meal'], ['workout', 'Workout'], ['supps', 'Supplements'], ['free', 'Free time'], ['divider', 'Divider (a heading)']];
+const ROUTINE_KINDS = [['task', 'Task'], ['meal', 'Meal'], ['workout', 'Workout'], ['supps', 'Supplements'], ['stepslog', 'Log steps'], ['free', 'Free time'], ['divider', 'Divider (a heading)']];
 const ROUTINE_PARTS = [['Morning', 0], ['Afternoon', 720], ['Evening', 1020]];
 const ROUTINE_CONDS = [['workout-on', 'the workout is at its usual time'], ['workout-moved', 'the workout is moved later'], ['workout-off', "I can't work out today"], ['workout-done', 'the workout is done'], ['lift-day', "it's a lift day"], ['cardio-day', "it's a cardio day"], ['rest-day', "it's a rest day"], ['rough-morning', 'my morning check-in was rough'], ['woke-after', 'I woke up after…'], ['weekday', "it's one of these days…"]];
 const ROUTINE_DO = [['show', 'show'], ['hide', 'hide'], ['first', 'put first'], ['before', 'put right before'], ['after', 'put right after'], ['bigger', 'make bigger'], ['smaller', 'make smaller'], ['note', 'remind me']];
@@ -558,6 +558,8 @@ function routineStateClean(raw) {
   let tpls = (Array.isArray(raw?.tpls) ? raw.tpls : []).map(routineTplClean);
   if (!raw?.wakeRow) tpls = tpls.map((t) => ({ ...t, items: t.items.flatMap(routineWakeSplit) }));
   if (!tpls.length) tpls.push(routineTplClean(routineStarter()));
+  // Every routine ends with "Log your steps" (added once; delete it and it stays gone).
+  if (!raw?.stepsRow) tpls = tpls.map((t) => (t.items.some((it) => it.kind === 'stepslog') ? t : { ...t, items: [...t.items, { id: 'stepslog', kind: 'stepslog', title: 'Log your steps', mins: 2, daily: true }] }));
   const ids = new Set(tpls.map((t) => t.id));
   const week = {}; for (let d = 1; d <= 7; d++) week[d] = ids.has(raw?.week?.[d]) ? raw.week[d] : tpls[0].id;
   // Supplements are an every-day item: if none is marked yet, the first one becomes it.
@@ -565,7 +567,7 @@ function routineStateClean(raw) {
     const t = tpls.find((x) => x.items.some((it) => it.kind === 'supps'));
     if (t) t.items.find((it) => it.kind === 'supps').daily = true;
   }
-  let out = { wakeRow: true, tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
+  let out = { wakeRow: true, stepsRow: true, tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
     types: (Array.isArray(raw?.types) ? raw.types : []).map(routineTypeClean).filter(Boolean), look: routineLookClean(raw?.look) };
   for (const t of tpls) if (t.items.some((it) => it.daily)) out = routineDailySync(null, out, t.id);
   return out;
@@ -7579,6 +7581,26 @@ function StretchCard({ dayType, date }) {
 }
 
 // Fuel: steps walked today, and what they do to today's targets.
+// The "Log your steps" row at the end of a routine: one box, saved to the same place as Food's Steps card.
+function StepsQuick({ date, entry, pad = 76 }) {
+  const [val, setVal] = useState(entry?.steps ? String(entry.steps) : '');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { setVal(entry?.steps ? String(entry.steps) : ''); }, [entry?.steps, date]);
+  const n = Math.round(Number(String(val).replace(/[, ]/g, '')) || 0);
+  const save = async () => {
+    if (!(n > 0)) return;
+    const cur = (await storage.get(`steps:${date}`)) || {};
+    await storage.set(`steps:${date}`, { ...cur, steps: n });
+    setSaved(true); setTimeout(() => setSaved(false), 1500);
+  };
+  return (
+    <div className="pr-3 pb-2.5 flex items-center gap-2" style={{ paddingLeft: pad }} data-steps-quick>
+      <input type="number" inputMode="numeric" value={val} onChange={(e) => setVal(e.target.value)} placeholder="Steps from your phone" aria-label="Steps today" data-steps-quick-input
+        className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm mono text-stone-100 placeholder-stone-600" />
+      <button onClick={save} disabled={!(n > 0)} data-steps-quick-save className={`shrink-0 rounded-md px-3 py-2 text-[13px] font-semibold disabled:opacity-40 ${saved ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-100'}`}>{saved ? 'Saved' : 'Save'}</button>
+    </div>
+  );
+}
 function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, nudge = false }) {
   const [open, setOpen] = useState(false);
   const [editBase, setEditBase] = useState(false);
@@ -19849,7 +19871,7 @@ const DAY_FIELD = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2.5
 const DAY_FIELD_FIT = DAY_FIELD.replace('w-full ', 'min-w-0 ');
 const DAY_LABEL = 'block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1';
 const DAY_DURS = [5, 10, 15, 30, 45, 60, 90, 120];
-const DAY_KIND_ICON = { task: Check, meal: Utensils, workout: Dumbbell, supps: PillBottle, free: Sparkles };
+const DAY_KIND_ICON = { task: Check, meal: Utensils, workout: Dumbbell, supps: PillBottle, stepslog: Footprints, free: Sparkles };
 // The drawing for each ROUTINE_ICONS key.
 const DAY_ICONS = { task: Check, meal: Utensils, coffee: IcCoffee, drink: IcCupSoda, fruit: Apple, water: IcDroplet, supps: PillBottle, health: IcHeartPulse,
   workout: Dumbbell, bike: IcBike, walk: Footprints, stretch: IcPersonStanding, wake: Sunrise, sun: IcSun, night: Moon, sleep: IcBed, shower: IcShowerHead, mind: IcBrain,
@@ -20269,7 +20291,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const wakeRow = true; // Wake up: always the first row, and the morning check-in
   // The day starts when you said you woke up; locked items keep their time.
   const timed = routineTimes(items, ci?.wake || tpl.start, L.delays);
-  const linkedDone = (x) => !!((x.kind === 'meal' && x.slot && linked.meals[x.slot]) || (x.kind === 'workout' && linked.workout === 'done') || (x.kind === 'supps' && linked.supps));
+  const stepsToday = Math.round(Number(fuel?.steps?.steps) || 0);
+  const linkedDone = (x) => !!((x.kind === 'meal' && x.slot && linked.meals[x.slot]) || (x.kind === 'workout' && linked.workout === 'done') || (x.kind === 'supps' && linked.supps) || (x.kind === 'stepslog' && stepsToday > 0));
   const done = {}; for (const x of timed) if (L.done?.[x.id] || linkedDone(x)) done[x.id] = true;
   const nw = routineNow(timed, isToday ? now : -1, done);
   const fired = routineFired(state.rules, conds);
@@ -20598,6 +20621,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           else if (x.moved || (x.kind === 'workout' && L.workout === 'moved')) sub.push('moved later');
           else if (x.kind === 'workout' && session) sub.push(linked.woTotal ? `${session.name} · ${linked.workout === 'part' ? `${linked.woDone}/${linked.woTotal} done` : `${linked.woTotal} exercises`}` : session.name);
           else if (x.kind === 'supps') sub.push(linked.suppN);
+          else if (x.kind === 'stepslog') sub.push(stepsToday > 0 ? `${stepsToday.toLocaleString()} steps logged` : 'How many steps today?');
           else if (x.steps?.length) { const sd = routineStepsDone(x, L.steps?.[x.id]); sub.push(isDone ? 'all steps done' : `${sd.n}/${sd.total} steps`); }
           else if (x.kind === 'meal' && x.slot && !look.kcal) sub.push(linked.meals[x.slot] ? 'logged' : null);
           else if (x.kind === 'meal' && x.slot && (mealLine(x.slot) || (sizes[x.slot] && sizes[x.slot] !== 1))) sub.push([mealLine(x.slot), !linked.meals[x.slot] && sizes[x.slot] && sizes[x.slot] !== 1 ? `${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : null].filter(Boolean).join(' · '));
@@ -20654,6 +20678,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                 <ChevronDown size={15} className={`text-stone-600 shrink-0 ${compact ? 'mt-[13px]' : 'mt-[20px]'} transition-transform ${isOpen ? 'rotate-180' : ''}`} />
               </div>
               {x.kind === 'supps' && !x.skipped && (!compact || isOpen) && <SupplementsCard inline editable={isOpen} date={date} onChange={suppSet} />}
+              {x.kind === 'stepslog' && !x.skipped && isOpen && <StepsQuick date={date} entry={fuel?.steps} pad={(arrange ? 40 : 8) + 68} />}
               {x.steps?.length > 0 && !x.skipped && (!compact || isOpen) && (
                 <div className="pr-3 pb-2.5 -mt-0.5 flex flex-wrap gap-1.5" style={{ paddingLeft: (arrange ? 40 : 8) + 68 }} data-day-steps={x.id}>
                   {x.steps.map((st) => { const on = (L.steps?.[x.id] || []).includes(st.id); return (

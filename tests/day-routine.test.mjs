@@ -48,7 +48,7 @@ test('items, routines and rules are tidied', () => {
   assert.deepEqual(R.routineRuleClean({ id: 'r', when: 'workout-moved', do: 'bigger', target: 'breakfast', pct: 300 }), { id: 'r', when: 'workout-moved', do: 'bigger', target: 'breakfast', pct: 60 });
   const st = R.routineStateClean(null);
   assert.equal(st.tpls.length, 1); assert.equal(st.tpls[0].name, 'Weekday'); assert.equal(st.week[3], 'weekday'); assert.deepEqual(st.rules, []);
-  const st2 = R.routineStateClean({ wakeRow: true, tpls: [tpl, { id: 'w2', name: 'Weekend', items: [] }], week: { 6: 'w2', 7: 'w2', 1: 'gone' } });
+  const st2 = R.routineStateClean({ wakeRow: true, stepsRow: true, tpls: [tpl, { id: 'w2', name: 'Weekend', items: [] }], week: { 6: 'w2', 7: 'w2', 1: 'gone' } });
   assert.equal(st2.week[6], 'w2'); assert.equal(st2.week[1], 't');
   assert.equal(R.routineTplFor(st2, '2026-12-05', null).id, 'w2', 'Saturday');
   assert.equal(R.routineTplFor(st2, '2026-12-05', { tpl: 't' }).id, 't', 'picked for that day');
@@ -163,7 +163,7 @@ test('the end-of-day review', () => {
 
 
 test('every-day items: supplements start as one, and sit in every routine', () => {
-  const st = R.routineStateClean({ wakeRow: true, tpls: [
+  const st = R.routineStateClean({ wakeRow: true, stepsRow: true, tpls: [
     { id: 'a', name: 'Weekday', start: '06:00', items: [it('w', 'Wake', 15), { id: 's', kind: 'supps', title: 'Supplements', mins: 5 }, it('b', 'Breakfast', 20)] },
     { id: 'b', name: 'Weekend', start: '08:00', items: [it('w2', 'Sleep in', 60), it('b2', 'Brunch', 45)] },
   ] });
@@ -174,7 +174,7 @@ test('every-day items: supplements start as one, and sit in every routine', () =
 });
 
 test('every-day items: locked time places it, edits follow, turning it off takes it out', () => {
-  const base = { wakeRow: true, week: {}, rules: [], tpls: [
+  const base = { wakeRow: true, stepsRow: true, week: {}, rules: [], tpls: [
     { id: 'a', name: 'A', start: '06:00', items: [it('w', 'Wake', 60), it('x', 'Vitamins', 5, { daily: true, lock: true, at: '09:00' }), it('b', 'Work', 120)] },
     { id: 'b', name: 'B', start: '07:00', items: [it('p', 'Coffee', 60), it('q', 'Read', 60), it('r', 'Walk', 60)] },
   ] };
@@ -379,7 +379,7 @@ test('notes: clean, which show on a day, daily turn, timed, prune', () => {
 
 
 test('wake up is its own row: an old wake-up item becomes Water and Daylight, once', () => {
-  const old = { tpls: [{ id: 'a', name: 'A', start: '06:30', items: [it('start1', 'Wake up, water, daylight', 15), it('wk', 'Wake up', 5), it('b', 'Breakfast', 20)] }] };
+  const old = { stepsRow: true, tpls: [{ id: 'a', name: 'A', start: '06:30', items: [it('start1', 'Wake up, water, daylight', 15), it('wk', 'Wake up', 5), it('b', 'Breakfast', 20)] }] };
   const st = R.routineStateClean(old);
   assert.equal(st.wakeRow, true);
   assert.deepEqual(st.tpls[0].items.map((x) => [x.id, x.title, x.mins, x.icon]), [['start1w', 'Water', 2, 'water'], ['start1d', 'Daylight', 10, 'sun'], ['b', 'Breakfast', 20, undefined]]);
@@ -675,6 +675,14 @@ test('routines page: parts, day words, item extras, rule groups and the off swit
   assert.ok(!names(offShow).includes('pre'));
   const offHide = R.routineDayItems(tpl, { workout: 'off' }, [{ when: 'workout-off', do: 'hide', target: 'Lunch', off: true }], R.routineConds('lift', 'off'), 'lift');
   assert.ok(names(offHide).includes('lunch'));
+});
+
+test('every routine ends with Log your steps, once', () => {
+  const st = R.routineStateClean({ wakeRow: true, tpls: [{ id: 'a', name: 'A', items: [{ id: 'x', kind: 'task', title: 'Work', mins: 30 }] }, { id: 'b', name: 'B', items: [] }] });
+  assert.equal(st.stepsRow, true);
+  for (const tp of st.tpls) { const last = tp.items[tp.items.length - 1]; assert.equal(last.kind, 'stepslog'); assert.equal(last.daily, true); }
+  const removed = { ...st, tpls: st.tpls.map((tp) => ({ ...tp, items: tp.items.filter((it) => it.kind !== 'stepslog') })) };
+  assert.ok(R.routineStateClean(removed).tpls.every((tp) => !tp.items.some((it) => it.kind === 'stepslog')), 'deleting it keeps it gone');
 });
 
 console.log(`\n${n} day routine tests passed`);
