@@ -30019,12 +30019,12 @@ function mealClaimSlot(logged, wants, limits = MEAL_CLAIM) {
   }
   return best ? { slot: best.slot, ratio: best.ratio } : null;
 }
-// "Ate other → Search / Barcode / Enter it" pins the next food logged on Food
-// to that meal. The pin holds for 30 minutes, for that date only, and only
-// while the meal is still open. Returns the slot, or null.
+// The meal chosen in Add food's "Counts as" (or from Ate other) takes what is
+// logged next on Food. The pin holds for 30 minutes and for that date only.
+// A meal already done can be chosen too: the food joins it. Returns the slot, or null.
 const MEAL_PIN_MS = 30 * 60 * 1000;
 function mealPinnedSlot(pin, date, done, slotList, now) {
-  if (!pin || pin.date !== date || !slotList.includes(pin.slot) || done?.[pin.slot]) return null;
+  if (!pin || pin.date !== date || !slotList.includes(pin.slot)) return null;
   if (!(now - (pin.at || 0) >= 0 && now - pin.at < MEAL_PIN_MS)) return null;
   return pin.slot;
 }
@@ -30144,16 +30144,37 @@ function mealLibSig(r) {
 // Fuel calls this after logging food that did not come from the tree. If the
 // food stands in for an open meal, that meal is marked done and its slot is
 // returned so the entries can be tagged. Null when it is not a tree meal.
-let MEAL_PIN = null; // { date, slot, at }: set from a meal's Ate other panel
+let MEAL_PIN = null; // { date, slot, at } or { date, none: true, at }: set by Add food's Counts as, or a meal's Ate other
+// What the meal tree shows right now, so Add food and What should I eat? agree with it.
+let TREE_NOW = null;
+const _treeNowL = new Set();
+function treeNowSet(v) { TREE_NOW = v; _treeNowL.forEach((f) => f(v)); }
+function useTreeNow(date) {
+  const [v, setV] = useState(TREE_NOW);
+  useEffect(() => { _treeNowL.add(setV); setV(TREE_NOW); return () => { _treeNowL.delete(setV); }; }, []);
+  return v && v.date === date ? v : null;
+}
+// The weak spots Micronutrient trends found, for What should I eat? to lean toward.
+let MICRO_WEAK = [];
+const _microWeakL = new Set();
+function microWeakSet(v) { MICRO_WEAK = v; _microWeakL.forEach((f) => f(v)); }
+function useMicroWeak() {
+  const [v, setV] = useState(MICRO_WEAK);
+  useEffect(() => { _microWeakL.add(setV); setV(MICRO_WEAK); return () => { _microWeakL.delete(setV); }; }, []);
+  return v;
+}
 async function mealTreeClaim(date, scheduleType, before, added) {
   const [m, st] = await Promise.all([storage.get(`mealtree:${date}`), storage.get('mealtree:settings')]);
   const mt = m && typeof m === 'object' ? { done: {}, ...m } : { done: {} };
   const slotList = mealSlotList(mt.extraSnacks ?? PREFS.extraSnacks);
   const openAfter = (slot) => slotList.filter((s) => s !== slot && !mt.done?.[s]);
   const now = Date.now();
+  // "Not a meal" chosen: it only comes off the day.
+  if (MEAL_PIN?.none && MEAL_PIN.date === date && now - (MEAL_PIN.at || 0) < MEAL_PIN_MS) return null;
   const pinned = mealPinnedSlot(MEAL_PIN, date, mt.done, slotList, now);
-  if (MEAL_PIN?.date === date) MEAL_PIN = null;
   if (pinned) {
+    MEAL_PIN = { ...MEAL_PIN, at: now }; // the rest of this sitting goes to the same meal
+    if (mt.done?.[pinned]) return { slot: pinned, joined: true, pinned: true, open: openAfter(pinned) };
     const label = added.map((e) => e.name).filter(Boolean).join(', ').slice(0, 40) || 'Logged in Food';
     await storage.set(`mealtree:${date}`, { ...mt, done: { ...mt.done, [pinned]: { label, at: now, from: 'fuel' } } });
     return { slot: pinned, joined: false, pinned: true, open: openAfter(pinned) };
@@ -30442,6 +30463,12 @@ function MealTreeView({ day, activeDate }) {
     [plainTree, effVariant],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
+  const treeNowKey = JSON.stringify([date, current, slotList, mt.done, tree.open.map((s) => tree.slots[s].want)]);
+  useEffect(() => {
+    if (!loaded) return;
+    treeNowSet({ date, next: current, slots: slotList, done: mt.done || {}, open: tree.open, wants: Object.fromEntries(tree.open.map((s) => [s, tree.slots[s].want])) });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeNowKey, loaded]);
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
   const effortOf = (slot) => (MEAL_EFFORT_SLOTS.includes(slot) ? effort[slot] || 'mid' : null);
   // The pantry item behind each table food, and how many of each recipe's foods are in the kitchen.
@@ -35552,6 +35579,11 @@ function MicroTrends({ entries, date, calTarget, bust = 0 }) {
   const res = useMemo(() => (allDays ? microWeakSpots({ days: allDays, targets, todayStr: date, minKcal, supps }) : null), [allDays, targets, date, minKcal, supps]);
   const foods = useMemo(() => (allDays ? microFoodsEaten(allDays) : []), [allDays]);
   const picks = useMemo(() => (res ? microFoodPicks({ spots: res.spots, foods, targets }) : []), [res, foods, targets]);
+  const weakKey = res ? res.spots.filter((s) => s.level !== 'over' && !s.supps.length).map((s) => s.key).join(',') : '';
+  useEffect(() => {
+    microWeakSet(weakKey ? weakKey.split(',').map((k) => ({ key: k, rdv: targets[k].rdv, label: MICRO_LABEL[k].label })) : []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weakKey]);
   if (!res) return null;
   const lows = res.spots.filter((s) => s.level !== 'over');
   const shown = lows.filter((s) => !s.supps.length).slice(0, 3);
@@ -36029,14 +36061,26 @@ async function loadGapContext() {
   return { history, pantry };
 }
 
-function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = [] } = {}) {
+// weak: [{ key, rdv, label }] from Micronutrient trends. A food that helps one gets a
+// small lift, enough to break a near-tie, never enough to beat a better macro fit.
+// Foods you logged today or yesterday get a small push down, for variety.
+function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = [], weak = [], todayStr = null } = {}) {
   const pool = [];
   const seen = new Set();
+  const yest = todayStr ? addDays(todayStr, -1) : null;
+  const microOf = (it) => {
+    if (!weak.length || !it?.micros) return { bonus: 0, helps: [] };
+    let h = 0; const helps = [];
+    for (const w of weak) { const share = (parseFloat(it.micros[w.key]) || 0) / w.rdv; if (share >= 0.1) { helps.push(w.label); h += Math.min(share, 0.5); } }
+    return { bonus: 0.3 * Math.min(1, h), helps };
+  };
   const push = (item, kind, max) => {
     const key = String(item?.name || '').toLowerCase().trim();
     if (!key || seen.has(key) || !((parseFloat(item.cal) || 0) > 0)) return;
     seen.add(key);
-    pool.push({ item, kind, max, key: `${kind}:${item.id || key}` });
+    const mo = microOf(item);
+    const adj = (kind === 'log' && yest && item.lastDate >= yest ? 0.15 : 0) - mo.bonus;
+    pool.push({ item, kind, max, key: `${kind}:${item.id || key}`, helps: mo.helps, adj });
   };
   for (const m of meals) {
     if (!m || m.status === 'archived' || m.mode !== 'prepped' || !((m.servingsRemaining || 0) > 0)) continue;
@@ -36075,7 +36119,7 @@ function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = 
     c.solo = b;
     if (dense(c.item)) singles.push({ ...c, servings: b.n, miss: b.miss });
   }
-  singles.sort((x, y) => x.miss - y.miss);
+  singles.sort((x, y) => (x.miss + x.adj) - (y.miss + y.adj));
 
   // Pairs: a strong single plus anything else, each at 0.5–2 servings.
   const own = (c) => c.kind !== 'idea';
@@ -36104,7 +36148,7 @@ function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = 
       const soloBest = Math.min(a.miss, p.solo ? p.solo.miss : Infinity);
       if (!best || best.miss > soloBest - 0.25) continue;
       // Nudge toward pairs made of Seth's own foods.
-      const rank = best.miss + (own(a) ? 0 : 0.3) + (own(p) ? 0 : 0.3);
+      const rank = best.miss + (own(a) ? 0 : 0.3) + (own(p) ? 0 : 0.3) + (a.adj + p.adj) * 0.5;
       combos.push({ key: [a.key, p.key].sort().join('+'), parts: [{ ...a, servings: best.na }, { ...p, servings: best.nb }], have: best.have, miss: best.miss, rank });
     }
   }
@@ -36139,7 +36183,7 @@ function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = 
       cur = {
         key: parts.map((pt) => pt.key).sort().join('+'),
         parts, have: best.have, miss: best.miss,
-        rank: best.miss + parts.reduce((t, pt) => t + (own(pt) ? 0 : 0.3), 0) + (parts.length - 2) * 0.08,
+        rank: best.miss + parts.reduce((t, pt) => t + (own(pt) ? 0 : 0.3) + (pt.adj || 0) * 0.5, 0) + (parts.length - 2) * 0.08,
       };
       grown.push(cur);
     }
@@ -36169,16 +36213,21 @@ function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = 
   };
 }
 
-function MacroGapCard({ totals, targets, foods, meals, onLog }) {
+function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
   const [open, setOpen] = useState(false);
   const [loggedKey, setLoggedKey] = useState(null);
   const [ctx, setCtx] = useState(null); // { history, pantry } — loaded when first opened
-  const left = {
+  const [scope, setScope] = useState('meal'); // 'meal' = sized for the tree's next meal, 'day' = the rest of today
+  const weak = useMicroWeak();
+  const nextW = tree?.next ? tree.wants?.[tree.next] : null;
+  const mealMode = scope === 'meal' && !!nextW;
+  const dayLeft = {
     cal: Math.round((targets.cal || 0) - totals.cal),
     protein: Math.round((targets.protein || 0) - totals.protein),
     carbs: Math.round((targets.carbs || 0) - totals.carbs),
     fat: Math.round((targets.fat || 0) - totals.fat),
   };
+  const left = mealMode ? { cal: Math.round(nextW.kcal), protein: Math.round(nextW.protein), carbs: Math.round(nextW.carbs), fat: Math.round(nextW.fat) } : dayLeft;
   const worthIt = left.protein >= 15 || (left.cal >= 300 && (left.carbs >= 30 || left.fat >= 10));
   const anyFood = totals.cal > 0;
   useEffect(() => {
@@ -36190,13 +36239,13 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
     return () => { cancelled = true; };
   }, [open, ctx]);
   const picks = useMemo(
-    () => (open && worthIt && ctx ? suggestGapFoods(left, { foods, meals, ...ctx }) : null),
+    () => (open && worthIt && ctx ? suggestGapFoods(left, { foods, meals, ...ctx, weak, todayStr: today() }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open, worthIt, ctx, left.cal, left.protein, left.carbs, left.fat, foods, meals]
+    [open, worthIt, ctx, left.cal, left.protein, left.carbs, left.fat, foods, meals, weak]
   );
   const cells = [['Cal', left.cal, ''], ['Protein', left.protein, 'g'], ['Carbs', left.carbs, 'g'], ['Fat', left.fat, 'g']];
-  if (!anyFood) return null; // the rings already say what's left before you've eaten
-  const allHit = totals.cal > 0 && left.cal <= 100 && left.protein <= 10 && left.carbs <= 15 && left.fat <= 8;
+  if (!anyFood && !nextW) return null; // the rings already say what's left before you've eaten
+  const allHit = totals.cal > 0 && dayLeft.cal <= 100 && dayLeft.protein <= 10 && dayLeft.carbs <= 15 && dayLeft.fat <= 8;
 
   const parts = [];
   if (left.protein >= 5) parts.push(`${left.protein}g protein`);
@@ -36224,7 +36273,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
     const done = loggedKey === key;
     return (
       <button
-        onClick={() => { onLog(items); setLoggedKey(key); setTimeout(() => setLoggedKey(null), 1500); }}
+        onClick={() => { onLog(items, mealMode ? tree.next : null); setLoggedKey(key); setTimeout(() => setLoggedKey(null), 1500); }}
         disabled={done}
         className={`shrink-0 px-3 py-2 rounded-lg mono text-xs font-semibold ${done ? 'bg-emerald-400 text-stone-950' : 'bg-amber-400 hover:bg-amber-300 text-stone-950'}`}
       >
@@ -36239,6 +36288,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
         <div className="flex-1 min-w-0">
           <div className="text-sm text-stone-100 truncate">{c.servings !== 1 ? label(c) : c.item.name}</div>
           <div className="text-[12px] mono tabular text-stone-400 truncate">+{Math.round(m.protein)}g protein · {Math.round(m.cal)} cal · {sourceNote(c)}</div>
+          {c.helps?.length > 0 && <div className="text-[11px] text-sky-300 truncate" data-gap-helps>Also helps {c.helps.slice(0, 2).join(', ').toLowerCase()}</div>}
         </div>
         {logBtn(c.key, [{ item: c.item, servings: c.servings }])}
       </div>
@@ -36252,8 +36302,14 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
       <div className="px-4 pt-3 pb-3">
         <div className="flex items-center gap-2 mb-2">
           <Target size={14} className="text-amber-400 shrink-0" />
-          <span className="flex-1 text-[11px] uppercase tracking-wider mono text-stone-400">{allHit ? 'Targets hit today' : 'Still to hit today'}</span>
+          <span className="flex-1 text-[11px] uppercase tracking-wider mono text-stone-400" data-macro-gap-title>{mealMode ? `For ${MEAL_SLOT_LABELS[tree.next]}` : allHit ? 'Targets hit today' : 'Still to hit today'}</span>
         </div>
+        {nextW && (
+          <div className="grid grid-cols-2 gap-1.5 mb-2" data-macro-gap-scope>
+            <button onClick={() => setScope('meal')} data-macro-gap-scope-meal className={`text-[12px] rounded-md py-1.5 border ${mealMode ? 'border-sky-400/60 bg-sky-400/10 text-sky-200' : 'border-stone-700 text-stone-400'}`}>Next meal</button>
+            <button onClick={() => setScope('day')} data-macro-gap-scope-day className={`text-[12px] rounded-md py-1.5 border ${!mealMode ? 'border-sky-400/60 bg-sky-400/10 text-sky-200' : 'border-stone-700 text-stone-400'}`}>Rest of today</button>
+          </div>
+        )}
         <div className="grid grid-cols-4 gap-2" data-macro-left>
           {cells.map(([k, v, u]) => (
             <div key={k} className="rounded-lg bg-stone-950 px-2 py-1.5 text-center" data-macro-left-cell={k}>
@@ -36270,6 +36326,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
       </div>
       {open && (
         <div className="px-4 pb-4">
+          {mealMode && <div className="text-[11px] text-stone-500 leading-snug mb-2" data-macro-gap-meal-note>Sized for {MEAL_SLOT_LABELS[tree.next].toLowerCase()} from your meal plan. What you log here counts as it.</div>}
           {left.cal <= 0 && (
             <div className="text-xs text-amber-300 leading-relaxed mb-2">You're at your calories already, so these are the leanest ways to add what's missing.</div>
           )}
@@ -36298,6 +36355,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog }) {
                       +{Math.round(c.have.protein)}g protein · {Math.round(c.have.carbs)}g carbs · {Math.round(c.have.fat)}g fat · {Math.round(c.have.cal)} cal
                     </div>
                     <div className="text-[12px] text-emerald-300 mt-0.5">{verdict(c.have)}</div>
+                    {(() => { const h = [...new Set(c.parts.flatMap((pt) => pt.helps || []))]; return h.length > 0 ? <div className="text-[11px] text-sky-300 mt-0.5" data-gap-helps>Also helps {h.slice(0, 3).join(', ').toLowerCase()}</div> : null; })()}
                   </div>
                 ))}
               </div>
@@ -36818,8 +36876,19 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const treeSeen = useRef(new Set());
   const treeTags = useRef({});
   const [treeClaim, setTreeClaim] = useState(null); // { slot, ids, open, joined }
-  const [addTo, setAddTo] = useState(null); // the tree meal the next food logged is pinned to
+  const [addTo, setAddTo] = useState(null); // the tree meal what you log counts as: a slot, 'none', or null (not chosen yet)
   useEffect(() => { setAddTo(null); }, [key]);
+  const treeNow = useTreeNow(dateForKey);
+  const addOpenRef = useRef(false);
+  // Every choice is pinned, so each item logged in this sitting goes to the same meal.
+  useEffect(() => {
+    addOpenRef.current = addOpen;
+    if (!addOpen || addTo || !treeNow) return;
+    // The meal you're in the middle of (food logged here in the last 20 minutes), else the tree's Next.
+    setAddTo(!PREFS.treeMatch ? 'none' : mealClaimSitting(treeNow.done, Date.now()) || treeNow.next || 'none');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addOpen, treeNow]);
+  useEffect(() => { if (addTo) MEAL_PIN = addTo === 'none' ? { date: dateForKey, none: true, at: Date.now() } : { date: dateForKey, slot: addTo, at: Date.now() }; }, [addTo, dateForKey]);
   useEffect(() => { treeSeen.current = new Set(); treeTags.current = {}; setTreeClaim(null); }, [key]);
   const withTreeTags = (list) => list.map((e) => (treeTags.current[e.id] && !e.mealSlot ? { ...e, mealSlot: treeTags.current[e.id] } : e));
   const save = async (next) => {
@@ -36831,7 +36900,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       try {
         const ids = new Set(added.map((e) => e.id));
         const c = await mealTreeClaim(dateForKey, SCHEDULE[day]?.type || 'rest', next.filter((e) => !ids.has(e.id)), added);
-        if (c?.pinned || !MEAL_PIN) setAddTo(null);
+        if (!addOpenRef.current) { setAddTo(null); MEAL_PIN = null; } // the Barcode banner is done once something is logged
         if (c) {
           for (const e of added) treeTags.current[e.id] = c.slot;
           setTreeClaim({ slot: c.slot, ids: [...ids], open: c.open, joined: c.joined });
@@ -37163,6 +37232,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     return () => window.removeEventListener('sft:meal-add', h);
   }, [dateForKey]);
   const closeAdd = () => {
+    setAddTo(null); addOpenRef.current = false;
     setAddOpen(false);
     setSearch('');
     setExpandedItem(null);
@@ -37260,7 +37330,10 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           targets={targets}
           foods={foods}
           meals={meals}
-          onLog={(items) => {
+          tree={treeNow}
+          onLog={(items, slot) => {
+            // Sized for a meal: it counts as that meal.
+            if (slot) MEAL_PIN = { date: dateForKey, slot, at: Date.now() };
             // Chain through one array so logging a combo doesn't drop its first item.
             let cur = entries;
             for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
@@ -37271,7 +37344,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
 
       {plan && <div className="mb-5" data-food-plan>{plan}</div>}
 
-      {addTo && (
+      {!addOpen && addTo && addTo !== 'none' && (
         <div className="flex items-center justify-between gap-2 bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2 mb-2" data-add-to={addTo}>
           <span className="text-[13px] text-stone-100">Logging to <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[addTo]}</span> in Meals</span>
           <button onClick={cancelAddTo} data-add-to-cancel className="text-[11px] mono text-stone-400 underline underline-offset-2 shrink-0">Cancel</button>
@@ -37295,6 +37368,18 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
           <input ref={mealCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-fuel-photo-camera
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
+          {addTo && treeNow && (
+            <label className="flex items-center gap-2 px-3 py-2 border-b border-stone-800 bg-stone-950/60" data-add-to-pick>
+              <span className="text-[12px] text-stone-400 shrink-0">Counts as</span>
+              <select value={addTo} onChange={(e) => setAddTo(e.target.value)} data-add-to-select
+                className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-md px-2 py-1.5 text-[13px] font-semibold text-stone-100">
+                {treeNow.slots.map((sl) => (
+                  <option key={sl} value={sl}>{MEAL_SLOT_LABELS[sl]}{treeNow.done[sl] ? (treeNow.done[sl].skipped ? ' · skipped' : ' · done, add to it') : sl === treeNow.next ? ' · next' : ''}</option>
+                ))}
+                <option value="none">Not a meal: only counts toward the day</option>
+              </select>
+            </label>
+          )}
           <div className="flex items-center gap-1.5 p-2 border-b border-stone-800 bg-stone-900" data-add-food>
             <div className="relative flex-1 min-w-0">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-500" />

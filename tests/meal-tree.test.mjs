@@ -758,13 +758,13 @@ test('skipping a meal moves its share to the meals left', () => {
   near(pSkip, pAll, 1, 'protein moves too');
 });
 
-test('a meal pinned from Ate other takes the next food logged', () => {
+test('the meal picked in Counts as (or Ate other) takes the food logged', () => {
   const slots = ['breakfast', 'lunch', 'dinner', 'snack_1'];
   const now = 1_000_000_000;
   const pin = { date: '2026-12-11', slot: 'lunch', at: now - 60_000 };
   assert.equal(api.mealPinnedSlot(pin, '2026-12-11', {}, slots, now), 'lunch');
   assert.equal(api.mealPinnedSlot(pin, '2026-12-12', {}, slots, now), null, 'other day');
-  assert.equal(api.mealPinnedSlot(pin, '2026-12-11', { lunch: { label: 'x' } }, slots, now), null, 'already done');
+  assert.equal(api.mealPinnedSlot(pin, '2026-12-11', { lunch: { label: 'x' } }, slots, now), 'lunch', 'a done meal can be added to');
   assert.equal(api.mealPinnedSlot({ ...pin, slot: 'snack_4' }, '2026-12-11', {}, slots, now), null, 'not on today\'s list');
   assert.equal(api.mealPinnedSlot({ ...pin, at: now - api.MEAL_PIN_MS }, '2026-12-11', {}, slots, now), null, 'expired');
   assert.equal(api.mealPinnedSlot(null, '2026-12-11', {}, slots, now), null);
