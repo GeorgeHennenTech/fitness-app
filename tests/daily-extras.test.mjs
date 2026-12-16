@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAILY EXTRAS'), b = src.indexOf('// <<< DAILY EXTRAS');
 assert.ok(a >= 0 && b > a, 'could not find the DAILY EXTRAS block');
-const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed };`)();
+const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -40,6 +40,22 @@ test('a day: the difference from what the targets allow for', () => {
   // nothing logged, or no weight to work from
   assert.equal(D.stepsDayCalc(null, 227, CM), null); assert.equal(D.stepsDayCalc({ steps: '' }, 227, CM), null);
   assert.deepEqual(D.stepsDayCalc({ steps: 8000 }, null, CM), { ready: false, steps: 8000 });
+});
+
+test('cardio without your phone adds its own distance and calories', () => {
+  // 45 min at 3.2 mph = 2.4 mi = 3,862 m; at 12%: (0.1 + 0.216) × 3862 × 102.97 kg / 1000 × 5 ≈ 628 kcal
+  const off = { on: true, mins: 45, mph: 3.2, grade: 12 };
+  near(D.stepsOffKcal(off, 227), 628.3, 1, 'treadmill kcal');
+  const day = D.stepsDayCalc({ steps: 9000, offPhone: off }, 227, CM, 7500);
+  const plain = D.stepsDayCalc({ steps: 9000 }, 227, CM, 7500);
+  assert.equal(day.offKcal, 628); assert.equal(day.offMiles, 2.4);
+  assert.ok(Math.abs(day.extra - (plain.extra + 628)) <= 1); assert.ok(Math.abs(day.miles - (plain.miles + 2.4)) <= 0.1);
+  // off is off; no speed counts nothing; only treadmill logged still counts
+  assert.equal(D.stepsDayCalc({ steps: 9000, offPhone: { ...off, on: false } }, 227, CM, 7500).offKcal, 0);
+  assert.equal(D.stepsOffPhone({ mins: 30, mph: '' }), null);
+  assert.equal(D.stepsDayCalc({ offPhone: off }, 227, CM, 7500).offKcal, 628);
+  // the walking equation stops at 4.5 mph
+  assert.equal(D.stepsOffPhone({ mins: 10, mph: 7 }).mph, 4.5);
 });
 
 test('eating it back moves carbs; banking it leaves the target alone', () => {

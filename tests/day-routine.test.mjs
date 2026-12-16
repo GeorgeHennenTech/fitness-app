@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -683,6 +683,43 @@ test('every routine ends with Log your steps, once', () => {
   for (const tp of st.tpls) { const last = tp.items[tp.items.length - 1]; assert.equal(last.kind, 'stepslog'); assert.equal(last.daily, true); }
   const removed = { ...st, tpls: st.tpls.map((tp) => ({ ...tp, items: tp.items.filter((it) => it.kind !== 'stepslog') })) };
   assert.ok(R.routineStateClean(removed).tpls.every((tp) => !tp.items.some((it) => it.kind === 'stepslog')), 'deleting it keeps it gone');
+});
+
+test('Build my day: real times, nothing inside work, every-day items kept', () => {
+  const daily = [{ id: 'supp1', kind: 'supps', title: 'Supplements', mins: 5, daily: true }, { id: 'stepslog', kind: 'stepslog', title: 'Log your steps', mins: 2, daily: true }];
+  const tp = R.routineBuild({ name: 'Weekday', wake: '06:30', bed: '23:00', fixed: [{ title: 'Work', from: '09:00', to: '17:00' }], workout: 'morning', workoutMins: 75, snacks: 2 }, daily);
+  const tm = R.routineTimes(tp.items, tp.start, []);
+  const at = (title) => tm.find((x) => x.title === title);
+  assert.equal(tp.start, '06:30');
+  assert.deepEqual(tm.slice(0, 3).map((x) => x.title), ['Water', 'Daylight', 'Supplements']);
+  assert.equal(at('Supplements').id, 'supp1');
+  assert.equal(R.routineClock(at('Breakfast').start), '7:00am');
+  assert.equal(R.routineClock(at('Workout').start), '7:30am');
+  // work gets a lunch break at 12:30; snacks that would land in work go just before it
+  assert.equal(R.routineClock(at('Lunch').start), '12:30pm');
+  assert.deepEqual(tm.filter((x) => x.title === 'Work').map((x) => [R.routineClock(x.start), R.routineClock(x.end)]), [['9:00am', '12:30pm'], ['1:00pm', '5:00pm']]);
+  assert.deepEqual(tm.filter((x) => x.title === 'Snack').map((x) => R.routineClock(x.start)), ['8:50am', '5:00pm']);
+  const work = tm.filter((x) => x.title === 'Work');
+  for (const x of tm) if (x.title !== 'Work' && x.end > x.start) assert.ok(!work.some((w) => x.start < w.end && x.end > w.start), `${x.title} inside work`);
+  const ends = tm.filter((x) => x.end > x.start);
+  for (let i = 1; i < ends.length; i++) assert.ok(ends[i].start >= ends[i - 1].end, `${ends[i].title} overlaps ${ends[i - 1].title}`);
+  assert.equal(tm[tm.length - 1].id, 'stepslog');
+  assert.equal(R.routineClock(at('Wind down, screens off').start), '10:00pm');
+  assert.ok(at('Work').block && at('Work').lock);
+});
+
+test('Build my day: workout times and no workout', () => {
+  const mid = R.routineBuild({ wake: '07:00', workout: 'midday', workoutMins: 60 });
+  const tm = R.routineTimes(mid.items, mid.start, []);
+  const w = tm.find((x) => x.kind === 'workout'), l = tm.find((x) => x.slot === 'lunch');
+  assert.equal(R.routineClock(w.start), '12:00pm'); assert.ok(l.start >= w.end);
+  const eve = R.routineBuild({ wake: '07:00', workout: 'evening', workoutMins: 90 });
+  const te = R.routineTimes(eve.items, eve.start, []);
+  assert.ok(te.find((x) => x.slot === 'dinner').start >= te.find((x) => x.kind === 'workout').end);
+  const none = R.routineBuild({ wake: '07:00', workout: 'none', snacks: 0 });
+  assert.ok(!none.items.some((x) => x.kind === 'workout' || /^snack/.test(x.slot || '')));
+  // bad input is cleaned: a fixed block that ends before it starts is dropped
+  assert.equal(R.routineBuildClean({ fixed: [{ title: 'X', from: '10:00', to: '09:00' }] }).fixed.length, 0);
 });
 
 console.log(`\n${n} day routine tests passed`);
