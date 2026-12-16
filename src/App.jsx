@@ -28954,7 +28954,7 @@ function sessionMuscleBreakdown(session, completed = {}) {
 // Foods come from src/data/foods.csv (macros per 100 g), targets from
 // src/data/targets.json, and the worked example day from breakfast_tree_1.json.
 const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack_1', 'snack_2'];
-const MEAL_SLOT_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack_1: 'Snack 1', snack_2: 'Snack 2', snack_3: 'Snack 3', snack_4: 'Snack 4', snack_5: 'Snack 5', snack_6: 'Snack 6' };
+const MEAL_SLOT_LABELS = { breakfast: 'Breakfast / Meal 1', lunch: 'Lunch / Meal 2', dinner: 'Dinner / Meal 3', snack_1: 'Snack 1', snack_2: 'Snack 2', snack_3: 'Snack 3', snack_4: 'Snack 4', snack_5: 'Snack 5', snack_6: 'Snack 6' };
 // Extra snacks you can add for one day. An extra snack offers the same
 // recipes as Snack 2 and carries the same weight as Snack 2 when what is
 // left of the day is shared out, so the other meals shrink to make room.
@@ -30781,8 +30781,8 @@ function MealTreeView({ day, activeDate }) {
             <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-5 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
               {isCurrent && doneSlots.length > 0 && <div className="absolute -left-[18px] -top-10 h-10"><div className="mt-flow bg-amber-400" /></div>}
               <div className={`absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full border-2 ${isCurrent ? 'border-amber-400 bg-stone-950' : 'border-stone-700 bg-stone-950'}`} />
-              <button onClick={() => setOpenSlot(slot)} data-tour={isCurrent ? 'meal-next' : undefined} className="w-full text-left flex items-baseline justify-between">
-                <span className={`text-base font-semibold ${isCurrent ? 'text-stone-100' : 'text-stone-400'}`}>{isCurrent ? `Next: ${MEAL_SLOT_LABELS[slot]}` : MEAL_SLOT_LABELS[slot]}</span>
+              <button onClick={() => setOpenSlot(slot)} data-tour={isCurrent ? 'meal-next' : undefined} className="w-full text-left flex flex-wrap items-baseline justify-between gap-x-2">
+                <span className={`whitespace-nowrap text-base font-semibold ${isCurrent ? 'text-stone-100' : 'text-stone-400'}`}>{isCurrent ? `Next: ${MEAL_SLOT_LABELS[slot]}` : MEAL_SLOT_LABELS[slot]}</span>
                 <span className="mono text-[11px] text-stone-500">about {mealFmt(node.want.kcal)} kcal · {mealFmt(node.want.protein)} P · {mealFmt(node.want.carbs)} C · {mealFmt(node.want.fat)} F</span>
               </button>
               {!isCurrent ? (
