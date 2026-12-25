@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineRepeatClean, routineRepeatOn, routineRepeatDates, routineRepeatText, routineTodosDueOn, routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -776,4 +776,39 @@ test('free-time suggestions: where you are decides which to-dos show', () => {
   assert.equal(out.picks[0].id, 'e');
   assert.ok(out.picks[0].why.includes('you are out'));
   assert.equal(out.hidden, 1);
+});
+
+test('repeats: every 2 weeks, on the anchor weekday or the picked days, across a year end', () => {
+  const r = { n: 2, unit: 'week', anchor: '2026-12-16' }; // a Wednesday
+  assert.deepEqual(R.routineRepeatDates({ repeat: r }, '2026-12-01', 3), ['2026-12-16', '2026-12-30', '2027-01-13']);
+  assert.ok(!R.routineRepeatOn(r, '2026-12-23') && !R.routineRepeatOn(r, '2026-12-17') && !R.routineRepeatOn(r, '2026-12-02'), 'not the off week, another day, or before the start');
+  assert.deepEqual(R.routineRepeatDates({ repeat: r, days: [1, 5] }, '2026-12-16', 4), ['2026-12-18', '2026-12-28', '2027-01-01', '2027-01-11']);
+});
+test('repeats: monthly on the 31st uses the last day of short months', () => {
+  const r = { n: 1, unit: 'month', anchor: '2026-12-31' };
+  assert.deepEqual(R.routineRepeatDates({ repeat: r }, '2026-12-31', 5), ['2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
+  assert.deepEqual(R.routineRepeatDates({ repeat: { ...r, n: 3 } }, '2027-01-01', 2), ['2027-03-31', '2027-06-30']);
+});
+test('repeats: first Monday of the month, across a year end', () => {
+  const r = { n: 1, unit: 'month', anchor: '2026-11-02', first: true };
+  assert.deepEqual(R.routineRepeatDates({ repeat: r }, '2026-11-03', 3), ['2026-12-07', '2027-01-04', '2027-02-01']);
+  assert.deepEqual(R.routineRepeatDates({ repeat: r, days: [2] }, '2026-11-03', 3), [], 'a day filter that never matches gives no dates');
+});
+test('repeats: words, cleaning, and the day only shows matching items', () => {
+  assert.equal(R.routineRepeatText({ n: 2, unit: 'week', anchor: '2026-12-16' }), 'every 2 weeks');
+  assert.equal(R.routineRepeatText({ n: 1, unit: 'month', anchor: '2026-12-01' }), 'monthly on the 1st');
+  assert.equal(R.routineRepeatText({ n: 1, unit: 'month', anchor: '2026-12-12' }), 'monthly on the 12th');
+  assert.equal(R.routineRepeatText({ n: 1, unit: 'month', anchor: '2026-11-02', first: true }), 'monthly on the first Monday');
+  assert.equal(R.routineRepeatClean({ n: 1, unit: 'month', anchor: '2026-02-31' }), null);
+  assert.equal(R.routineRepeatClean({ n: 0, unit: 'week', anchor: '2026-12-01' }), null);
+  const item = R.routineItemClean({ id: 'x', title: 'Bins', mins: 5, repeat: { n: 2, unit: 'week', anchor: '2026-12-16' } });
+  const t = { items: [item, { id: 'y', kind: 'task', title: 'Read', mins: 5 }] };
+  const on = (date, weekday) => R.routineDayItems(t, {}, [], R.routineConds('rest', 'on', { date, weekday }), 'rest').map((i) => i.id);
+  assert.deepEqual(on('2026-12-30', 3), ['x', 'y']);
+  assert.deepEqual(on('2026-12-23', 3), ['y']);
+});
+test('due today strip: only open repeating to-dos due that day', () => {
+  const rep = { n: 1, unit: 'month' };
+  const list = [{ id: 'a', due: '2026-12-24', repeat: rep }, { id: 'b', due: '2026-12-24' }, { id: 'c', due: '2026-12-25', repeat: rep }, { id: 'd', due: '2026-12-24', repeat: rep, done: '2026-12-24' }];
+  assert.deepEqual(R.routineTodosDueOn(list, '2026-12-24').map((t) => t.id), ['a']);
 });

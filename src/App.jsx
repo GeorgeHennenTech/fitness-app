@@ -537,10 +537,56 @@ function routineItemClean(raw) {
   const steps = (Array.isArray(raw?.steps) ? raw.steps : []).map((st) => ({ id: String(st?.id || routineUid('s')), text: String(st?.text ?? '').trim() })).filter((st) => st.text).slice(0, 12);
   if (steps.length) out.steps = steps;
   if (out.lock && raw?.block) out.block = true;
+  const repeat = routineRepeatClean(raw?.repeat); if (repeat) out.repeat = repeat;
   const days = routineDaysClean(raw?.days);
-  if (days.length && days.length < 7) out.days = days;
+  if (days.length && (days.length < 7 || repeat?.unit === 'week')) out.days = days;
   return out;
 }
+// Items that don't come every week. repeat: { n, unit: 'week'|'month', anchor: 'YYYY-MM-DD', first? }
+//   week:  every n weeks (Mon-Sun weeks, counted from the anchor's week) on the item's days, or on the anchor's weekday if it has none
+//   month: every n months on the anchor's day of the month (the 31st becomes a short month's last day),
+//          or, with first, on the first <anchor's weekday> of the month
+// Never before the anchor. Nothing carries over: a missed day is just missed.
+function routineRepeatClean(raw) {
+  const n = Math.round(Number(raw?.n)), anchor = String(raw?.anchor ?? '');
+  if (!(n >= 1 && n <= 52) || !['week', 'month'].includes(raw?.unit) || !/^\d{4}-\d{2}-\d{2}$/.test(anchor)) return null;
+  const t = Date.parse(`${anchor}T12:00:00Z`);
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== anchor) return null;
+  return { n, unit: raw.unit, anchor, ...(raw.unit === 'month' && raw.first ? { first: true } : {}) };
+}
+const routineIsoDay = (dateStr) => new Date(`${dateStr}T12:00:00Z`).getUTCDay() || 7; // 1..7, Mon..Sun
+function routineRepeatOn(r, dateStr, days) {
+  if (!r) return true;
+  if (dateStr < r.anchor) return false;
+  const wd = routineIsoDay(dateStr), awd = routineIsoDay(r.anchor);
+  if (r.unit === 'week') {
+    if (days?.length ? !days.includes(wd) : wd !== awd) return false;
+    const weeks = routineDaysUntil(routineDateAdd(dateStr, 1 - wd, 'day'), routineDateAdd(r.anchor, 1 - awd, 'day')) / 7;
+    return weeks % r.n === 0;
+  }
+  if (days?.length && !days.includes(wd)) return false;
+  const [y, m, d] = dateStr.split('-').map(Number), [ay, am] = r.anchor.split('-').map(Number);
+  const months = (y - ay) * 12 + m - am;
+  if (months % r.n !== 0) return false;
+  return r.first ? wd === awd && d <= 7 : dateStr === routineDateAdd(r.anchor, months, 'month');
+}
+// The next dates an item shows, from a date on (that day included).
+function routineRepeatDates(it, from, count = 3) {
+  const out = [];
+  if (!it?.repeat) return out;
+  let d = from > it.repeat.anchor ? from : it.repeat.anchor;
+  for (let i = 0; i < 1900 && out.length < count; i++, d = routineDateAdd(d, 1, 'day')) if (routineRepeatOn(it.repeat, d, it.days)) out.push(d);
+  return out;
+}
+const ROUTINE_DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+function routineRepeatText(r) {
+  if (!r) return '';
+  if (r.unit === 'week') return r.n === 1 ? 'every week' : `every ${r.n} weeks`;
+  const d = Number(r.anchor.slice(8)), th = d > 10 && d < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][d % 10] || 'th';
+  return `${r.n === 1 ? 'monthly' : `every ${r.n} months`} on the ${r.first ? `first ${ROUTINE_DAY_NAMES[routineIsoDay(r.anchor) - 1]}` : `${d}${th}`}`;
+}
+// Repeating to-dos due on this date, for the strip above the day.
+function routineTodosDueOn(todos, dateStr) { return (todos || []).filter((t) => t.repeat && !t.done && t.due === dateStr); }
 function routineDaysClean(raw) { return [...new Set((Array.isArray(raw) ? raw : []).map(Number).filter((d) => d >= 1 && d <= 7))].sort(); }
 function routineTypeClean(raw) {
   const name = String(raw?.name ?? '').trim(); if (!name) return null;
@@ -588,7 +634,7 @@ function routineStarter() {
 // "Wake up, water, daylight" becomes its other parts: Water and Daylight, each its own item.
 function routineWakeSplit(it) {
   if (it.kind !== 'task' || !/\bwak(e|ing)\b/i.test(it.title)) return [it];
-  const keep = { kind: 'task', ...(it.daily ? { daily: true } : {}), ...(it.days ? { days: it.days } : {}) };
+  const keep = { kind: 'task', ...(it.daily ? { daily: true } : {}), ...(it.days ? { days: it.days } : {}), ...(it.repeat ? { repeat: it.repeat } : {}) };
   const out = [];
   if (/\bwater\b/i.test(it.title)) out.push({ ...keep, id: `${it.id}w`, title: 'Water', mins: 2, icon: 'water' });
   if (/\b(daylight|sunlight|sun)\b/i.test(it.title)) out.push({ ...keep, id: `${it.id}d`, title: 'Daylight', mins: 10, icon: 'sun' });
@@ -978,14 +1024,14 @@ function routineTplFor(state, dateStr, log) {
   return state.tpls.find((t) => t.id === id) || state.tpls[0];
 }
 // What is true today. dayType comes from the workout plan; ws is 'on' | 'moved' | 'off'.
-// extra: { done (the workout is done), rough (rough morning check-in), wake (minutes), weekday (1..7) }
+// extra: { done (the workout is done), rough (rough morning check-in), wake (minutes), weekday (1..7), date }
 function routineConds(dayType, ws, extra = {}) {
   const type = ['lift', 'cardio', 'rest'].includes(dayType) ? dayType : 'rest';
   const c = new Set([`${type}-day`]);
   if (type !== 'rest') c.add(ws === 'moved' ? 'workout-moved' : ws === 'off' ? 'workout-off' : 'workout-on');
   if (type !== 'rest' && extra.done) c.add('workout-done');
   if (extra.rough) c.add('rough-morning');
-  c.wake = extra.wake ?? null; c.weekday = extra.weekday ?? null;
+  c.wake = extra.wake ?? null; c.weekday = extra.weekday ?? null; c.date = extra.date ?? null;
   return c;
 }
 function routineRuleOn(r, conds) {
@@ -1068,6 +1114,7 @@ function routineDayItems(tpl, log, rules, conds, dayType) {
     const k = routineKey(it.title);
     if ((it.kind === 'workout' || it.stick) && noWorkout) return false;
     if (it.days && conds?.weekday && !it.days.includes(conds.weekday)) return false;
+    if (it.repeat && conds?.date && !routineRepeatOn(it.repeat, conds.date, it.days)) return false;
     if (hidden.has(k)) return false;
     return !(showable.has(k) && !shown.has(k));
   }).map((it) => {
@@ -1454,7 +1501,7 @@ function routineDaysText(days) {
 // What an item has set behind "More options", in words.
 function routineItemExtras(it) {
   const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
-  return [it?.steps?.length && n(it.steps.length, 'step'), it?.days && `${routineDaysText(it.days)} only`, it?.daily && 'in every routine',
+  return [it?.steps?.length && n(it.steps.length, 'step'), it?.days && `${routineDaysText(it.days)} only`, it?.repeat && routineRepeatText(it.repeat), it?.daily && 'in every routine',
     (it?.pair || it?.stick) && 'kept with another item', it?.lateAt && routineMin(it.lateAt) != null && `moves itself after ${routineClock(routineMin(it.lateAt))}`,
     it?.alts?.length && n(it.alts.length, 'alternative'), it?.note && 'note', it?.icon && 'own icon'].filter(Boolean);
 }
@@ -20058,7 +20105,7 @@ async function remindPlan() {
     const L = l && typeof l === 'object' ? l : {};
     const tpl = routineTplFor(state, date, L);
     const dayType = SCHEDULE[cycleDayFor(date, anchor)]?.type || 'rest';
-    const conds = routineConds(dayType, L.workout || 'on', { done: tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]), rough: checkinRough(ci, goal), wake: ci?.wake ? routineMin(ci.wake) : null, weekday: routineWeekday(date) });
+    const conds = routineConds(dayType, L.workout || 'on', { done: tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]), rough: checkinRough(ci, goal), wake: ci?.wake ? routineMin(ci.wake) : null, weekday: routineWeekday(date), date });
     const start = ci?.wake || tpl.start;
     const timed = routineTimes(routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), start, L.delays), start, L.delays);
     const [y, m, d] = date.split('-').map(Number);
@@ -20497,7 +20544,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const dayType = session?.type || 'rest';
   const ciToday = ck.map?.[date] || null;
   const workoutDoneNow = linked.workout === 'done' || tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]);
-  const conds = routineConds(dayType, L.workout || 'on', { done: workoutDoneNow, rough: checkinRough(ciToday, ck.goal), wake: ciToday?.wake ? routineMin(ciToday.wake) : null, weekday: routineWeekday(date) });
+  const conds = routineConds(dayType, L.workout || 'on', { done: workoutDoneNow, rough: checkinRough(ciToday, ck.goal), wake: ciToday?.wake ? routineMin(ciToday.wake) : null, weekday: routineWeekday(date), date });
   const items = routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), ciToday?.wake || tpl.start, L.delays);
   const ci = ck.map?.[date] || null;
   // Before you're up (no check-in, and earlier than the wake time), now sits above Wake up.
@@ -20734,6 +20781,19 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
       {fired.length > 0 && (
         <div className="mb-3 rounded-lg border border-sky-400/40 bg-sky-400/5 px-3 py-2 text-[12px] text-stone-200 space-y-1" data-day-fired>
           {fired.map((r) => <div key={r.id} className="flex gap-1.5 leading-snug"><Wand2 size={12} className="text-sky-300 shrink-0 mt-0.5" /><span>{r.do === 'note' ? r.text : routineRuleText(r)}</span></div>)}
+        </div>
+      )}
+
+      {isToday && routineTodosDueOn(todos, date).length > 0 && (
+        <div className="mb-3 rounded-lg border border-stone-800 px-3 py-1.5" data-day-due>
+          <div className="text-[11px] text-stone-500">Due today</div>
+          {routineTodosDueOn(todos, date).map((t) => (
+            <button key={t.id} onClick={() => tickTodo(t.id, date)} role="checkbox" aria-checked={false} aria-label={`Tick off ${t.text}`} data-day-due-item={t.id} className="w-full flex items-center gap-2 py-1.5 text-left">
+              <span className="w-4 h-4 rounded-full border-2 border-stone-600 shrink-0" />
+              <span className="flex-1 min-w-0 truncate text-[13px] text-stone-200">{t.text}</span>
+              <span className="mono text-[10px] text-stone-500 shrink-0">{todoRepeatText(t.repeat)}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -21363,6 +21423,61 @@ const TODO_DUE_TONE = { over: 'text-rose-300 border-rose-400/50', soon: 'text-am
 const todoAreaRgb = (color) => (ROUTINE_COLORS.find(([k]) => k === color) || ROUTINE_COLORS[0])[1];
 const todoList = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
 const TODO_WHERE_ICON = { phone: IcPhone, computer: IcLaptop, errand: IcCar, home: IcHome };
+// Which days an item shows, and whether it skips weeks or comes monthly.
+// usedDays: weekdays this routine is used on (null for an item that is in every routine).
+function DayItemDays({ it, edit, usedDays }) {
+  const r = it.repeat, weekly = r?.unit === 'week';
+  const shown = it.days || (weekly ? [routineIsoDay(r.anchor)] : null); // null: any day
+  const key = !r ? '' : `${r.n}:${r.unit}${r.first ? ':first' : ''}`;
+  const set = (v) => edit((x) => {
+    if (!v) { delete x.repeat; if (x.days?.length === 7) delete x.days; return; }
+    const [n, unit, first] = v.split(':');
+    let anchor = x.repeat?.anchor;
+    if (!anchor) { // the next day it would show anyway
+      anchor = today();
+      for (let i = 0; i < 7; i++) { const d = addDays(today(), i), wd = routineIsoDay(d); if ((!x.days || x.days.includes(wd)) && (!usedDays?.length || usedDays.includes(wd))) { anchor = d; break; } }
+    }
+    x.repeat = { n: Number(n), unit, anchor, ...(first ? { first: true } : {}) };
+    if (unit === 'month' && x.days?.length === 7) delete x.days;
+  });
+  const toggle = (d) => edit((x) => {
+    const cur = new Set(shown || [1, 2, 3, 4, 5, 6, 7]); if (cur.has(d)) cur.delete(d); else cur.add(d);
+    const nd = routineDaysClean([...cur]);
+    if (!nd.length || (nd.length === 7 && !weekly)) delete x.days; else x.days = nd;
+  });
+  const wdName = ROUTINE_DAY_NAMES[routineIsoDay(r?.anchor || today()) - 1];
+  const dates = r ? routineRepeatDates(it, today(), 3) : [];
+  const missed = usedDays ? dates.filter((d) => !usedDays.includes(routineIsoDay(d))) : [];
+  const opts = [['', 'Every week'], ['2:week', 'Every 2 weeks'], ['1:month', 'Monthly, same date'], ['1:month:first', `Monthly, first ${wdName}`]];
+  return (
+    <div className="space-y-2.5">
+      <div data-day-item-days>
+        <span className={DAY_LABEL}>Days {shown ? '' : r ? '(any day)' : '(every day)'}</span>
+        <div className="grid grid-cols-7 gap-1">{ROUTINE_DAYS.map((d, di) => { const on = !shown || shown.includes(di + 1); return (
+          <button key={d} onClick={() => toggle(di + 1)} aria-pressed={on} data-day-item-day={di + 1}
+            className={`text-[12px] py-1.5 rounded-md border ${on ? (shown ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-600 text-stone-200') : 'border-stone-800 text-stone-600'}`}>{d}</button>
+        ); })}</div>
+      </div>
+      <div data-day-item-repeat>
+        <span className={DAY_LABEL}>Repeats</span>
+        <select value={key} onChange={(e) => set(e.target.value)} aria-label="Repeats" data-day-item-repeat-pick className={`${DAY_FIELD} text-[13px]`}>
+          {opts.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          {!opts.some(([k]) => k === key) && <option value={key}>{routineRepeatText(r)}</option>}
+        </select>
+        {r && (
+          <div className="mt-2 space-y-1.5">
+            <label className="flex items-center gap-2 text-[12px] text-stone-400">Counting from
+              <input type="date" value={r.anchor} onChange={(e) => { const v = e.target.value; edit((x) => { const c = routineRepeatClean({ ...x.repeat, anchor: v }); if (c) x.repeat = c; }); }} aria-label="Counting from" data-day-item-repeat-anchor className={`${DAY_FIELD_FIT} text-[13px] py-1`} />
+            </label>
+            <div className="text-[12px] text-stone-300" data-day-item-repeat-next>{dates.length ? `Next: ${dates.map(fmtDateLong).join(' · ')}` : 'No dates match. Check the days above.'}</div>
+            {missed.length > 0 && <div className="text-[11px] text-rose-300 leading-snug" data-day-item-repeat-missed>This routine isn't used on {[...new Set(missed.map((d) => ROUTINE_DAY_NAMES[routineIsoDay(d) - 1]))].join(' or ')}, so it won't show on {missed.map(fmtDateLong).join(', ')}. Extras → "Put it in every routine" fixes that.</div>}
+            <div className="text-[11px] text-stone-500 leading-snug">If you skip it or don't tick it, it doesn't carry over. It comes back on the next date.</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 const todoRepeatText = (r) => (r ? (r.n === 1 ? { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' }[r.unit] : `every ${r.n} ${r.unit}s`) : '');
 const todoMoney = (v) => `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 // Chips to pick an area, a place, a length, a when and a star. Used when adding and editing.
@@ -22325,7 +22440,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                   ) : (
                   <button onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen} className="flex-1 min-w-0 text-left py-2">
                     <span className="flex items-baseline gap-2"><span className="mono text-[11px] text-stone-500 w-[52px] shrink-0 flex items-center gap-0.5">{it.lock && !arrange && <Lock size={9} className="shrink-0" />}{routineClock(x.start)}</span><span className={`text-[14px] truncate ${it.title ? 'text-stone-100' : 'text-stone-600'}`}>{it.title || 'Name this'}</span></span>
-                    <span className="flex items-center gap-1.5 pl-[60px] text-[11px] text-stone-500 mt-0.5 min-w-0"><Icon size={11} className="shrink-0" style={{ color: `rgb(${lk.color})` }} /><span className="truncate">{it.mins ? `until ${routineClock(x.end)} · ` : ''}{routineSpan(it.mins)}{lk.type ? ` · ${lk.type}` : ''}{it.block ? ' · holds its time' : ''}{it.days ? ` · ${it.days.map((d) => ROUTINE_DAYS[d - 1]).join(' ')}` : ''}{it.steps?.length ? ` · ${it.steps.length} step${it.steps.length === 1 ? '' : 's'}` : ''}{it.daily ? ' · every day' : ''}{it.pair ? ` · ${it.pair.side} ${tpl.items.find((y) => y.id === it.pair.id)?.title || '?'}` : ''}{it.stick ? ` · ${it.stick} workout` : ''}{it.alts?.length ? ` · ${it.alts.length} alternative${it.alts.length === 1 ? '' : 's'}` : ''}{x.clash ? ` · overlaps ${routineSpan(x.clash)}` : ''}</span></span>
+                    <span className="flex items-center gap-1.5 pl-[60px] text-[11px] text-stone-500 mt-0.5 min-w-0"><Icon size={11} className="shrink-0" style={{ color: `rgb(${lk.color})` }} /><span className="truncate">{it.mins ? `until ${routineClock(x.end)} · ` : ''}{routineSpan(it.mins)}{lk.type ? ` · ${lk.type}` : ''}{it.block ? ' · holds its time' : ''}{it.days ? ` · ${it.days.map((d) => ROUTINE_DAYS[d - 1]).join(' ')}` : ''}{it.repeat ? ` · ${routineRepeatText(it.repeat)}` : ''}{it.steps?.length ? ` · ${it.steps.length} step${it.steps.length === 1 ? '' : 's'}` : ''}{it.daily ? ' · every day' : ''}{it.pair ? ` · ${it.pair.side} ${tpl.items.find((y) => y.id === it.pair.id)?.title || '?'}` : ''}{it.stick ? ` · ${it.stick} workout` : ''}{it.alts?.length ? ` · ${it.alts.length} alternative${it.alts.length === 1 ? '' : 's'}` : ''}{x.clash ? ` · overlaps ${routineSpan(x.clash)}` : ''}</span></span>
                   </button>
                   )}
                   {isDiv && !arrange && <button onClick={() => setOpen(isOpen ? null : it.id)} aria-label="Rename or remove this heading" aria-expanded={isOpen} data-day-part-edit className="shrink-0 p-1.5 text-stone-500"><Pencil size={13} /></button>}
@@ -22377,14 +22492,8 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                         <select value={it.slot || ''} onChange={(e) => editT((t) => { const r = t.items.find((y) => y.id === it.id); if (!r) return; const prev = ROUTINE_MEAL_TIMES[r.slot]; r.slot = e.target.value; const mt = ROUTINE_MEAL_TIMES[r.slot]; if (mt && (!r.lock || (prev && r.at === prev[2]))) t.items = routineMoveTo(t.items, t.start, r.id, mt[2]); })} data-day-item-slot className={`${DAY_FIELD} text-[13px]`}>{ROUTINE_MEALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
                         {/^snack_[3-6]$/.test(it.slot || '') && <span className="block text-[11px] text-stone-500 mt-1 leading-snug">Snacks 3 to 6 only get food on days you add them on the Food tab (Add a snack).</span>}</label>
                     )}
-                    <div data-day-item-days>
-                      <span className={DAY_LABEL}>Days {it.days ? '' : '(every day)'}</span>
-                      <div className="grid grid-cols-7 gap-1">{ROUTINE_DAYS.map((d, di) => { const on = !it.days || it.days.includes(di + 1); return (
-                        <button key={d} onClick={() => editItem(it.id, (r) => { const cur = new Set(r.days || [1, 2, 3, 4, 5, 6, 7]); if (cur.has(di + 1)) cur.delete(di + 1); else cur.add(di + 1); const nd = routineDaysClean([...cur]); if (!nd.length || nd.length === 7) delete r.days; else r.days = nd; })} aria-pressed={on} data-day-item-day={di + 1}
-                          className={`text-[12px] py-1.5 rounded-md border ${on ? (it.days ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-600 text-stone-200') : 'border-stone-800 text-stone-600'}`}>{d}</button>
-                      ); })}</div>
-                    </div>
-                    {(() => { const extras = routineItemExtras({ ...it, days: undefined, icon: undefined }); const more = moreFor === it.id; return (
+                    <DayItemDays it={it} edit={(fn) => editItem(it.id, fn)} usedDays={it.daily ? null : tplDays(tpl.id)} />
+                    {(() => { const extras = routineItemExtras({ ...it, days: undefined, repeat: undefined, icon: undefined }); const more = moreFor === it.id; return (
                     <button onClick={() => setMoreFor(more ? null : it.id)} aria-expanded={more} data-day-item-more className="w-full flex items-center justify-between gap-2 text-left rounded-lg border border-stone-800 px-3 py-2">
                       <span className="min-w-0"><span className="block text-[13px] text-stone-200">Extras</span><span className="block text-[11px] text-stone-500 truncate" data-day-item-more-sum>{extras.length ? extras.join(' · ') : 'Kind, checklist, backup plan, note. All optional.'}</span></span>
                       <ChevronDown size={14} className={`text-stone-600 shrink-0 transition-transform ${more ? 'rotate-180' : ''}`} />
