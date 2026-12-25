@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed
+} from 'lucide-react';
 import mammoth from 'mammoth';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
@@ -37386,7 +37387,280 @@ function suggestGapFoods(left, { foods = [], meals = [], history = [], pantry = 
   };
 }
 
+// >>> EATING OUT
+// Your saved restaurant orders, tagged for cut and bulk. Pure; lifted by tests/eating-out.test.mjs.
+// These thresholds are this app's own rules of thumb, not science.
+const EATOUT_RULES = { cutKcal: 0.35, protein: 40, cutProteinShare: 0.30, bulkKcal: 0.25, bulkFatShare: 0.35, addOn: 300, cutGap: 500, bulkGap: 250 };
+const EATOUT_TAGS = { cut: 'Cut', bulk: 'Bulk', both: 'Cut + bulk', treat: 'Treat' };
+const EATOUT_SPREAD = { high: 0, medium: 0.12, low: 0.25 }; // same as the meal estimate
+const EATOUT_MODS = {
+  bulk: ['Double protein', 'Add rice', 'Add beans', 'Add a tortilla or bread', 'Add avocado', 'Larger size'],
+  cut: ['Light rice', 'No rice, extra greens', 'Sauce on the side', 'No cheese or sour cream', 'Double protein', 'Grilled, not fried'],
+};
+// Lift-day calories for a cut and a bulk. The phase you're in uses your real target; the other one is
+// worked out from maintenance.
+function eatoutTargets(liftCal, phase, maint) {
+  const lift = Number(liftCal) > 0 ? Number(liftCal) : 2500, R = EATOUT_RULES;
+  const m = Number(maint) > 0 ? Number(maint) : phase === 'cut' ? lift + R.cutGap : phase === 'bulk' ? lift - R.bulkGap : lift;
+  return { cut: Math.round(phase === 'cut' ? lift : m - R.cutGap), bulk: Math.round(phase === 'bulk' ? lift : m + R.bulkGap) };
+}
+function eatoutAutoTag(o, t) {
+  const R = EATOUT_RULES, cal = Number(o?.cal) || 0, p = Number(o?.protein) || 0, f = Number(o?.fat) || 0;
+  if (!(cal > 0) || p < R.protein) return 'treat';
+  const cut = cal <= t.cut * R.cutKcal && p * 4 >= cal * R.cutProteinShare, lean = f * 9 <= cal * R.bulkFatShare;
+  if (cut) return lean && cal + R.addOn >= t.bulk * R.bulkKcal ? 'both' : 'cut';
+  return lean && cal >= t.bulk * R.bulkKcal ? 'bulk' : 'treat';
+}
+function eatoutTag(o, t) { return o?.tagAuto === false && EATOUT_TAGS[o.tag] ? o.tag : eatoutAutoTag(o, t); }
+function eatoutWhy(o, t) {
+  const cal = Math.round(Number(o.cal) || 0), p = Math.round(Number(o.protein) || 0);
+  return `${EATOUT_TAGS[eatoutTag(o, t)]} · ${cal} kcal, ${p} g protein (${cal > 0 ? Math.round(p * 400 / cal) : 0}% of kcal)`;
+}
+function eatoutShows(tag, filter) { return filter === 'all' || tag === filter || (tag === 'both' && (filter === 'cut' || filter === 'bulk')); }
+function eatoutFilterFor(phase) { return phase === 'cut' || phase === 'bulk' ? phase : 'all'; }
+function eatoutRange(o) {
+  const v = o?.source === 'ai' ? EATOUT_SPREAD[o.confidence] ?? 0.25 : 0;
+  return v ? { cal: [Math.round(o.cal * (1 - v)), Math.round(o.cal * (1 + v))], protein: [Math.round(o.protein * (1 - v)), Math.round(o.protein * (1 + v))] } : null;
+}
+// "Chipotle Mexican Grill" and "chipotle" are the same place.
+const EATOUT_FILLER = new Set(['the', 'restaurant', 'restaurants', 'grill', 'mexican', 'cafe', 'kitchen', 'co', 'inc', 'and', 'of', 'house', 'bar', 'pizzeria', 'fast', 'food']);
+function eatoutWords(v) {
+  const all = String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’.]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  const main = all.filter((w) => !EATOUT_FILLER.has(w));
+  return main.length ? main : all;
+}
+function eatoutNear(a, b) { // one letter wrong, missing, extra or swapped
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+function eatoutSamePlace(a, b) {
+  const x = eatoutWords(a), y = eatoutWords(b);
+  return x.length > 0 && x.length === y.length && x.every((w, i) => eatoutNear(w, y[i]));
+}
+function eatoutMatch(query, o) {
+  const q = eatoutWords(query); if (!q.length) return true;
+  const words = [...eatoutWords(o.restaurant), ...eatoutWords(o.name), ...eatoutWords(o.order)];
+  return q.every((w) => words.some((x) => x.startsWith(w) || eatoutNear(w, x)));
+}
+function eatoutPlaces(orders) {
+  const out = [];
+  for (const o of orders) { const hit = out.find((p) => eatoutSamePlace(p.name, o.restaurant)); if (hit) hit.n++; else out.push({ name: o.restaurant, n: 1 }); }
+  return out.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+}
+// Closest to what's left first. Protein counts most, and going over costs double.
+function eatoutRank(orders, left) {
+  const W = { protein: [3, 4], fat: [1.5, 9], carbs: [1, 4], cal: [1, 1] };
+  const score = (o) => Object.entries(W).reduce((t, [k, [w, kc]]) => { const d = (Number(o[k]) || 0) - Math.max(0, Number(left[k]) || 0); return t + w * kc * (d > 0 ? (k === 'protein' ? 0.5 : 2) * d : -d); }, 0);
+  return orders.map((o) => ({ o, score: score(o) })).sort((a, b) => a.score - b.score).map((x) => x.o);
+}
+function eatoutClean(d) {
+  const n = (v) => Math.max(0, Math.round(parseFloat(v) || 0)), price = parseFloat(d.price);
+  const out = { id: d.id, restaurant: String(d.restaurant || '').trim(), name: String(d.name || '').trim(), order: String(d.order || '').trim(), cal: n(d.cal), protein: n(d.protein), carbs: n(d.carbs), fat: n(d.fat), source: ['official', 'label-photo', 'ai'].includes(d.source) ? d.source : 'ai', tag: d.tag, tagAuto: d.tagAuto !== false };
+  if (!out.name) out.name = out.order.split(/[,\n]/)[0].slice(0, 60);
+  if (d.micros) out.micros = d.micros;
+  if (out.source === 'ai') out.confidence = ['high', 'medium', 'low'].includes(d.confidence) ? d.confidence : 'low';
+  if (price > 0) out.price = Math.round(price * 100) / 100;
+  if (d.pairId) out.pairId = d.pairId;
+  if (String(d.notes || '').trim()) out.notes = String(d.notes).trim();
+  return out;
+}
+// What an estimate reply says about where its numbers came from.
+function eatoutSource(data, mode) {
+  if (mode === 'restaurant' && data.confidence === 'high') return { source: 'official' };
+  if (mode === 'photo' && (data.label || data.confidence === 'high')) return { source: 'label-photo' };
+  return { source: 'ai', confidence: data.confidence === 'high' ? 'medium' : data.confidence || 'low' };
+}
+// <<< EATING OUT
+const _eatoutL = new Set();
+function useEatoutOrders() {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    let on = true;
+    const load = async () => { const ks = await storage.list('restaurantOrder:'); const v = (await Promise.all(ks.map((k) => storage.get(k)))).filter((o) => o?.id); if (on) setList(v.sort((a, b) => a.restaurant.localeCompare(b.restaurant) || a.name.localeCompare(b.name))); };
+    load(); _eatoutL.add(load);
+    return () => { on = false; _eatoutL.delete(load); };
+  }, []);
+  return list;
+}
+async function eatoutSave(o) { await storage.set(`restaurantOrder:${o.id}`, o); _eatoutL.forEach((f) => f()); }
+async function eatoutDelete(id) { await storage.delete(`restaurantOrder:${id}`); _eatoutL.forEach((f) => f()); }
+function useEatoutTargets() {
+  const goals = useGoals();
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    let on = true;
+    const load = () => Promise.all([storage.get('training:phase'), loadMaintenance().catch(() => null)]).then(([p, m]) => { if (on) setInfo({ phase: p || 'recomp', maint: m?.cal }); });
+    load();
+    const h = (e) => { if (e.detail === 'training:phase' || String(e.detail).startsWith('body:')) load(); };
+    window.addEventListener('sft:write', h);
+    return () => { on = false; window.removeEventListener('sft:write', h); };
+  }, []);
+  return useMemo(() => (info ? { ...eatoutTargets(goals?.macros?.lift?.cal, info.phase, info.maint), phase: info.phase } : null), [info, goals]);
+}
+// A saved order as something Food can log. A price goes in as its cost.
+function eatoutItem(o) { return { id: `restaurantOrder:${o.id}`, name: `${o.name} (${o.restaurant})`, cal: o.cal, protein: o.protein, carbs: o.carbs, fat: o.fat, ...(o.micros ? { micros: o.micros } : {}), ...(o.price ? { costPerServing: o.price } : {}) }; }
+const EATOUT_TAG_CLS = { cut: 'bg-sky-400/15 text-sky-300', bulk: 'bg-emerald-400/15 text-emerald-300', both: 'bg-sky-400/15 text-sky-300', treat: 'bg-rose-400/15 text-rose-300' };
+
+function EatoutForm({ start, targets, onDone, onCancel }) {
+  const [d, setD] = useState({ restaurant: '', name: '', order: '', cal: '', protein: '', carbs: '', fat: '', price: '', notes: '', source: 'official', tagAuto: true, ...start });
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [found, setFound] = useState(null); // { note, sources }
+  const fileRef = useRef(null);
+  const set = (p) => setD((x) => ({ ...x, ...p }));
+  const field = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm text-stone-100';
+  const label = 'block text-[11px] text-stone-500 mb-1';
+  const take = (data, mode) => {
+    if (data.note === 'not a meal' || !(data.cal > 0)) throw new Error('No order found in that. Name the restaurant and what you get.');
+    setD((x) => ({ ...x, restaurant: x.restaurant || data.restaurant || '', name: x.name || data.name || '', order: x.order || (data.items || []).map((i) => i.name).join(', '), cal: data.cal, protein: data.protein, carbs: data.carbs, fat: data.fat, micros: cleanMicros(data.micros) || undefined, confidence: undefined, ...eatoutSource(data, mode) }));
+    setFound({ note: data.note || '', sources: (data.sources || []).filter((x) => /^https?:\/\//.test(x?.url || '')) });
+  };
+  const run = async (which, fn) => { setBusy(which); setErr(''); setFound(null); try { await fn(); } catch (e) { setErr(e.message || 'That did not work. Try again.'); } setBusy(''); };
+  const lookup = () => run('text', async () => take(await apiJson('/api/estimate-meal', { mode: 'restaurant', text: `${d.restaurant ? `${d.restaurant}: ` : ''}${d.order}`.slice(0, 3000) }), 'restaurant'));
+  const photo = (f) => f && run('photo', async () => { const url = await compressImageFile(f, { maxDim: 1600, quality: 0.8 }); take(await apiJson('/api/estimate-meal', { base64: url.split(',')[1], mimeType: 'image/jpeg', text: `This is a screenshot of a restaurant's nutrition calculator, order or receipt. If it shows nutrition totals, read those exact numbers.${d.restaurant ? ` Restaurant: ${d.restaurant}.` : ''}${d.order ? ` Order: ${d.order}` : ''}` }), 'photo'); });
+  const draft = eatoutClean(d), range = eatoutRange(draft), ok = draft.restaurant && draft.name && draft.cal > 0;
+  const save = async () => {
+    const id = d.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const o = eatoutClean({ ...d, id }); o.tag = eatoutTag(o, targets);
+    if (d.pairOf) { o.pairId = d.pairOf.pairId || `p${id}`; if (!d.pairOf.pairId) await eatoutSave({ ...d.pairOf, pairId: o.pairId }); }
+    await eatoutSave(o); onDone(o);
+  };
+  return (
+    <div className="space-y-3" data-eatout-form>
+      <div className="flex items-center justify-between"><div className="text-[14px] font-semibold text-stone-100">{d.id ? 'Edit order' : d.pairOf ? `${d.version === 'bulk' ? 'Bulk' : 'Cut'} version of ${d.pairOf.name}` : 'Add an order'}</div><button onClick={onCancel} aria-label="Close" className="p-1 text-stone-500"><X size={16} /></button></div>
+      <label className="block"><span className={label}>Restaurant</span><input value={d.restaurant} onChange={(e) => set({ restaurant: e.target.value })} placeholder="Chipotle" data-eatout-field="restaurant" className={field} /></label>
+      <label className="block"><span className={label}>Your exact order, with changes</span><textarea rows={3} value={d.order} onChange={(e) => set({ order: e.target.value })} placeholder="Chicken bowl, double chicken, light white rice, black beans, no cheese" data-eatout-field="order" className={field} /></label>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" data-eatout-file onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; photo(f); }} />
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={lookup} disabled={!!busy || !d.order.trim()} data-eatout-lookup className="rounded-lg bg-sky-400 text-stone-950 font-semibold py-2.5 text-[12px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy === 'text' ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Look up numbers</button>
+        <button onClick={() => fileRef.current?.click()} disabled={!!busy} data-eatout-photo className="rounded-lg border border-stone-700 text-stone-200 py-2.5 text-[12px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy === 'photo' ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />} Use a screenshot</button>
+      </div>
+      <div className="text-[11px] text-stone-500 leading-snug">A screenshot can be the chain's nutrition calculator or a receipt. Or type the numbers in below.</div>
+      {err && <div className="text-[12px] text-rose-300 leading-snug" data-eatout-error>{err}</div>}
+      <label className="block"><span className={label}>Short name</span><input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Double chicken bowl" data-eatout-field="name" className={field} /></label>
+      <div className="grid grid-cols-4 gap-2">{[['cal', 'Calories'], ['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']].map(([k, l]) => <label key={k} className="block"><span className={label}>{l}</span><input type="number" inputMode="numeric" value={d[k]} onChange={(e) => set({ [k]: e.target.value })} data-eatout-field={k} className={`${field} mono px-2`} /></label>)}</div>
+      <label className="block"><span className={label}>Where the numbers come from</span><select value={d.source} onChange={(e) => set({ source: e.target.value })} data-eatout-source className={field}><option value="official">The restaurant's published numbers</option><option value="label-photo">A screenshot or nutrition panel</option><option value="ai">AI estimate</option></select></label>
+      {range && <div className="text-[12px] text-stone-300 leading-snug" data-eatout-range>AI estimate, {draft.confidence} confidence. Likely {range.cal[0]}–{range.cal[1]} kcal and {range.protein[0]}–{range.protein[1]} g protein.</div>}
+      {found?.note && <div className="text-[11px] text-stone-500">{found.note}</div>}
+      {found?.sources?.length > 0 && <div className="text-[11px] text-stone-500">From {found.sources.slice(0, 3).map((x, i) => <a key={i} href={x.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 mr-2">{x.host || 'source'}</a>)}</div>}
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block"><span className={label}>Tag</span><select value={d.tagAuto ? 'auto' : d.tag} onChange={(e) => set(e.target.value === 'auto' ? { tagAuto: true } : { tagAuto: false, tag: e.target.value })} data-eatout-tag-pick className={field}><option value="auto">Auto{draft.cal > 0 ? `: ${EATOUT_TAGS[eatoutAutoTag(draft, targets)]}` : ''}</option>{Object.entries(EATOUT_TAGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="block"><span className={label}>Price (optional)</span><input type="number" inputMode="decimal" value={d.price || ''} onChange={(e) => set({ price: e.target.value })} data-eatout-field="price" className={`${field} mono`} /></label>
+      </div>
+      <label className="block"><span className={label}>Notes (optional)</span><input value={d.notes || ''} onChange={(e) => set({ notes: e.target.value })} data-eatout-field="notes" className={field} /></label>
+      <button onClick={save} disabled={!ok || !!busy} data-eatout-save className="w-full rounded-lg bg-amber-400 text-stone-950 font-semibold py-3 text-[14px] disabled:opacity-40">{ok ? 'Save order' : 'Add a restaurant, a name and calories'}</button>
+    </div>
+  );
+}
+// Pick what changes, then have it worked out again. Nothing is saved until you approve it in the form.
+function EatoutVersion({ order, kind, onReady, onCancel }) {
+  const [mods, setMods] = useState([]);
+  const [extra, setExtra] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const changes = [...mods, extra.trim()].filter(Boolean);
+  const go = async () => {
+    setBusy(true); setErr('');
+    try {
+      const official = order.source === 'official';
+      const data = await apiJson('/api/estimate-meal', official
+        ? { mode: 'restaurant', text: `${order.restaurant}: ${order.order || order.name}. With these changes: ${changes.join(', ')}` }
+        : { text: `${order.restaurant}: ${order.order || order.name}. That order is ${order.cal} kcal, ${order.protein} g protein, ${order.carbs} g carbs, ${order.fat} g fat; treat those numbers as fact. Estimate the whole order again with these changes: ${changes.join(', ')}` });
+      if (!(data.cal > 0)) throw new Error('Could not work that out. Try fewer changes.');
+      onReady({ restaurant: order.restaurant, name: `${order.name} (${kind})`, order: `${order.order || order.name}; ${changes.join(', ').toLowerCase()}`, cal: data.cal, protein: data.protein, carbs: data.carbs, fat: data.fat, micros: cleanMicros(data.micros) || undefined, ...eatoutSource(data, official ? 'restaurant' : 'text'), tagAuto: true, pairOf: order, version: kind });
+    } catch (e) { setErr(e.message); setBusy(false); }
+  };
+  return (
+    <div data-eatout-version={kind}>
+      <div className="flex items-center justify-between"><div className="text-[14px] font-semibold text-stone-100">Make a {kind} version</div><button onClick={onCancel} aria-label="Close" className="p-1 text-stone-500"><X size={16} /></button></div>
+      <div className="text-[12px] text-stone-500 mt-0.5">{order.name}, {order.restaurant}. What changes?</div>
+      <div className="flex flex-wrap gap-1.5 mt-2.5">{EATOUT_MODS[kind].map((m) => { const on = mods.includes(m); return <button key={m} aria-pressed={on} onClick={() => setMods(on ? mods.filter((x) => x !== m) : [...mods, m])} data-eatout-mod={m} className={`text-[12px] rounded-full border px-3 py-1.5 ${on ? 'bg-sky-400/15 border-sky-400 text-sky-200' : 'border-stone-700 text-stone-300'}`}>{m}</button>; })}</div>
+      <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Something else" className="mt-2.5 w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm" />
+      {err && <div className="text-[12px] text-rose-300 mt-2">{err}</div>}
+      <button onClick={go} disabled={busy || !changes.length} data-eatout-version-go className="mt-3 w-full rounded-lg bg-sky-400 text-stone-950 font-semibold py-2.5 text-[13px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy && <Loader2 size={13} className="animate-spin" />} Work out the numbers</button>
+      <div className="text-[11px] text-stone-500 mt-1.5">You check them before anything is saved.</div>
+    </div>
+  );
+}
+function EatingOutPanel({ onLog, tree, date }) {
+  const orders = useEatoutOrders();
+  const targets = useEatoutTargets();
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState(null); // { form } | { version, order }
+  const [filter, setFilter] = useState(null);
+  const [place, setPlace] = useState('');
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(null);
+  const [servings, setServings] = useState(1);
+  const [slot, setSlot] = useState(null);
+  const [logged, setLogged] = useState(null);
+  const [del, setDel] = useState(null);
+  const [rules, setRules] = useState(false);
+  // Keep the saved tag in step when your targets move.
+  useEffect(() => { if (targets && orders) for (const o of orders) { const t = eatoutTag(o, targets); if (o.tagAuto && o.tag !== t) eatoutSave({ ...o, tag: t }); } }, [targets, orders]);
+  if (!orders || !targets) return null;
+  const f = filter || eatoutFilterFor(targets.phase);
+  const base = orders.filter((o) => eatoutMatch(q, o) && (!place || eatoutSamePlace(place, o.restaurant)));
+  const shown = base.filter((o) => eatoutShows(eatoutTag(o, targets), f));
+  const places = eatoutPlaces(orders);
+  const defSlot = tree ? mealClaimSitting(tree.done, Date.now()) || tree.next || 'none' : 'none';
+  const pick = (o) => { setSel(sel === o.id ? null : o.id); setServings(1); setSlot(null); setDel(null); };
+  const chip = (on) => `text-[12px] rounded-full border px-3 py-1.5 shrink-0 ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-700 text-stone-300'}`;
+  if (!open) return <button onClick={() => setOpen(true)} data-eatout-open className="w-full flex items-center justify-center gap-2 py-2.5 mb-4 -mt-2 rounded-lg border border-stone-700 text-stone-200 text-[13px]"><UtensilsCrossed size={14} /> Eating out{orders.length ? ` · ${orders.length} order${orders.length === 1 ? '' : 's'}` : ''}</button>;
+  return (
+    <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-eatout>
+      {mode?.form ? <EatoutForm start={mode.form} targets={targets} onCancel={() => setMode(null)} onDone={(o) => { setMode(null); setSel(o.id); if (!eatoutShows(eatoutTag(o, targets), f)) setFilter('all'); }} />
+      : mode?.version ? <EatoutVersion order={mode.order} kind={mode.version} onCancel={() => setMode(null)} onReady={(form) => setMode({ form })} />
+      : <>
+        <div className="flex items-center justify-between mb-2"><div className="text-[15px] font-semibold text-stone-100">Eating out</div><button onClick={() => setOpen(false)} aria-label="Close" className="p-1 text-stone-500"><X size={16} /></button></div>
+        {orders.length === 0 ? (
+          <div className="text-center py-3" data-eatout-empty><div className="text-[13px] text-stone-400 leading-snug mb-3">Save the orders you actually get, with their macros, and log them in one tap.</div><button onClick={() => setMode({ form: {} })} data-eatout-add className="rounded-lg bg-amber-400 text-stone-950 font-semibold px-4 py-2.5 text-[13px]">Add your first go-to order</button></div>
+        ) : <>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a restaurant or order" data-eatout-search className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-2 text-sm" />
+          <div className="flex gap-1.5 mt-2 overflow-x-auto" data-eatout-filters>{[['cut', 'Cut'], ['bulk', 'Bulk'], ['treat', 'Treat'], ['all', 'Show all']].map(([k, l]) => <button key={k} onClick={() => setFilter(k)} aria-pressed={f === k} data-eatout-filter={k} className={chip(f === k)}>{l}</button>)}</div>
+          {places.length > 1 && <select value={place} onChange={(e) => setPlace(e.target.value)} aria-label="Restaurant" data-eatout-place className="mt-2 w-full bg-stone-950 border border-stone-800 rounded-lg px-2.5 py-2 text-[13px]"><option value="">Every restaurant</option>{places.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.n})</option>)}</select>}
+          <div className="mt-3 space-y-2">
+            {shown.length === 0 && <div className="text-[12px] text-stone-500 text-center py-3">Nothing here matches. {f !== 'all' && base.length > 0 && <button onClick={() => setFilter('all')} className="underline underline-offset-2 text-stone-300">Show all {base.length}</button>}</div>}
+            {shown.map((o) => { const tag = eatoutTag(o, targets), isSel = sel === o.id, pair = o.pairId && orders.find((x) => x.id !== o.id && x.pairId === o.pairId), range = eatoutRange(o); return (
+              <div key={o.id} className="rounded-lg bg-stone-800 px-3 py-2.5" data-eatout-order={o.id}>
+                <button onClick={() => pick(o)} aria-expanded={isSel} className="w-full text-left">
+                  <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block text-[14px] text-stone-100 leading-snug">{o.name}</span><span className="block text-[11px] text-stone-500">{o.restaurant}{o.price ? ` · $${o.price.toFixed(2)}` : ''}</span></span><span className={`text-[11px] rounded-full px-2 py-0.5 shrink-0 ${EATOUT_TAG_CLS[tag]}`} data-eatout-tag={tag}>{EATOUT_TAGS[tag]}</span></div>
+                  <div className="text-[12px] text-stone-400 mt-1" data-eatout-why>{eatoutWhy(o, targets)}{o.tagAuto ? '' : ' · your tag'}</div>
+                </button>
+                {isSel && <div className="mt-2 pt-2 border-t border-stone-700 space-y-2.5">
+                  {o.order && <div className="text-[12px] text-stone-300 leading-snug">{o.order}</div>}
+                  <div className="text-[11px] text-stone-500">{o.carbs} g carbs · {o.fat} g fat · {o.source === 'official' ? 'published numbers' : o.source === 'label-photo' ? 'from a screenshot' : `AI estimate, ${o.confidence} confidence${range ? `, likely ${range.cal[0]}–${range.cal[1]} kcal` : ''}`}</div>
+                  {o.notes && <div className="text-[11px] text-stone-400">{o.notes}</div>}
+                  {tree && <label className="flex items-center gap-2 text-[12px] text-stone-400">Counts as<select value={slot || defSlot} onChange={(e) => setSlot(e.target.value)} data-eatout-slot className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-md px-2 py-1.5 text-[13px] text-stone-100">{tree.slots.map((sl) => <option key={sl} value={sl}>{MEAL_SLOT_LABELS[sl]}{sl === tree.next ? ' · next' : ''}</option>)}<option value="none">Not a meal</option></select></label>}
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center rounded-lg border border-stone-700"><button onClick={() => setServings(Math.max(0.5, servings - 0.5))} aria-label="Fewer servings" className="px-3 py-2"><Minus size={13} /></button><span className="mono text-[13px] w-8 text-center" data-eatout-servings>{servings}</span><button onClick={() => setServings(servings + 0.5)} aria-label="More servings" className="px-3 py-2"><Plus size={13} /></button></div>
+                    <button onClick={() => { MEAL_PIN = tree ? ((slot || defSlot) === 'none' ? { date, none: true, at: Date.now() } : { date, slot: slot || defSlot, at: Date.now() }) : null; onLog([{ item: eatoutItem(o), servings }]); setLogged(o.id); setTimeout(() => setLogged(null), 1500); }} disabled={logged === o.id} data-eatout-log className={`flex-1 rounded-lg font-semibold py-2 text-[13px] text-stone-950 ${logged === o.id ? 'bg-emerald-400' : 'bg-amber-400'}`}>{logged === o.id ? 'Logged' : `Log this · ${Math.round(o.cal * servings)} kcal`}</button>
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-stone-400">
+                    {pair && <button onClick={() => { setFilter('all'); setSel(pair.id); setServings(1); }} data-eatout-pair className="underline underline-offset-2 text-sky-300">See {pair.name}</button>}
+                    {tag !== 'bulk' && <button onClick={() => setMode({ version: 'bulk', order: o })} data-eatout-make="bulk" className="underline underline-offset-2">Make a bulk version</button>}
+                    {tag !== 'cut' && <button onClick={() => setMode({ version: 'cut', order: o })} data-eatout-make="cut" className="underline underline-offset-2">Make a cut version</button>}
+                    <button onClick={() => setMode({ form: o })} data-eatout-edit className="underline underline-offset-2">Edit</button>
+                    <button onClick={() => { if (del === o.id) { eatoutDelete(o.id); setDel(null); } else setDel(o.id); }} data-eatout-delete className={`underline underline-offset-2 ${del === o.id ? 'text-rose-300' : ''}`}>{del === o.id ? 'Tap again to delete' : 'Delete'}</button>
+                  </div>
+                </div>}
+              </div>); })}
+          </div>
+          <button onClick={() => setMode({ form: place ? { restaurant: place } : {} })} data-eatout-add className="mt-3 w-full rounded-lg border border-amber-400/40 text-amber-300 font-semibold py-2.5 text-[13px]">Add an order</button>
+        </>}
+        <button onClick={() => setRules(!rules)} aria-expanded={rules} className="mt-3 text-[11px] text-stone-500 underline underline-offset-2">How tags work</button>
+        {rules && <div className="text-[11px] text-stone-500 leading-snug mt-1.5" data-eatout-rules>These are this app's rules, not science. Cut: up to {Math.round(targets.cut * EATOUT_RULES.cutKcal)} kcal ({EATOUT_RULES.cutKcal * 100}% of a {targets.cut} kcal cut day), {EATOUT_RULES.protein} g protein or more, and at least {EATOUT_RULES.cutProteinShare * 100}% of its calories from protein. Bulk: at least {Math.round(targets.bulk * EATOUT_RULES.bulkKcal)} kcal ({EATOUT_RULES.bulkKcal * 100}% of a {targets.bulk} kcal bulk day), {EATOUT_RULES.protein} g protein or more, and at most {EATOUT_RULES.bulkFatShare * 100}% of its calories from fat. Cut + bulk: a cut order that reaches the bulk line with a side of up to {EATOUT_RULES.addOn} kcal. Treat: neither. {targets.phase === 'cut' ? 'The bulk day is' : targets.phase === 'bulk' ? 'The cut day is' : 'Both days are'} worked out from your maintenance, because your targets are set for {targets.phase === 'maintain' ? 'maintaining' : `a ${targets.phase}`}.</div>}
+      </>}
+    </div>
+  );
+}
+
 function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
+  const [out, setOut] = useState(false); // "I'm eating out": only your saved orders
+  const outOrders = useEatoutOrders();
   const [open, setOpen] = useState(false);
   const [loggedKey, setLoggedKey] = useState(null);
   const [ctx, setCtx] = useState(null); // { history, pantry } — loaded when first opened
@@ -37500,10 +37774,23 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
       {open && (
         <div className="px-4 pb-4">
           {mealMode && <div className="text-[11px] text-stone-500 leading-snug mb-2" data-macro-gap-meal-note>Sized for {MEAL_SLOT_LABELS[tree.next].toLowerCase()} from your meal plan. What you log here counts as it.</div>}
+          <button role="checkbox" aria-checked={out} onClick={() => setOut(!out)} data-gap-eatout className="flex items-center gap-2 mb-2.5 py-1">
+            <span className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${out ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+            <span className="text-[13px] text-stone-200">I'm eating out</span>
+          </button>
           {left.cal <= 0 && (
             <div className="text-xs text-amber-300 leading-relaxed mb-2">You're at your calories already, so these are the leanest ways to add what's missing.</div>
           )}
-          {!picks ? (
+          {out ? (
+            <div className="space-y-2" data-gap-eatout-list>
+              {!outOrders?.length ? <div className="text-xs text-stone-500">No saved orders yet. Add one with the Eating out button, under Add food.</div>
+                : eatoutRank(outOrders, left).slice(0, 5).map((o) => (
+                  <div key={o.id} className="flex items-center gap-3 bg-stone-800 rounded-lg px-3 py-2.5" data-gap-eatout-order={o.id}>
+                    <div className="flex-1 min-w-0"><div className="text-sm text-stone-100 truncate">{o.name}</div><div className="text-[11px] text-stone-500 truncate">{o.restaurant}</div><div className="text-[12px] mono text-stone-400">{o.protein}g protein · {o.cal} cal</div><div className="text-[12px] text-emerald-300">{verdict(o)}</div></div>
+                    {logBtn(`eo-${o.id}`, [{ item: eatoutItem(o), servings: 1 }])}
+                  </div>))}
+            </div>
+          ) : !picks ? (
             <div className="flex items-center gap-2 text-xs text-stone-400"><Loader2 size={13} className="animate-spin text-amber-400" /> Looking through your log…</div>
           ) : empty ? (
             <div className="text-xs text-stone-500">Nothing fits what's left without going over.</div>
@@ -38574,6 +38861,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           <Plus size={16} /> Add food
         </button>
       )}
+      {!addOpen && <EatingOutPanel date={dateForKey} tree={treeNow} onLog={(items) => { let cur = entries; for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur; }} />}
 
       {addOpen && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl mb-4 overflow-hidden">
