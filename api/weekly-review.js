@@ -2,13 +2,17 @@
 // Add ANTHROPIC_API_KEY to your Vercel environment variables.
 
 import { remindersHandler } from './_reminders.js';
+import { widgetHandler } from './_widget.js';
 
 export default async function handler(req, res) {
+  // The Home Screen widget reads its feed with GET: see _widget.js.
+  if (req.method === 'GET' && req.query?.widget) return widgetHandler(req, res);
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
   // Day-tab reminders ride on this function (the Hobby plan allows 12): see _reminders.js.
   if (req.body?.reminders) return remindersHandler(req, res);
+  if (req.body?.widgetTick || req.body?.widgetFeed) return widgetHandler(req, res);
 
   const { weekStart, goals, workouts, nutrition, weights } = req.body || {};
 

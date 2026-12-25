@@ -20605,28 +20605,117 @@ function remindSupport() {
   try { if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'home'; } catch { return 'home'; }
   return Notification.permission === 'denied' ? 'denied' : 'ok';
 }
-// The next few days, worked out the way Today does: your routine, rules, check-in, moves and ticks.
+// One day, worked out the way Today does: your routine, rules, check-in, moves, ticks and what's logged elsewhere.
+async function dayPlanCtx() {
+  const [raw, anchor, goal, sl] = await Promise.all([storage.get('routine:state'), storage.get('cycle:anchor'), loadSleepGoal(), storage.get('supplements:list')]);
+  return { state: routineStateClean(raw), anchor, goal, supps: Array.isArray(sl) ? sl : SUPP_DEFAULT };
+}
+async function dayPlanFor(date, ctx) {
+  const { state, anchor, goal } = ctx;
+  const [l, ci, mt, wo, sd, sp] = await Promise.all(['routine:day', 'checkin', 'mealtree', 'workout', 'supplements:log', 'steps'].map((k) => storage.get(`${k}:${date}`)));
+  const L = l && typeof l === 'object' ? l : {};
+  const tpl = routineTplFor(state, date, L);
+  const session = SCHEDULE[cycleDayFor(date, anchor)], dayType = session?.type || 'rest';
+  const w = calendarDone(session, wo), woDone = w.total > 0 && w.done >= w.total;
+  const conds = routineConds(dayType, L.workout || 'on', { done: woDone || tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]), rough: checkinRough(ci, goal), wake: ci?.wake ? routineMin(ci.wake) : null, weekday: routineWeekday(date), date });
+  const start = ci?.wake || tpl.start;
+  const timed = routineTimes(routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), start, L.delays), start, L.delays);
+  const suppsDone = suppProgress(ctx.supps, sd?.done).all;
+  const done = {};
+  for (const x of timed) if (L.done?.[x.id] || (x.kind === 'meal' && mt?.done?.[x.slot]) || (x.kind === 'workout' && woDone) || (x.kind === 'supps' && suppsDone) || (x.kind === 'stepslog' && Number(sp?.steps) > 0)) done[x.id] = true;
+  return { date, L, tpl, session, dayType, timed, done, start };
+}
 async function remindPlan() {
-  const [raw, anchor, goal, rawNotes] = await Promise.all([storage.get('routine:state'), storage.get('cycle:anchor'), loadSleepGoal(), storage.get('routine:notes')]);
-  const state = routineStateClean(raw);
+  const [ctx, rawNotes] = await Promise.all([dayPlanCtx(), storage.get('routine:notes')]);
   const notes = routineNotesClean(rawNotes);
   const now = Date.now(); const out = [];
   for (let i = 0; i < ROUTINE_REMIND.days; i++) {
     const date = addDays(today(), i);
-    const [l, ci] = await Promise.all([storage.get(`routine:day:${date}`), storage.get(`checkin:${date}`)]);
-    const L = l && typeof l === 'object' ? l : {};
-    const tpl = routineTplFor(state, date, L);
-    const dayType = SCHEDULE[cycleDayFor(date, anchor)]?.type || 'rest';
-    const conds = routineConds(dayType, L.workout || 'on', { done: tpl.items.some((it) => it.kind === 'workout' && L.done?.[it.id]), rough: checkinRough(ci, goal), wake: ci?.wake ? routineMin(ci.wake) : null, weekday: routineWeekday(date), date });
-    const start = ci?.wake || tpl.start;
-    const timed = routineTimes(routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), start, L.delays), start, L.delays);
+    const { timed, done } = await dayPlanFor(date, ctx);
     const [y, m, d] = date.split('-').map(Number);
-    for (const r of [...routineReminders(timed, date, L.done), ...routineNoteReminders(notes, date)]) {
+    for (const r of [...routineReminders(timed, date, done), ...routineNoteReminders(notes, date)]) {
       const st = new Date(y, m - 1, d, 0, r.start).getTime();
       if (st > now) out.push({ k: r.k, at: new Date(y, m - 1, d, 0, r.min).getTime(), start: st, title: r.title, body: r.body });
     }
   }
   return out.slice(0, ROUTINE_REMIND.max);
+}
+// ---- Home Screen widget: today and the next 3 days on the server, and the ticks made there (api/_widget.js) ----
+// >>> WIDGET FEED (pure; tests/widget-feed.test.mjs reads this block)
+const WIDGET_DAYS = 4;
+// Meals, workouts, supplements and steps are ticked by logging them, so the widget only shows those.
+const widgetTickable = (x) => x.kind === 'task' || x.kind === 'free';
+// When an item was last ticked or unticked in the app.
+const widgetChangedAt = (log, id) => Math.max(Number(log?.done?.[id]?.at) || 0, Number(log?.undone?.[id]) || 0);
+function widgetDay(date, items, done, log, hidden = []) {
+  const hide = new Set(hidden);
+  return { date, items: (items || []).filter((x) => x.kind !== 'divider' && !x.skipped && !hide.has(x.id)).map((x) => ({
+    id: x.id, title: x.title, start: x.anytime || x.start == null ? null : `${String(Math.floor(x.start / 60) % 24).padStart(2, '0')}:${String(x.start % 60).padStart(2, '0')}`,
+    done: !!done?.[x.id], tickable: widgetTickable(x), at: widgetChangedAt(log, x.id),
+  })) };
+}
+// Put the widget's ticks on a day's log. The newest change wins, here or there.
+function widgetApply(log, items, ticks) {
+  let out = log || {};
+  for (const t of [...(ticks || [])].sort((a, b) => a.at - b.at)) {
+    if (!(t.at > widgetChangedAt(out, t.item))) continue;
+    const x = (items || []).find((i) => i.id === t.item);
+    if (x && !widgetTickable(x)) continue;
+    const done = { ...(out.done || {}) }, undone = { ...(out.undone || {}) }, steps = { ...(out.steps || {}) };
+    if (t.done) { done[t.item] = { at: t.at, title: x?.title || '' }; delete undone[t.item]; if (x?.steps?.length) steps[t.item] = x.steps.map((st) => st.id); }
+    else { delete done[t.item]; undone[t.item] = t.at; delete steps[t.item]; }
+    out = { ...out, done, undone, ...(out.steps || Object.keys(steps).length ? { steps } : {}) };
+  }
+  return out;
+}
+// <<< WIDGET FEED
+const widgetNewId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const widgetUrl = (id) => `${window.location.origin}/api/weekly-review?widget=${id}`;
+let widgetLast = { json: '', at: 0 };
+// Ticks first, then the feed: a tick made on the widget is on the day before the day is saved again.
+async function widgetSyncNow() {
+  const cfg = await storage.get('widget:settings'); if (!cfg) return;
+  // Old addresses that still have to be deleted (the phone was offline when you pressed Reset or Off).
+  if (cfg.gone?.length) {
+    const left = [];
+    for (const id of cfg.gone) { try { await apiJson('/api/weekly-review', { widgetFeed: { id, off: true } }); } catch { left.push(id); } }
+    const c = await storage.get('widget:settings'); if (left.length !== (c?.gone || []).length) await storage.set('widget:settings', { ...c, gone: left });
+  }
+  if (!cfg.on || !cfg.id) return;
+  const { ticks = [] } = (await apiJson('/api/weekly-review', { widgetFeed: { id: cfg.id, pull: true } })) || {};
+  const ctx = await dayPlanCtx();
+  for (const date of [...new Set(ticks.map((t) => t.date))]) {
+    const mine = ticks.filter((t) => t.date === date), key = `routine:day:${date}`;
+    const { timed } = await dayPlanFor(date, ctx);
+    const cur = (await storage.get(key)) || {}, next = widgetApply(cur, timed, mine);
+    if (next === cur) continue;
+    if (!(await storage.set(key, next))) throw new Error('Could not save the widget ticks on this phone.');
+    window.dispatchEvent(new CustomEvent('sft:widget', { detail: { date, items: timed, ticks: mine } }));
+  }
+  const days = [];
+  for (let i = 0; i < WIDGET_DAYS; i++) { const p = await dayPlanFor(addDays(today(), i), ctx); days.push(widgetDay(p.date, p.timed, p.done, p.L, cfg.hidden)); }
+  const json = cfg.id + JSON.stringify(days);
+  if (ticks.length || json !== widgetLast.json || Date.now() - widgetLast.at > 3600e3) {
+    // Reset or turned off while this was loading: don't bring the old address back.
+    if ((await storage.get('widget:settings'))?.id !== cfg.id) return;
+    await apiJson('/api/weekly-review', { widgetFeed: { id: cfg.id, days, applied: ticks.map((t) => t.k) } });
+    widgetLast = { json, at: Date.now() };
+  }
+  const c = await storage.get('widget:settings'); if (c?.id === cfg.id) await storage.set('widget:settings', { ...c, synced: Date.now(), err: '' });
+}
+let widgetChain = Promise.resolve(), widgetTimer = null;
+function widgetSync() {
+  widgetChain = widgetChain.then(widgetSyncNow).catch(async (e) => { const c = await storage.get('widget:settings'); if (c?.on) await storage.set('widget:settings', { ...c, err: e.message }); });
+  return widgetChain;
+}
+function widgetSoon(ms = 3000) { clearTimeout(widgetTimer); widgetTimer = setTimeout(widgetSync, ms); }
+// On makes a new address; Reset swaps it; Off drops it. The old address's data is deleted either way.
+async function widgetSet(mode) {
+  const c = (await storage.get('widget:settings')) || {};
+  const gone = [...(c.gone || []), ...(c.id ? [c.id] : [])];
+  await storage.set('widget:settings', mode === 'off' ? { on: false, hidden: c.hidden || [], gone } : { on: true, id: widgetNewId(), hidden: c.hidden || [], gone });
+  widgetLast = { json: '', at: 0 };
+  await widgetSync();
 }
 async function remindSub() { try { const reg = await navigator.serviceWorker.getRegistration('/'); return reg ? await reg.pushManager.getSubscription() : null; } catch { return null; } }
 async function remindSync(extra = []) {
@@ -20694,6 +20783,52 @@ function DayPlace() {
         )}
         {msg && <div className="text-[12px] text-amber-300 leading-snug" data-day-place-msg>{msg}</div>}
         <div className="text-[11px] text-stone-500 leading-snug">Your location stays on this phone. It is read only while the app is open and is never sent anywhere.</div>
+      </div>
+    </div>
+  );
+}
+function DayWidget({ state }) {
+  const [cfg, setCfg] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [copied, setCopied] = useState('');
+  const [pick, setPick] = useState(false);
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    let on = true;
+    const load = async () => { const c = await storage.get('widget:settings'); if (on) setCfg(c || { on: false }); };
+    load();
+    const h = (ev) => { if (ev.detail === 'widget:settings') load(); };
+    window.addEventListener('sft:write', h);
+    return () => { on = false; window.removeEventListener('sft:write', h); };
+  }, []);
+  if (!cfg) return null;
+  const run = async (mode) => { setBusy(mode); setSure(false); setCopied(''); await widgetSet(mode); setBusy(''); };
+  const copy = async () => { try { await navigator.clipboard.writeText(widgetUrl(cfg.id)); setCopied('Copied'); } catch { setCopied('Hold the address to copy it'); } };
+  // One switch per name: the same thing in two routines is one row.
+  const rows = new Map(); for (const it of (state.tpls || []).flatMap((t) => t.items)) { if (it.kind === 'divider' || !it.title) continue; const k = it.title.trim().toLowerCase(); const r = rows.get(k) || { title: it.title, ids: [] }; if (!r.ids.includes(it.id)) r.ids.push(it.id); rows.set(k, r); }
+  const hidden = new Set(cfg.hidden || []);
+  const flip = (r) => { const h = new Set(hidden); const off = r.ids.every((id) => h.has(id)); r.ids.forEach((id) => (off ? h.delete(id) : h.add(id))); storage.set('widget:settings', { ...cfg, hidden: [...h] }); widgetSoon(1500); };
+  const nHid = [...rows.values()].filter((r) => r.ids.every((id) => hidden.has(id))).length;
+  return (
+    <div className="mb-4" data-day-widget>
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><ListTodo size={13} /> Home Screen widget<span className={`ml-auto normal-case tracking-normal rounded-full px-2 py-0.5 text-[11px] ${cfg.on ? 'bg-emerald-400/15 text-emerald-300' : 'bg-stone-800 text-stone-400'}`}>{cfg.on ? 'On' : 'Off'}</span></div>
+      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
+        {!cfg.on ? (<>
+          <div className="text-[12px] text-stone-400 leading-snug">Makes a private address a widget app can read: today and the next 3 days, names, times and ticks. Notes and steps stay on this phone.</div>
+          <button onClick={() => run('on')} disabled={!!busy} data-day-widget-on className="w-full bg-sky-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy ? 'Turning on…' : 'Turn on'}</button>
+        </>) : (<>
+          <div className="mono text-[11px] text-stone-200 break-all select-all rounded-md border border-stone-800 bg-stone-950 px-2.5 py-2" data-day-widget-url>{widgetUrl(cfg.id)}</div>
+          <button onClick={copy} data-day-widget-copy className="w-full bg-sky-400 text-stone-950 font-semibold rounded-lg py-2 text-sm">{copied || 'Copy address'}</button>
+          <div className="text-[11px] text-stone-500 leading-snug">Anyone with this address can see and tick your list. If it gets out, press Reset. It empties if you don't open the app for 4 days.{cfg.synced ? ` Updated ${remindClock(cfg.synced)}.` : ''}</div>
+          {cfg.err && <div className="text-[12px] text-rose-300 leading-snug" data-day-widget-err>{cfg.err}</div>}
+          <button onClick={() => setPick(!pick)} aria-expanded={pick} data-day-widget-pick className="w-full flex items-center gap-2 text-left text-[13px] text-stone-200 py-1"><span className="flex-1">What it shows</span><span className="text-[12px] text-stone-500">{nHid ? `${nHid} hidden` : 'Everything'}</span><ChevronDown size={14} className={`text-stone-500 transition-transform ${pick ? 'rotate-180' : ''}`} /></button>
+          {pick && <div className="divide-y divide-stone-800" data-day-widget-items>{[...rows.values()].map((r) => { const on = !r.ids.every((id) => hidden.has(id)); return <button key={r.title} onClick={() => flip(r)} role="checkbox" aria-checked={on} data-day-widget-item={r.title} className="w-full flex items-center gap-2.5 py-2 text-left"><span className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${on ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={13} strokeWidth={3} /></span><span className={`flex-1 min-w-0 truncate text-[13px] ${on ? 'text-stone-200' : 'text-stone-500'}`}>{r.title}</span></button>; })}</div>}
+          {sure ? <div className="space-y-2"><div className="text-[12px] text-stone-200 leading-snug">The old address stops working and its data is deleted. You'll need to paste the new one into your widget.</div><div className="flex gap-2"><button onClick={() => run('reset')} data-day-widget-reset-go className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-stone-100">Make a new address</button><button onClick={() => setSure(false)} className="px-4 text-[13px] text-stone-400">Cancel</button></div></div>
+          : <div className="flex gap-2">
+            <button onClick={() => setSure(true)} disabled={!!busy} data-day-widget-reset className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'reset' ? 'Resetting…' : 'Reset'}</button>
+            <button onClick={() => run('off')} disabled={!!busy} data-day-widget-off className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'off' ? 'Turning off…' : 'Turn off'}</button>
+          </div>}
+        </>)}
       </div>
     </div>
   );
@@ -21092,6 +21227,12 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     return () => { on = false; };
   }, [date, day]);
   const saveLog = (fn) => setLogRaw((cur) => { const next = typeof fn === 'function' ? fn(cur || {}) : fn; storage.set(`routine:day:${date}`, next); return next; });
+  // A tick made on the Home Screen widget: this screen holds its own copy of the day, so it takes it too.
+  useEffect(() => {
+    const h = (ev) => { const w = ev.detail; if (w?.date === date) setLogRaw((cur) => (cur ? widgetApply(cur, w.items, w.ticks) : cur)); };
+    window.addEventListener('sft:widget', h);
+    return () => window.removeEventListener('sft:widget', h);
+  }, [date]);
 
   const L = log || {};
   const tpl = routineTplFor(state, date, L);
@@ -21206,8 +21347,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     const skipPast = ticking && isToday && w && x.kind !== 'workout' && !done[w.id] && !linked.workout && (L.workout || 'on') === 'on'
       && timed.indexOf(x) > timed.indexOf(w) && !x.stick && x.pair?.id !== w.id;
     saveLog((cur) => {
-      const d = { ...(cur.done || {}) }; if (d[x.id]) delete d[x.id]; else d[x.id] = { at: Date.now(), title: x.title };
-      const n = { ...cur, done: d };
+      const d = { ...(cur.done || {}) }, u = { ...(cur.undone || {}) }; if (d[x.id]) { delete d[x.id]; u[x.id] = Date.now(); } else { d[x.id] = { at: Date.now(), title: x.title }; delete u[x.id]; }
+      const n = { ...cur, done: d, undone: u };
       if (x.steps?.length) { n.steps = { ...(cur.steps || {}) }; if (d[x.id]) n.steps[x.id] = x.steps.map((st) => st.id); else delete n.steps[x.id]; }
       return skipPast ? { ...n, workout: 'moved', after: x.id, auto: 'tick' } : n;
     });
@@ -21218,9 +21359,9 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     const all = routineStepsDone(x, [...on]).all;
     if (all && !L.done?.[x.id]) { setJustDone(x.id); setTimeout(() => setJustDone((j) => (j === x.id ? null : j)), 1300); }
     saveLog((cur) => {
-      const st = { ...(cur.steps || {}), [x.id]: [...on] }; const d = { ...(cur.done || {}) };
-      if (all && !d[x.id]) d[x.id] = { at: Date.now(), title: x.title }; else if (!all && d[x.id]) delete d[x.id];
-      return { ...cur, steps: st, done: d };
+      const st = { ...(cur.steps || {}), [x.id]: [...on] }; const d = { ...(cur.done || {}) }, u = { ...(cur.undone || {}) };
+      if (all && !d[x.id]) { d[x.id] = { at: Date.now(), title: x.title }; delete u[x.id]; } else if (!all && d[x.id]) { delete d[x.id]; u[x.id] = Date.now(); }
+      return { ...cur, steps: st, done: d, undone: u };
     });
   };
   const setWorkout = (w, after) => saveLog((cur) => { const n = { ...cur }; delete n.auto; if (w === 'on') { delete n.workout; delete n.after; } else { n.workout = w; if (w === 'moved' && after) n.after = after; else delete n.after; } return n; });
@@ -23281,6 +23422,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
       {sec === 'settings' && (
       <div className="mb-4" data-day-settings>
       <DayReminders />
+      <DayWidget state={state} />
       <DayPlace />
 
       <div className="mb-4" data-day-look>
@@ -23618,9 +23760,9 @@ export default function FitnessTracker() {
   // whenever the app opens or the Day changes (no-op until reminders are turned on).
   useEffect(() => {
     try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch {}
-    remindSoon(1500);
-    const h = (ev) => { const k = String(ev.detail || ''); if (k.startsWith('routine:') || k.startsWith('checkin:') || k === 'cycle:anchor') remindSoon(); };
-    const v = () => { if (document.visibilityState === 'visible') remindSoon(1000); };
+    remindSoon(1500); widgetSoon(1200);
+    const h = (ev) => { const k = String(ev.detail || ''); if (k.startsWith('routine:') || k.startsWith('checkin:') || k === 'cycle:anchor') remindSoon(); if (/^(routine:(state|day:)|checkin:|mealtree:2|workout:2|supplements:|steps:2|schedule:active|cycle:anchor)/.test(k)) widgetSoon(); };
+    const v = () => { if (document.visibilityState === 'visible') { remindSoon(1000); widgetSoon(200); } };
     window.addEventListener('sft:write', h); document.addEventListener('visibilitychange', v);
     return () => { window.removeEventListener('sft:write', h); document.removeEventListener('visibilitychange', v); };
   }, []);
