@@ -14,7 +14,7 @@ const code = [
   cut('const MUSCLE_MAP = {', '// >>> MEAL TREE ENGINE'),
   cut('const PHASE_PROFILES = {', '// Decide what to recommend'),
   cut('// >>> WEIGHT WORDS', '// <<< WEIGHT WORDS'), 'const exWeight = (e) => weightWords(e);',
-  cut('function computeProgression(', 'function ExerciseCard('),
+  cut('function computeProgression(', '// The effort for a first session'),
   cut('// >>> VOLUME RAMP PLANNER', '// <<< VOLUME RAMP PLANNER'),
 ].join('\n');
 const api = new Function(`${code}\nreturn { MUSCLE_MAP, MUSCLE_DIRECT, muscleSetWeight, MUSCLE_TARGETS, MUSCLE_ORDER, RAMP, plannedVolume, rampCandidates, defaultRampMuscles, proposeRamp, rampWeekNumber, rampLiftFlags, gateRampMuscle, placeRampSets, rampApplyChanges, buildRampWeek, computeProgression, rampCeiling, rampStep };`)();

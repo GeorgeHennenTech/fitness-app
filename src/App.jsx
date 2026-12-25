@@ -1826,6 +1826,78 @@ function weightSwap(entry, changes, back) {
   return { entry: next, n };
 }
 // <<< WEIGHT WORDS
+// >>> VARIANTS
+// "Did it as": other versions of a planned lift (the slot). Pure; lifted by tests/variants.test.mjs.
+// Sets are stored under the lift you really did, and workout:{date}.as[slot] says which one that was.
+// No `as` for a slot means the planned lift, so older logs read as they always did.
+const VARIANT_MAX = 4;
+const VARIANT_PICKS = {
+  'Barbell Row': ['Smith Machine Row', 'Pendlay Row', 'Chest-Supported Row', 'Machine Row'],
+  'Lat Pulldown (med grip)': ['Machine Lat Pulldown', 'Assisted Pull-Ups', 'Pull-Ups'],
+};
+const VARIANT_SISTERS = { pulldown: ['pullup'], pullup: ['pulldown'], squat: ['legpress'], legpress: ['squat'] };
+function variantClean(list, slot) {
+  if (!Array.isArray(list)) return null;
+  return [...new Set(list.map((x) => String(x ?? '').trim()).filter((x) => x && x !== slot))].slice(0, VARIANT_MAX);
+}
+// Same movement and same main muscle on different equipment. A new grip is not a new version.
+function variantSuggest(name, library) {
+  if (VARIANT_PICKS[name]) return VARIANT_PICKS[name].filter((n) => library.some((l) => l.name === n));
+  const me = library.find((l) => l.name === name);
+  if (!me || !me.muscles?.length) return [];
+  const score = (l) => {
+    if (l.name === name || l.equipment === me.equipment || l.muscles?.[0] !== me.muscles[0]) return 0;
+    const same = l.pattern === me.pattern, sister = (VARIANT_SISTERS[me.pattern] || []).includes(l.pattern) || l.pattern === 'machine' || me.pattern === 'machine';
+    if (!same && !sister) return 0;
+    return (same ? 4 : 2) + l.muscles.filter((m) => me.muscles.includes(m)).length / Math.max(l.muscles.length, me.muscles.length);
+  };
+  const out = [], used = new Set(); // one per kind of equipment, best match first
+  for (const l of library.map((x) => ({ x, v: score(x) })).filter((y) => y.v > 0).sort((a, b) => b.v - a.v)) {
+    if (used.has(l.x.equipment)) continue;
+    used.add(l.x.equipment); out.push(l.x.name);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+function variantsOf(ex, library) { return !ex?.track ? [] : variantClean(ex.variants, ex.name) || variantSuggest(ex.name, library); }
+function variantHasSets(arr) { return Array.isArray(arr) && arr.some((s) => s && (s.weight || s.reps)); }
+// Which version a slot is on for a date: what was saved, else the planned lift if that was logged
+// or ticked, else the one you used last time.
+function variantFor(slot, { as, sets, completed, remembered, variants }) {
+  if (as?.[slot]) return as[slot];
+  if (variantHasSets(sets?.[slot]) || completed?.[slot]) return slot;
+  const last = remembered?.[slot];
+  return last && (variants || []).includes(last) ? last : slot;
+}
+// The `as` map to save: only slots done as something else, with sets or a tick behind them.
+function variantAs(slots, chosen, sets, completed, before) {
+  const out = {};
+  for (const [slot, v] of Object.entries(before || {})) if (!slots.includes(slot) && variantHasSets(sets?.[v])) out[slot] = v;
+  for (const slot of slots) { const v = chosen[slot]; if (v && v !== slot && (variantHasSets(sets?.[v]) || completed?.[slot])) out[slot] = v; }
+  return out;
+}
+// Sets already typed in, moved to another version. Nothing already logged there is lost.
+function variantMove(sets, from, to) {
+  const next = { ...sets }, moved = next[from] || [];
+  next[to] = variantHasSets(next[to]) ? [...next[to].filter((s) => s && (s.weight || s.reps)), ...moved.filter((s) => s && (s.weight || s.reps))] : moved;
+  delete next[from];
+  return next;
+}
+// The planned lift a logged name stood in for, or null.
+function variantSlotOf(entry, name) { return Object.keys(entry?.as || {}).find((slot) => entry.as[slot] === name) || null; }
+// The exercise as done: the slot's sets, reps and rules with the other lift's name and equipment.
+function variantExercise(ex, name) {
+  if (!name || name === ex.name) return ex;
+  const { equip, sled, oneArm, style, ...rest } = ex, own = ex.vset?.[name] || {};
+  return { ...rest, name, slot: ex.name, ...(own.equip ? { equip: own.equip } : {}), ...(typeof own.sled === 'boolean' ? { sled: own.sled } : {}) };
+}
+// Per-version settings kept on the slot: { [variant]: { equip, sled } }.
+function variantSet(raw, names) {
+  const out = {};
+  for (const n of names || []) { const v = raw?.[n], o = {}; if (v?.equip) o.equip = String(v.equip); if (typeof v?.sled === 'boolean') o.sled = v.sled; if (Object.keys(o).length) out[n] = o; }
+  return Object.keys(out).length ? out : null;
+}
+// <<< VARIANTS
 // >>> CHECKIN
 // The morning check-in and the streaks. Pure part, lifted by tests/checkin.test.mjs.
 // checkin:{date} = { at, wake: 'HH:MM', sleep: hours, energy: 1-5 }.
@@ -1887,8 +1959,14 @@ function exOneSide(ex) { return overloadOneSide(ex); }
 function exWeight(ex) { return weightWords(ex, EXERCISE_LIBRARY.find((l) => l.name === ex?.name)?.equipment, exOneSide(ex)); }
 function exWeightByName(name) {
   const plan = Object.values(SCHEDULE_RAW || SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => (b.exercises || []).filter((e) => e?.name === name)));
-  return exWeight(plan.find((e) => e.equip) || plan[0] || { name });
+  if (plan.length) return exWeight(plan.find((e) => e.equip) || plan[0]);
+  const slot = Object.values(SCHEDULE_RAW || SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => b.exercises || [])).find((e) => e?.vset?.[name]);
+  return exWeight(slot ? variantExercise(slot, name) : { name });
 }
+function exVariants(ex) { return variantsOf(ex, EXERCISE_LIBRARY); }
+function exEquipName(name) { return EXERCISE_LIBRARY.find((l) => l.name === name)?.equipment || ''; }
+// Every slot in the plan plus its other versions, each as the exercise it really is.
+function exWithVariants(ex) { return [ex, ...exVariants(ex).map((n) => variantExercise(ex, n))]; }
 let PREFS = { ...PREF_DEFAULTS };
 const _prefsListeners = new Set();
 async function loadPrefs() { PREFS = prefsClean(await storage.get('app:prefs')); _prefsListeners.forEach((fn) => fn()); return PREFS; }
@@ -4388,6 +4466,8 @@ function normalizeSchedule(parsed) {
           ...(ex.track === true && typeof ex.oneArm === 'boolean' ? { oneArm: ex.oneArm } : {}),
           ...(ex.track === true && WEIGHT_EQUIP.some(([id]) => id === ex.equip) ? { equip: ex.equip } : {}),
           ...(ex.track === true && typeof ex.sled === 'boolean' ? { sled: ex.sled } : {}),
+          ...(ex.track === true && Array.isArray(ex.variants) ? { variants: variantClean(ex.variants, ex.name) } : {}),
+          ...(ex.track === true && ex.vset ? { vset: ex.vset } : {}),
           ...(ex.track === true && (ex.style === 'load' || ex.style === 'reps') ? { style: ex.style } : {}),
           ...(ex.note ? { note: String(ex.note) } : {}),
         })),
@@ -6085,6 +6165,9 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   // Equipment you picked over the app's guess, and whether a sled or arm is counted in the weight.
   if (!(track && typeof raw.equip === 'string' && raw.equip)) delete out.equip;
   if (!(track && typeof raw.sled === 'boolean')) delete out.sled;
+  // Other versions of the lift. No list means the app's suggestions; an empty one means none.
+  if (track && Array.isArray(raw.variants)) out.variants = [...new Set(raw.variants.map((x) => String(x ?? '').trim()).filter((x) => x && x !== name))].slice(0, 4); else delete out.variants;
+  if (!(track && raw.vset && typeof raw.vset === 'object')) delete out.vset;
   return out;
 }
 // A draft made safe to save: seven days, tidy names, no empty rows.
@@ -7446,6 +7529,38 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                               </div>
                             );
                           })()}
+                          {ex.track !== false && !isSoft(ex.name || '') && ex.name && (() => {
+                            const cur = variantsOf({ ...ex, track: true }, EXERCISE_LIBRARY), own = Array.isArray(ex.variants);
+                            const put = (list) => set((r) => { r.variants = variantClean(list, r.name); const v = variantSet(r.vset, r.variants); if (v) r.vset = v; else delete r.vset; });
+                            const rest = EXERCISE_LIBRARY.filter((l) => l.name !== ex.name && !cur.includes(l.name) && !['Cardio', 'Stretching'].includes(l.group));
+                            const mine = EXERCISE_LIBRARY.find((l) => l.name === ex.name)?.muscles?.[0];
+                            const near = rest.filter((l) => mine && l.muscles.includes(mine));
+                            return (
+                              <div data-plan-ex-variants>
+                                <span className={label}>Did it as: other versions{own ? '' : ' (suggested)'}</span>
+                                <div className="space-y-1.5">
+                                  {cur.map((n) => (
+                                    <div key={n} className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-2" data-plan-ex-variant={n}>
+                                      <div className="flex items-center gap-2"><span className="flex-1 min-w-0 text-[13px] text-stone-100 truncate">{n}</span>
+                                        <button onClick={() => put(cur.filter((x) => x !== n))} aria-label={`Remove ${n}`} className="text-stone-500 p-1"><X size={14} /></button></div>
+                                      <select value={ex.vset?.[n]?.equip || ''} onChange={(e) => { const v = e.target.value; set((r) => { r.variants = cur; r.vset = variantSet({ ...(r.vset || {}), [n]: { ...(r.vset?.[n] || {}), equip: v || undefined } }, cur); if (!r.vset) delete r.vset; }); }} aria-label={`Equipment for ${n}`} data-plan-ex-variant-equip className="mt-1 w-full bg-transparent text-[12px] text-stone-400">
+                                        <option value="">Auto: {(WEIGHT_EQUIP.find(([id]) => id === exWeight({ name: n }).equip) || [])[1] || 'not sure'}</option>
+                                        {WEIGHT_EQUIP.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+                                      </select>
+                                    </div>
+                                  ))}
+                                  {cur.length < VARIANT_MAX && (
+                                    <select value="" onChange={(e) => { if (e.target.value) put([...cur, e.target.value]); }} aria-label="Add a version" data-plan-ex-variant-add className={field}>
+                                      <option value="">Add a version…</option>
+                                      {near.length > 0 && <optgroup label="Same main muscle">{near.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}</optgroup>}
+                                      <optgroup label="Everything else">{rest.filter((l) => !near.includes(l)).map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}</optgroup>
+                                    </select>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-stone-500 leading-snug mt-1">Pick one on Workout when a machine is taken. Up to {VARIANT_MAX}.{own && <button onClick={() => set((r) => { delete r.variants; delete r.vset; })} data-plan-ex-variant-reset className="ml-1 underline underline-offset-2">Use the suggestions</button>}</div>
+                              </div>
+                            );
+                          })()}
                           <label className="block"><span className={label}>Note shown on Workout</span>
                             <input value={ex.note ?? ''} onChange={(e) => set((r) => { r.note = e.target.value || undefined; })} placeholder="e.g. Pause each rep at the bottom" data-plan-ex-note className={field} /></label>
                           <label className="block"><span className={label}>How to progress, shown on Workout</span>
@@ -8099,7 +8214,7 @@ function OverloadCard({ history, phase, todayNames }) {
   const toggleFold = () => { const v = !folded; setFolded(v); storage.set('ui:overload', { folded: v }).catch(() => {}); };
   const lifts = useMemo(() => {
     const seen = new Map();
-    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track && e.name && !seen.has(e.name) && exWeight(e).kind !== 'assist') seen.set(e.name, { name: e.name, step: e.progression, repMin: e.repMin, repMax: e.repMax, style: exStyle(e), oneSide: exOneSide(e), unit: exWeight(e).unit });
+    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e0 of b.exercises || []) for (const e of e0?.track ? exWithVariants(e0) : []) if (e.name && !seen.has(e.name) && exWeight(e).kind !== 'assist') seen.set(e.name, { name: e.name, step: e.progression, repMin: e.repMin, repMax: e.repMax, style: exStyle(e), oneSide: exOneSide(e), unit: exWeight(e).unit });
     return [...seen.values()];
   }, [SCHEDULE_RAW, SCHEDULE]);
   const flags = useMemo(() => overloadFlags(lifts, history, phase), [lifts, history, phase]);
@@ -23816,6 +23931,8 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
   const [storedDay, setStoredDay] = useState(null); // scheduleDay saved with this date's entry (pins display)
   const [phase, setPhase] = useState('recomp'); // training phase drives progression aggressiveness
   const [loaded, setLoaded] = useState(false);
+  const [picks, setPicks] = useState({});           // { slot: version } saved with this date or chosen just now
+  const [remembered, setRemembered] = useState({}); // { slot: version } used last time
   const [reload, setReload] = useState(0); // old logs were corrected: read them again
   const [saved, setSaved] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -23834,6 +23951,10 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       const existing = await storage.get(logKey);
       setLog(existing?.sets || existing || {});
       setCompleted(existing?.completed || {});
+      setPicks(existing?.as || {});
+      const rem = {};
+      for (const k of await storage.list('slotVariant:')) { const v = await storage.get(k); if (v) rem[k.slice('slotVariant:'.length)] = v; }
+      setRemembered(rem);
       // Remember the schedule day this entry was actually logged as. Used to pin
       // the displayed workout so global re-anchoring can't remap a past session.
       setStoredDay(
@@ -23880,7 +24001,15 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
   const effectiveDay = _isPastDate && storedDay && _hasLoggedContent ? storedDay : day;
   const session = SCHEDULE[effectiveDay] || SCHEDULE[day];
 
-  const save = useCallback(async (newLog, newCompleted) => {
+  const slots = (session?.blocks || []).flatMap((b) => b.exercises || []);
+  const chosenFor = (sets, done, chosen = picks) => Object.fromEntries(slots.map((e) => [e.name, variantFor(e.name, { as: chosen, sets, completed: done, remembered, variants: exVariants(e) })]));
+  const chosenNow = chosenFor(log, completed);
+
+  const save = useCallback(async (newLog, newCompleted, newPicks) => {
+    const done = newCompleted !== undefined ? newCompleted : completed;
+    // Decided from what was on screen before this change, so a tick never flips the version.
+    const as = variantAs(slots.map((e) => e.name), newPicks ? { ...chosenNow, ...newPicks } : chosenNow, newLog, done, picks);
+    setPicks({ ...picks, ...as, ...(newPicks || {}) });
     setLog(newLog);
     if (newCompleted !== undefined) setCompleted(newCompleted);
     await storage.set(logKey, {
@@ -23888,11 +24017,23 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       completed: newCompleted !== undefined ? newCompleted : completed,
       scheduleDay: effectiveDay,
       date: activeDate,
+      ...(Object.keys(as).length ? { as } : {}),
     });
     bustStreak();
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
-  }, [logKey, effectiveDay, activeDate, completed]);
+  }, [logKey, effectiveDay, activeDate, completed, picks, remembered, session, log]);
+
+  // "Did it as": switch a slot to another version, moving sets already typed in if asked.
+  const pickVariant = async (slot, to, move) => {
+    const from = chosenNow[slot];
+    if (to === from) return;
+    if (to === slot) { await storage.delete(`slotVariant:${slot}`); setRemembered((r) => { const n = { ...r }; delete n[slot]; return n; }); }
+    else { await storage.set(`slotVariant:${slot}`, to); setRemembered((r) => ({ ...r, [slot]: to })); }
+    const next = move && variantHasSets(log[from]) ? variantMove(log, from, to) : log;
+    if (next !== log || variantHasSets(log[to]) || completed[slot]) await save(next, undefined, { [slot]: to });
+    else setPicks({ ...picks, [slot]: to });
+  };
 
   const toggleComplete = (exName) => {
     const next = { ...completed, [exName]: !completed[exName] };
@@ -24276,19 +24417,27 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
           </div>
           {planSupersetGroups(block.exercises).map((group) => {
             const cards = group.map((i, k) => {
-              const ex = block.exercises[i];
+              const slot = block.exercises[i];
+              const ex = variantExercise(slot, chosenNow[slot.name]);
+              const others = [slot.name, ...exVariants(slot)].filter((n) => n !== ex.name);
+              // A version that is its own exercise today (or in use by another slot) would share its sets.
+              const taken = new Set(slots.filter((e) => e !== slot).flatMap((e) => [e.name, chosenNow[e.name]]));
               // In a superset the rest timer waits for the last exercise of the round.
               const holdRest = group.length > 1 && k < group.length - 1;
               return (
                 <ExerciseCard
-                  key={ex.name}
+                  key={slot.name}
+                  slot={slot}
+                  versions={[slot.name, ...exVariants(slot)].filter((n) => n === ex.name || !taken.has(n))}
+                  otherHistory={others.filter((n) => history[n]?.length).map((n) => ({ name: n, history: history[n], ex: variantExercise(slot, n) }))}
+                  onVersion={(to, move) => pickVariant(slot.name, to, move)}
                   exercise={ex}
                   log={log[ex.name] || []}
                   history={history[ex.name] || []}
                   onUpdate={(setIdx, field, value, rest) => updateSet(ex.name, setIdx, field, value, rest, holdRest)}
                   onFillWeight={(weight) => fillWeight(ex.name, weight, ex.sets)}
-                  completed={!!completed[ex.name]}
-                  onToggleComplete={() => toggleComplete(ex.name)}
+                  completed={!!completed[slot.name]}
+                  onToggleComplete={() => toggleComplete(slot.name)}
                   phase={phase}
                 />
               );
@@ -27963,6 +28112,7 @@ const EXERCISE_ROWS = [
   ["Close-Grip Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
   ["Underhand Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
   ["Single-Arm Lat Pulldown", 'Back', 'Cable', 'pulldown', ['lats', 'biceps']],
+  ["Machine Lat Pulldown", 'Back', 'Machine', 'pulldown', ['lats', 'biceps']],
   ["Machine High Row", 'Back', 'Machine', 'machine', ['lats', 'back', 'biceps']],
   ["Machine Pullover", 'Back', 'Machine', 'machine', ['lats']],
   ["Standing DB Shoulder Press", 'Shoulders', 'Dumbbells', 'press', ['front delts', 'side delts', 'triceps']],
@@ -28348,6 +28498,7 @@ const LIFT_SCORES = {
   "Underhand Lat Pulldown": '545444',
   "Single-Arm Lat Pulldown": '534554',
   "Straight-Arm Pulldown": '433434',
+  "Machine Lat Pulldown": '555443',
   "Machine High Row": '555443',
   "Machine Pullover": '554433',
   "Shrugs": '345434',
@@ -28800,6 +28951,7 @@ const LIBRARY_GUIDES = {
   "Close-Grip Lat Pulldown": { cues: ["Use the close parallel handle, thighs locked under the pad", "Start with your arms fully stretched overhead", "Pull the handle to your upper chest, elbows close to your ribs", "Return slowly to a full stretch"], avoid: "Rocking back and forth to move the weight" },
   "Underhand Lat Pulldown": { cues: ["Grip the bar at shoulder width with your palms facing you", "Chest up, slight lean back", "Pull the bar to your upper chest, elbows tight to your sides", "Return slowly to straight arms"], avoid: "Curling the bar down with the arms only" },
   "Single-Arm Lat Pulldown": { cues: ["Sit or kneel under a high pulley with a single handle", "Start with your arm fully stretched and shoulder raised", "Pull your elbow down to your hip, leaning slightly toward that side", "Return slowly to a full stretch, then switch sides"], avoid: "Twisting your trunk to pull the weight" },
+  "Machine Lat Pulldown": { cues: ["Set the thigh pad so it holds you down and you can just reach the handles", "Start with your arms fully stretched overhead", "Drive your elbows down toward your back pockets", "Return slowly to a full stretch"], avoid: "Leaning back to turn it into a row" },
   "Machine High Row": { cues: ["Set the seat so you can just reach the handles with straight arms", "Chest against the pad, feet flat", "Pull the handles down and back toward your ribs", "Return slowly to a full stretch overhead"], avoid: "Leaning back off the chest pad" },
   "Machine Pullover": { cues: ["Set the seat so your shoulders line up with the machine pivot", "Elbows on the pads, hands resting lightly on the bar", "Drive your elbows down in an arc until the bar reaches your hips", "Return slowly until your arms are overhead"], avoid: "Pulling with your hands instead of pushing with your elbows" },
   "Standing DB Shoulder Press": { cues: ["Stand tall with the dumbbells at ear height, forearms vertical", "Squeeze your glutes and keep your ribs down", "Press up until your arms are straight, biceps by your ears", "Lower to ear height under control"], avoid: "Leaning back and turning it into an incline press" },
@@ -29648,7 +29800,7 @@ async function computeWeeklyVolume(endDate) {
       if (!Array.isArray(setsArr)) continue;
       const validSets = setsArr.filter((s) => parseInt(s.reps) > 0).length;
       if (validSets === 0) continue;
-      const muscles = MUSCLE_MAP[ex];
+      const muscles = MUSCLE_MAP[ex] || MUSCLE_MAP[variantSlotOf(entry, ex)];
       if (!muscles) { untracked.add(ex); continue; }
       for (const m of muscles) {
         if (!(m in counts)) continue;
@@ -32205,10 +32357,12 @@ async function loadActiveProgram() {
 }
 // Whether the empty sled, arm or bar counts in a plate-loaded lift's weight. Saved on the
 // exercise everywhere it appears in the plan. The built-in plan is copied first, as the plan editor does.
-async function setExerciseSled(name, on) {
+async function setExerciseSled(name, on, slot) {
   const { id, data: cur } = await loadActiveProgram();
   const data = JSON.parse(JSON.stringify(cur));
-  for (const d of Object.values(data)) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.name === name) e.sled = on;
+  for (const d of Object.values(data)) for (const b of d?.blocks || []) for (const e of b.exercises || []) {
+    if (slot ? e?.name === slot : e?.name === name) { if (slot) e.vset = { ...(e.vset || {}), [name]: { ...(e.vset?.[name] || {}), sled: on } }; else e.sled = on; }
+  }
   if (id === DEFAULT_SCHEDULE_ID) {
     const nid = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     await storage.set(`schedule:saved:${nid}`, { id: nid, name: 'My plan (edited)', createdAt: Date.now(), data });
@@ -32225,7 +32379,7 @@ async function rampEarnedLifts(program, names, phase) {
   const earned = new Set();
   if (!names.length) return earned;
   const defs = {};
-  for (let d = 1; d <= 7; d++) (program.data[d]?.blocks || []).forEach((b) => (b.exercises || []).forEach((ex) => { if (ex.track && !defs[ex.name]) defs[ex.name] = ex; }));
+  for (let d = 1; d <= 7; d++) (program.data[d]?.blocks || []).forEach((b) => (b.exercises || []).forEach((ex) => { if (ex.track) exWithVariants(ex).forEach((v) => { if (!defs[v.name]) defs[v.name] = v; }); }));
   const hist = {};
   for (const k of await storage.list('workout:')) {
     const date = k.split(':')[1];
@@ -33009,7 +33163,48 @@ function firstRpeText(rpe) {
   return `RIR ${rir} (${rir} ${rir === '1' ? 'rep' : 'reps'} left in the tank)`;
 }
 
-function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, completed, onToggleComplete, phase = 'recomp' }) {
+// "Did it as: …" under a lift's title, and the sheet to change it.
+function DidItAs({ slot, current, versions, logged, onVersion }) {
+  const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState(null); // the version waiting on "move your sets?"
+  const close = () => { setOpen(false); setAsk(null); };
+  const pick = (n) => { if (n === current) { close(); return; } if (logged > 0) { setAsk(n); return; } onVersion(n, false); close(); };
+  return (
+    <>
+      <button onClick={() => setOpen(true)} data-did-as className="mono text-[11px] text-stone-300 bg-stone-950/60 border border-stone-700 rounded-full px-2.5 py-1.5 flex items-center gap-1 max-w-full"><span className="text-stone-500 shrink-0">Did it as:</span><span className="truncate">{current}</span><ChevronDown size={11} className="shrink-0" /></button>
+      {open && createPortal(
+        <div className="ios-backdrop fixed inset-0 z-[70] bg-stone-950/80 flex items-end sm:items-center justify-center" onClick={close} data-did-as-sheet>
+          <div className="w-full max-w-md bg-stone-900 border border-stone-800 rounded-t-2xl sm:rounded-2xl p-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Did it as">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[15px] font-semibold text-stone-100">{ask ? 'Move your sets?' : 'Did it as'}</div>
+              <button onClick={close} aria-label="Close" className="text-stone-400 p-1"><X size={18} /></button>
+            </div>
+            {ask ? (
+              <div data-did-as-move>
+                <div className="text-[13px] text-stone-300 leading-snug">You entered {logged} set{logged === 1 ? '' : 's'} under {current}. Move {logged === 1 ? 'it' : 'them'} to {ask}?</div>
+                <button onClick={() => { onVersion(ask, true); close(); }} data-did-as-move-yes className="mt-3 w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-3 text-[14px]">Move to {ask}</button>
+                <button onClick={() => { onVersion(ask, false); close(); }} data-did-as-move-no className="mt-2 w-full border border-stone-700 text-stone-200 rounded-lg py-3 text-[14px]">Leave on {current}</button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  {versions.map((n) => (
+                    <button key={n} onClick={() => pick(n)} role="radio" aria-checked={n === current} data-did-as-pick={n} className={`w-full flex items-center justify-between gap-2 text-left rounded-lg border px-3 py-3 ${n === current ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-950/60'}`}>
+                      <span className="min-w-0"><span className="block text-[14px] text-stone-100 truncate">{n}</span><span className="block text-[11px] text-stone-500">{[exEquipName(n), n === slot ? 'planned' : ''].filter(Boolean).join(' · ')}</span></span>
+                      {n === current && <Check size={16} className="text-amber-400 shrink-0" />}
+                    </button>
+                  ))}
+                </div>
+                <div className="text-[11px] text-stone-500 leading-snug mt-2.5">Each version keeps its own weights, history and one-rep max. Change this list in the plan editor under More. For a different grip, use the lift's notes.</div>
+              </>
+            )}
+          </div>
+        </div>, document.body)}
+    </>
+  );
+}
+
+function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion, exercise, log, history, onUpdate, onFillWeight, completed, onToggleComplete, phase = 'recomp' }) {
   const words = exWeight(exercise);
   const [whyOpen, setWhyOpen] = useState(false); // the (i) line under the weight header
   const [expanded, setExpanded] = useState(false);
@@ -33129,7 +33324,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           className="flex-1 flex items-center justify-between text-left"
         >
           <div className="flex-1">
-            <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.name}</div>
+            <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.slot || exercise.name}</div>
             {exercise.rampNote && <div className="text-[11px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
             <LiftNextLine name={exercise.name} />
             <div className="flex flex-wrap items-center gap-x-2 mt-0.5 mono text-[11px] text-stone-500">
@@ -33151,6 +33346,11 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           <ChevronRight size={16} className={`text-stone-600 transition-transform ${expanded ? 'rotate-90' : ''}`} />
         </button>
       </div>
+      {onVersion && versions.length > 1 && (expanded || exercise.slot) && (
+        <div className="px-3 pb-2.5 -mt-1" style={{ paddingLeft: 50 }}>
+          <DidItAs slot={slot.name} current={exercise.name} versions={versions} logged={log.filter((x) => x && (x.weight || x.reps)).length} onVersion={onVersion} />
+        </div>
+      )}
 
       {expanded && (
         <div className="px-4 pb-3 pt-1">
@@ -33228,7 +33428,9 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
           ) : (
             exercise.track && (
               <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2 mb-3 text-[12px] mono text-stone-500" data-wk-aim>
-                First time logging — start light, find a weight that lets you hit {exercise.reps} reps at {firstRpeText(exercise.rpe)}.
+                {exercise.slot || otherHistory.length ? <>First time on {exercise.name}. Start lighter and find a weight for {exercise.reps}.</> : <>First time logging — start light, find a weight that lets you hit {exercise.reps} reps at {firstRpeText(exercise.rpe)}.</>}
+                {(() => { const o = otherHistory.map((x) => ({ ...x, top: findLastTopSet(x.history) })).filter((x) => x.top).sort((a, b) => String(b.top.date).localeCompare(String(a.top.date)))[0];
+                  return o ? <div className="mt-1 text-stone-400" data-did-as-ref>For reference: {o.top.weight} {exWeight(o.ex).unit} × {o.top.reps} on {o.name}. Not the same weight on this one.</div> : null; })()}
               </div>
             )
           )}
@@ -33246,7 +33448,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               <div className="text-[12px] text-stone-300 leading-snug">Count the weight of the empty sled, arm or bar?</div>
               <div className="flex gap-1.5 mt-1.5">
                 {[[false, 'No, plates only'], [true, 'Yes, add it']].map(([v, text]) => (
-                  <button key={text} onClick={() => setExerciseSled(exercise.name, v)} data-weight-sled-pick={v ? 'yes' : 'no'} className="flex-1 text-[12px] py-2 rounded-md border border-stone-700 text-stone-200">{text}</button>
+                  <button key={text} onClick={() => setExerciseSled(exercise.name, v, exercise.slot)} data-weight-sled-pick={v ? 'yes' : 'no'} className="flex-1 text-[12px] py-2 rounded-md border border-stone-700 text-stone-200">{text}</button>
                 ))}
               </div>
               <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Asked once. Change it later in the plan editor under More.</div>
@@ -33307,7 +33509,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
           {history.length > 0 && (
             <div className="mt-3 pt-3 border-t border-stone-800">
-              <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mb-1.5">Last 3 sessions</div>
+              <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mb-1.5">Last 3 sessions{otherHistory.length || exercise.slot ? ` · ${exercise.name}` : ''}</div>
               {history.slice(0, 3).map((h, i) => (
                 <div key={i} className="flex items-center gap-2 text-[12px] mono text-stone-400 mb-0.5">
                   <span className="text-stone-600 w-12">{fmtDate(h.date)}</span>
@@ -33318,6 +33520,14 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               ))}
             </div>
           )}
+          {otherHistory.map((o) => (
+            <div key={o.name} className="mt-2.5" data-version-history={o.name}>
+              <div className="text-[11px] mono text-stone-500 mb-1">{o.name}{exEquipName(o.name) ? ` · ${exEquipName(o.name)}` : ''}</div>
+              {o.history.slice(0, 2).map((h, i) => (
+                <div key={i} className="flex items-center gap-2 text-[12px] mono text-stone-400 mb-0.5"><span className="text-stone-600 w-12">{fmtDate(h.date)}</span><span className="tabular">{(Array.isArray(h.sets) ? h.sets : []).filter(Boolean).map((s) => `${s.weight || '—'}×${s.reps || '—'}`).join('  ·  ')}</span></div>
+              ))}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -33526,7 +33736,7 @@ function BodyMapView() {
           if (!Array.isArray(arr)) continue;
           const valid = arr.filter((s) => parseInt(s.reps) > 0).length;
           if (!valid) continue;
-          const muscles = MUSCLE_MAP[ex];
+          const muscles = MUSCLE_MAP[ex] || MUSCLE_MAP[variantSlotOf(entry, ex)];
           if (!muscles) continue;
           if (!liftMap[ex]) liftMap[ex] = { name: ex, sets: 0, muscles };
           liftMap[ex].sets += valid;
@@ -33909,7 +34119,14 @@ function StrengthTrend() {
     return () => { cancelled = true; };
   }, []);
   if (!series) return null;
-  const lifts = Object.keys(series).filter((n) => series[n].length >= 2).sort((a, b) => series[b].length - series[a].length).slice(0, 8);
+  // Versions of one planned lift sit together, each with its own line; their weights are never mixed.
+  const slotFor = {};
+  for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track) for (const v of exVariants(e)) if (series[v] && series[e.name] && !slotFor[v]) slotFor[v] = e.name;
+  const isSlot = new Set(Object.values(SCHEDULE_RAW || SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => (b.exercises || []).map((e) => e.name))));
+  for (const v of Object.keys(slotFor)) if (isSlot.has(v)) delete slotFor[v];
+  const ready = Object.keys(series).filter((n) => series[n].length >= 2).sort((a, b) => series[b].length - series[a].length);
+  const heads = ready.filter((n) => !slotFor[n] || !ready.includes(slotFor[n])).slice(0, 8);
+  const lifts = heads.flatMap((n) => [n, ...ready.filter((v) => slotFor[v] === n)]);
   return (
     <div className="mb-5" data-strength-trend>
       <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Strength trend</div>
@@ -33922,7 +34139,7 @@ function StrengthTrend() {
             return (
               <div key={n} className="bg-stone-900 border border-stone-800 rounded-lg overflow-hidden" data-strength-lift={n}>
                 <button onClick={() => setOpen(open === n ? null : n)} className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
-                  <span className="text-sm text-stone-200 truncate">{n}</span>
+                  <span className="min-w-0"><span className="block text-sm text-stone-200 truncate">{n}</span><span className="block text-[11px] text-stone-500 truncate" data-strength-equip>{[exEquipName(n), slotFor[n] ? `version of ${slotFor[n]}` : ''].filter(Boolean).join(' · ')}</span></span>
                   <span className="flex items-center gap-2 shrink-0">
                     <span className="mono tabular text-sm text-stone-100">~{last} <span className="text-[11px] text-stone-400">{exWeightByName(n).unit}</span></span>
                     <span className={`mono text-[11px] ${diff > 0 ? 'text-emerald-400' : diff < 0 ? 'text-rose-400' : 'text-stone-500'}`}>{diff > 0 ? '+' : ''}{diff}</span>
