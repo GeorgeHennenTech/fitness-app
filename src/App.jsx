@@ -5089,14 +5089,14 @@ function GoalsEditor() {
           onClick={() => { setShowPaste(true); setPasteError(null); }}
           className="w-full mb-4 bg-stone-950 border border-stone-700 hover:border-amber-400/50 rounded-lg py-2.5 text-xs mono text-amber-300 flex items-center justify-center gap-2 transition-colors"
         >
-          <Sparkles size={12} />
+
           Paste text to auto-fill
         </button>
       ) : (
         <div className="border border-stone-800 rounded-lg p-3 mb-4 bg-stone-900">
           <div className="flex items-center justify-between mb-2">
             <div className="text-[12px] text-stone-500 mono flex items-center gap-1.5">
-              <Sparkles size={11} className="text-amber-400" />
+
               Auto-fill from text
             </div>
             <button
@@ -5191,7 +5191,7 @@ function GoalsEditor() {
 
       {['lift', 'cardio', 'rest'].map((t) => (
         <div key={t} className="border border-stone-800 rounded-lg p-3 mb-2 bg-stone-900/30">
-          <div className="text-[12px] mono text-stone-300 mb-2">{t} days</div>
+          <div className="text-[12px] mono text-stone-300 mb-2">{t[0].toUpperCase() + t.slice(1)} days</div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className={labelClass}>Calories</label>
@@ -5395,6 +5395,12 @@ function _bgCss(theme) {
     for (const [c, rgb] of Object.entries(PALE)) for (const op of [null, 60, 70, 80, 90]) {
       const opClass = op == null ? '' : `\\/${op}`, opVal = op == null ? '' : ` / ${op / 100}`;
       css += `html[data-light="1"] .text-${c}-200${opClass}{color:rgb(${rgb}${opVal})!important}`;
+    }
+    // Accent, green and red words are too pale on a light page. Accent words read as plain dark text; green and red go deeper.
+    const INK = { amber: '41 37 36', emerald: '4 120 87', rose: '190 18 60' };
+    for (const [c, rgb] of Object.entries(INK)) for (const shade of c === 'amber' ? [200, 300, 400, 500] : [300, 400]) for (const op of [null, 60, 70, 80, 90]) {
+      const opClass = op == null ? '' : `\\/${op}`;
+      css += `html[data-light="1"] .text-${c}-${shade}${opClass}{color:rgb(${rgb})!important}`;
     }
     // Note: text-stone-950 (dark text on accent buttons) is intentionally left
     // untouched — it sits on colored buttons and stays readable.
@@ -7017,7 +7023,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
       <div className="px-4 pb-2 border-b border-stone-800" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <div className="min-w-0">
-            <div className="text-[12px] text-amber-300 mono">{heading}</div>
+            <div className="text-[12px] text-amber-300 mono first-letter:uppercase">{heading}</div>
             <div className="text-sm text-stone-100 truncate">{title}</div>
           </div>
           <button onClick={onClose} data-picker-done className="bg-amber-400 text-stone-950 font-semibold rounded-lg px-4 py-2 text-sm shrink-0">Done{count ? ` · ${count} added` : ''}</button>
@@ -7420,14 +7426,14 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                           {ei < b.exercises.length - 1 && (
                             <button onClick={() => set((r) => { if (r.ssNext) delete r.ssNext; else r.ssNext = true; })} role="checkbox" aria-checked={linked} data-plan-ex-superset
                               className="w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
-                              <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${linked ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+                              <span className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${linked ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
                               <span className="min-w-0"><span className="block text-[13px] text-stone-100">Superset with the next exercise</span><span className="block text-[12px] text-stone-500 truncate">{b.exercises[ei + 1]?.name || 'the one below'}: one set of each back to back, then rest</span></span>
                             </button>
                           )}
                           {ex.track !== false && !isSoft(ex.name || '') && (
                             <button onClick={() => set((r) => { if (r.toFailure) delete r.toFailure; else r.toFailure = true; })} role="checkbox" aria-checked={!!ex.toFailure} data-plan-ex-failure
                               className="w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
-                              <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${ex.toFailure ? 'bg-rose-400 border-rose-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+                              <span className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${ex.toFailure ? 'bg-rose-400 border-rose-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
                               <span className="text-[13px] text-stone-100">Last set goes until failure</span>
                             </button>
                           )}
@@ -7620,7 +7626,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                 <div className="text-[12px] text-stone-500 leading-snug mt-1" data-plan-ex-equip-note>Weight box says <span className="text-stone-300">{w.head}</span>. {w.why}</div>
                                 {w.equip === 'plates' && (
                                   <button onClick={() => set((r) => { r.sled = r.sled !== true; })} role="checkbox" aria-checked={ex.sled === true} data-plan-ex-sled className="mt-2 w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
-                                    <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${ex.sled ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+                                    <span className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${ex.sled ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
                                     <span className="text-[13px] text-stone-100">Count the sled, arm or bar weight</span>
                                   </button>
                                 )}
@@ -7698,7 +7704,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                           </div>
                         </div>
                       )}
-                      {linked && <div className="mono text-[12px] text-stone-300 pl-[82px] pb-1 -mt-1" data-plan-superset-link>superset with ↓</div>}
+                      {linked && <div className="mono text-[12px] text-stone-300 pl-[82px] pb-1 -mt-1" data-plan-superset-link>Superset with ↓</div>}
                     </div>
                   );
                 })}
@@ -7743,7 +7749,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
               <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1 mb-2" role="tablist" aria-label="Weekly targets">
                 {[[false, 'Recommended'], [true, 'My targets']].map(([mine, text]) => (
                   <button key={text} role="tab" aria-selected={custom === mine} onClick={() => setMode(mine)} data-plan-targets-mode={mine ? 'mine' : 'rec'}
-                    className={`flex-1 text-[12px] py-1.5 rounded-md ${custom === mine ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{text}</button>
+                    className={`flex-1 text-[12px] py-1.5 rounded-md ${custom === mine ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>{text}</button>
                 ))}
               </div>
               {vLen > 1 && (
@@ -7986,7 +7992,7 @@ function StretchBuilder({ entry, isActive, onSave, onCancel }) {
           <Q n={5} title="How long each time?">
             {STRETCH_MINUTES.map((m) => <button key={m} onClick={() => setAnswers((a) => ({ ...a, minutes: m }))} aria-pressed={answers.minutes === m} data-stretch-minutes={m} className={chip(answers.minutes === m)}>{m} min</button>)}
           </Q>
-          <button onClick={suggest} data-stretch-suggest className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5"><Sparkles size={15} /> Suggest my program</button>
+          <button onClick={suggest} data-stretch-suggest className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm flex items-center justify-center gap-1.5">Suggest my program</button>
           {entry.routines && <div className="text-[12px] text-stone-500 mt-2">Suggesting again replaces the lists you have now.</div>}
         </div>
       ) : (
@@ -7995,7 +8001,7 @@ function StretchBuilder({ entry, isActive, onSave, onCancel }) {
           <button onClick={() => setStep('ask')} data-stretch-reask className="text-[12px] text-stone-300 underline underline-offset-2 mb-3">Change my answers and suggest again</button>
           <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1 mb-2" role="tablist" aria-label="Routine">
             {STRETCH_WHEN.map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-stretch-tab={id} className={`flex-1 text-[12px] py-1.5 rounded-md leading-tight ${tab === id ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-stretch-tab={id} className={`flex-1 text-[12px] py-1.5 rounded-md leading-tight ${tab === id ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>
                 {label}<span className="block mono text-[12px] opacity-80">{(routines[id] || []).length ? `${routines[id].length} · ${stretchMinutes(routines[id])} min` : 'none'}</span>
               </button>
             ))}
@@ -8333,7 +8339,7 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
         {calc?.ready && <div className="text-right shrink-0 text-[13px] text-stone-400 tabular"><div className="text-stone-100">{calc.kcal} kcal</div>{calc.steps > 0 && <div data-steps-phone-mi>{calc.phoneMiles} mi phone</div>}{calc.offMiles > 0 && <div data-steps-off-mi>{calc.offMiles} mi treadmill</div>}</div>}
       </div>
       {Number(e.steps) > 0 && <button onClick={() => set({ incline: !e.incline })} role="checkbox" aria-checked={!!e.incline} data-steps-incline className="mt-3 flex items-center gap-2 text-[13px] text-stone-200">
-        <span className={`w-5 h-5 rounded border flex items-center justify-center ${e.incline ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+        <span className={`w-5 h-5 rounded-full border flex items-center justify-center ${e.incline ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
         Some were on an incline
       </button>}
       {e.incline && (
@@ -8538,14 +8544,14 @@ function SkipCard({ activeDate, session, day, logged, skipRec, onSkip, onUndo })
     <div className="mb-4 grid grid-cols-2 gap-2" data-skip>
       {isToday && (
         <button disabled={busy} onClick={() => go(() => onSkip(activeDate, 'off'))} data-skip-today
-          className="rounded-xl border-2 border-stone-600 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
+          className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
           <span className="block text-[14px] font-semibold text-stone-100">Can't train today</span>
           <span className="block text-[12px] text-stone-400 leading-snug mt-0.5">{session.name || `Day ${day}`} moves to tomorrow</span>
         </button>
       )}
       {isToday && (missed
         ? <button disabled={busy} onClick={() => go(() => onSkip(missed.date, 'missed'))} data-skip-missed
-            className="rounded-xl border-2 border-stone-600 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
+            className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
             <span className="block text-[14px] font-semibold text-stone-100">I missed a workout</span>
             <span className="block text-[12px] text-stone-400 leading-snug mt-0.5">Do {missed.name} ({fmtDate(missed.date)}) today instead</span>
           </button>
@@ -8555,7 +8561,7 @@ function SkipCard({ activeDate, session, day, logged, skipRec, onSkip, onUndo })
           </div>)}
       {isPast && (
         <button disabled={busy} onClick={() => go(() => onSkip(activeDate, 'missed'))} data-skip-past
-          className="col-span-2 rounded-xl border-2 border-stone-600 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
+          className="col-span-2 rounded-xl border border-stone-700 bg-stone-900 px-3 py-3 text-left disabled:opacity-40">
           <span className="block text-[14px] font-semibold text-stone-100">I didn't do this workout</span>
           <span className="block text-[12px] text-stone-400 leading-snug mt-0.5">{session.name || `Day ${day}`} moves to today, and the plan carries on from there</span>
         </button>
@@ -8631,7 +8637,7 @@ function PreferencesPanel() {
     <div className="flex gap-1 bg-stone-950 border border-stone-800 rounded-lg p-1" role="tablist" data-pref={name}>
       {options.map(([v, label]) => (
         <button key={String(v)} role="tab" aria-selected={value === v} onClick={() => onPick(v)} data-pref-option={String(v)}
-          className={`flex-1 text-[12px] py-1.5 px-2 rounded-md ${value === v ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{label}</button>
+          className={`flex-1 text-[12px] py-1.5 px-2 rounded-md ${value === v ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>{label}</button>
       ))}
     </div>
   );
@@ -8656,7 +8662,7 @@ function PreferencesPanel() {
   );
   const Group = ({ title, children }) => (
     <div className="mb-4">
-      <div className="text-[12px] text-stone-500 mono mb-1">{title}</div>
+      <div className="text-[12px] text-stone-500 mono mb-1 first-letter:uppercase">{title}</div>
       <div className="bg-stone-900 border border-stone-800 rounded-xl px-3">{children}</div>
     </div>
   );
@@ -8690,12 +8696,12 @@ function SettingsSection({ id, icon: Icon, title, about, openId, onToggle, child
   return (
     <section className={`rounded-2xl border mb-3 overflow-hidden ${open ? 'border-stone-700 bg-stone-900/40' : 'border-stone-800 bg-stone-900/70'}`} data-settings-section={id} data-open={open ? '1' : '0'}>
       <button onClick={() => onToggle(open ? null : id)} aria-expanded={open} data-settings-toggle className="w-full flex items-center gap-3 px-4 py-3.5 text-left">
-        <span className={`shrink-0 w-9 h-9 rounded-xl flex items-center justify-center ${open ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-amber-400'}`}><Icon size={18} /></span>
+        <Icon size={20} strokeWidth={1.75} className={`shrink-0 ${open ? 'text-stone-100' : 'text-stone-400'}`} />
         <span className="flex-1 min-w-0">
           <span className="block text-[15px] font-semibold text-stone-100 leading-tight">{title}</span>
           <span className="block text-[12px] text-stone-500 leading-snug mt-0.5">{about}</span>
         </span>
-        <ChevronDown size={16} className={`shrink-0 text-stone-500 transition-transform ${open ? 'rotate-180 text-amber-400' : ''}`} />
+        <ChevronDown size={16} className={`shrink-0 text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && <div className="px-4 pb-5 pt-1 border-t border-stone-800 [&>*:first-child]:mt-4 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">{children}</div>}
     </section>
@@ -9348,7 +9354,7 @@ function CycleSetup({ onCycleChange }) {
 
   return (
     <div className="mt-8 border-t border-stone-900 pt-5">
-      <div className="text-[12px] text-stone-500 mono mb-2">Cycle Setup</div>
+      <div className="text-[12px] text-stone-500 mono mb-2">Cycle setup</div>
       <p className="text-sm text-stone-400 mt-2 leading-relaxed">
         Your whole D1–D7 cycle is derived from one anchor: a single date and the day it was. Every other date counts forward and backward from it. To fix the cycle, just set what today is below — that re-anchors everything.
       </p>
@@ -9698,7 +9704,7 @@ function PriceBookManager() {
   return (
     <div className="mt-8" data-price-list>
       <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center justify-between text-left">
-        <span className="text-[12px] text-stone-500 mono">Ingredient Prices</span>
+        <span className="text-[12px] text-stone-500 mono">Ingredient prices</span>
         <ChevronDown size={15} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       <p className="text-sm text-stone-400 mt-2">
@@ -9908,7 +9914,7 @@ function LearnedDataManager() {
   return (
     <div className="mt-8">
       <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center justify-between text-left">
-        <span className="text-[12px] text-stone-500 mono">Learned Data</span>
+        <span className="text-[12px] text-stone-500 mono">Learned data</span>
         <ChevronDown size={15} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       <p className="text-sm text-stone-400 mt-2">
@@ -10437,7 +10443,7 @@ function TDEEPanel() {
         <div className="mono text-[12px] text-stone-500">{data.weightEntries} weigh-ins · {data.nutDays} meal days</div>
       </div>
       <div className="flex items-baseline gap-2">
-        <div className="display text-4xl font-semibold tabular text-amber-400">{data.tdee}</div>
+        <div className="display text-4xl font-semibold tabular text-stone-50">{data.tdee}</div>
         <div className="text-stone-500 mono text-xs">cal/day to maintain</div>
       </div>
       <div className="grid grid-cols-2 gap-3 mt-3 pt-3 border-t border-stone-800">
@@ -10585,7 +10591,7 @@ function CompositionProjection() {
   if (!data.ready) {
     return (
       <div className="bg-stone-900 border border-stone-800 rounded-lg p-3 mb-5">
-        <div className="mono text-[12px] text-stone-500 mb-1">Body Composition Projection</div>
+        <div className="mono text-[12px] text-stone-500 mb-1">Body composition projection</div>
         <div className="text-xs text-stone-500 leading-relaxed">{data.reason}</div>
       </div>
     );
@@ -10689,7 +10695,7 @@ function VolumePanel() {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Dumbbell size={12} className="text-amber-400" />
-          <div className="mono text-[12px] text-amber-400">Weekly Volume</div>
+          <div className="mono text-[12px] text-amber-400">Weekly volume</div>
         </div>
         <div className="mono text-[12px] text-stone-500">Done last 7 days · planned per week</div>
       </div>
@@ -10833,7 +10839,7 @@ function WeeklyReview() {
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-5">
       <div className="flex items-start justify-between mb-3 gap-3">
         <div className="min-w-0">
-          <div className="mono text-[12px] text-amber-400">Weekly Review</div>
+          <div className="mono text-[12px] text-amber-400">Weekly review</div>
           <div className="mono text-[12px] text-stone-500 mt-0.5">Week of {fmtDateLong(weekStart)}</div>
         </div>
         <button
@@ -10841,7 +10847,7 @@ function WeeklyReview() {
           disabled={loading}
           className="shrink-0 mono text-[12px] px-2.5 py-1.5 border border-stone-700 hover:border-amber-400/50 rounded text-stone-300 hover:text-amber-400 disabled:opacity-40 flex items-center gap-1.5"
         >
-          {loading ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
+          {loading ? <Loader2 size={11} className="animate-spin" /> : null}
           {review ? 'Regenerate' : 'Generate'}
         </button>
       </div>
@@ -10875,16 +10881,16 @@ function WeeklyReview() {
 // Without the endpoint deployed the UI still works via manual entry.
 
 const RECEIPT_CATEGORIES = [
-  { id: 'protein',     label: 'Protein',     color: 'bg-rose-400/15 text-rose-300 border-rose-400/30',           hex: '#fb7185' },
-  { id: 'produce',     label: 'Produce',     color: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30',   hex: '#34d399' },
-  { id: 'dairy',       label: 'Dairy',       color: 'bg-sky-400/15 text-sky-300 border-sky-400/30',               hex: '#38bdf8' },
-  { id: 'carbs',       label: 'Carbs',       color: 'bg-amber-400/15 text-amber-300 border-amber-400/30',         hex: '#fbbf24' },
-  { id: 'snacks',      label: 'Snacks',      color: 'bg-orange-400/15 text-orange-300 border-orange-400/30',      hex: '#fb923c' },
-  { id: 'supplements', label: 'Supplements', color: 'bg-violet-400/15 text-violet-300 border-violet-400/30',      hex: '#a78bfa' },
-  { id: 'beverages',   label: 'Beverages',   color: 'bg-cyan-400/15 text-cyan-300 border-cyan-400/30',            hex: '#22d3ee' },
-  { id: 'household',   label: 'Household',   color: 'bg-stone-400/15 text-stone-300 border-stone-400/30',         hex: '#AEAEB2' },
-  { id: 'alcohol',     label: 'Alcohol',     color: 'bg-fuchsia-400/15 text-fuchsia-300 border-fuchsia-400/30',   hex: '#e879f9' },
-  { id: 'other',       label: 'Other',       color: 'bg-stone-400/15 text-stone-400 border-stone-700',            hex: '#8E8E93' },
+  { id: 'protein',     label: 'Protein',     color: 'bg-stone-800 text-stone-300 border-stone-700',           hex: '#fb7185' },
+  { id: 'produce',     label: 'Produce',     color: 'bg-stone-800 text-stone-300 border-stone-700',   hex: '#34d399' },
+  { id: 'dairy',       label: 'Dairy',       color: 'bg-stone-800 text-stone-300 border-stone-700',               hex: '#38bdf8' },
+  { id: 'carbs',       label: 'Carbs',       color: 'bg-stone-800 text-stone-300 border-stone-700',         hex: '#fbbf24' },
+  { id: 'snacks',      label: 'Snacks',      color: 'bg-stone-800 text-stone-300 border-stone-700',      hex: '#fb923c' },
+  { id: 'supplements', label: 'Supplements', color: 'bg-stone-800 text-stone-300 border-stone-700',      hex: '#a78bfa' },
+  { id: 'beverages',   label: 'Beverages',   color: 'bg-stone-800 text-stone-300 border-stone-700',            hex: '#22d3ee' },
+  { id: 'household',   label: 'Household',   color: 'bg-stone-800 text-stone-300 border-stone-700',         hex: '#AEAEB2' },
+  { id: 'alcohol',     label: 'Alcohol',     color: 'bg-stone-800 text-stone-300 border-stone-700',   hex: '#e879f9' },
+  { id: 'other',       label: 'Other',       color: 'bg-stone-800 text-stone-300 border-stone-700',            hex: '#8E8E93' },
 ];
 
 // Units available when adding/editing a pantry item. Package-type units come
@@ -11935,7 +11941,7 @@ function TrendBars({ weeks }) {
         {selected ? (
           <div className="flex items-center justify-between bg-amber-400/10 border border-amber-400/30 rounded px-2.5 py-1.5 text-[12px]">
             <span className="text-stone-300">Week of {fmtDate(selected.start)}</span>
-            <span className="text-amber-400 font-semibold tabular">{fmtMoney(selected.total)}</span>
+            <span className="text-stone-50 font-semibold tabular">{fmtMoney(selected.total)}</span>
           </div>
         ) : (
           <div className="text-stone-500 text-[12px] text-center py-1">Tap a bar for week details</div>
@@ -12095,7 +12101,7 @@ function DailyFoodCostChart({ days }) {
       {/* Header — MTD total + average */}
       <div className="flex items-baseline justify-between mb-2.5">
         <div>
-          <div className="display text-xl font-semibold text-amber-400 tabular">{fmtMoney(mtdTotal)}</div>
+          <div className="display text-xl font-semibold text-stone-50 tabular">{fmtMoney(mtdTotal)}</div>
           <div className="mono text-[12px] text-stone-500 mt-0.5">
             {trackedDays.length} {trackedDays.length === 1 ? 'day' : 'days'} tracked · avg {fmtMoney(avgPerDay)}/day
           </div>
@@ -12169,7 +12175,7 @@ function DailyFoodCostChart({ days }) {
               {fmtDate(selected.date)}
               {selected.isToday && <span className="text-stone-500 ml-1.5">· today</span>}
             </span>
-            <span className="text-amber-400 font-semibold tabular">{fmtMoney(selected.total)}</span>
+            <span className="text-stone-50 font-semibold tabular">{fmtMoney(selected.total)}</span>
           </div>
         ) : (
           <div className="text-stone-500 text-[12px] text-center py-1">Tap a bar for day details</div>
@@ -12203,9 +12209,9 @@ function ReceiptsInsights({ receipts }) {
     <div className="space-y-3 mb-5">
       {/* Monthly hero w/ delta vs last month */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-5">
-        <div className="text-[12px] text-stone-500 mono">This Month</div>
+        <div className="text-[12px] text-stone-500 mono">This month</div>
         <div className="flex items-baseline gap-2 mt-1">
-          <div className="display text-3xl font-semibold text-amber-400 tabular">{fmtMoney(stats.thisMonth)}</div>
+          <div className="display text-3xl font-semibold text-stone-50 tabular">{fmtMoney(stats.thisMonth)}</div>
           {showDelta && (
             <div className={`mono text-xs flex items-center gap-0.5 ${deltaUp ? 'text-rose-400' : 'text-emerald-400'}`}>
               {deltaUp ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
@@ -12234,7 +12240,7 @@ function ReceiptsInsights({ receipts }) {
       {foodDaysLoaded && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
-            <div className="mono text-[12px] text-stone-500">Food Eaten This Month</div>
+            <div className="mono text-[12px] text-stone-500">Food eaten this month</div>
             <div className="mono text-[12px] text-stone-500">daily $</div>
           </div>
           {hasAnyFoodCost ? (
@@ -12255,7 +12261,7 @@ function ReceiptsInsights({ receipts }) {
       {stats.categories.length > 0 && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
-            <div className="mono text-[12px] text-stone-500">By Category</div>
+            <div className="mono text-[12px] text-stone-500">By category</div>
             <div className="mono text-[12px] text-stone-500">this month</div>
           </div>
           <div className="flex items-center gap-4">
@@ -12281,7 +12287,7 @@ function ReceiptsInsights({ receipts }) {
       {stats.stores.length > 0 && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
-            <div className="mono text-[12px] text-stone-500">Top Stores</div>
+            <div className="mono text-[12px] text-stone-500">Top stores</div>
             <div className="mono text-[12px] text-stone-500">this month</div>
           </div>
           <div className="space-y-2.5">
@@ -12291,7 +12297,7 @@ function ReceiptsInsights({ receipts }) {
                 <div key={s.name}>
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className="text-stone-300 truncate flex-1 mr-2">{s.name}</span>
-                    <span className="mono tabular text-amber-400">{fmtMoney(s.total)}</span>
+                    <span className="mono tabular text-stone-100">{fmtMoney(s.total)}</span>
                   </div>
                   <div className="h-1.5 bg-stone-800 rounded-full overflow-hidden">
                     <div
@@ -12786,7 +12792,7 @@ function ReceiptsView() {
           onClick={() => setMainTab(t.id)}
           className={`flex-1 py-1.5 rounded-md text-[12px] mono transition-colors ${
             mainTab === t.id
-              ? 'bg-stone-800 text-amber-400'
+              ? 'bg-stone-700 text-stone-50'
               : 'text-stone-500 hover:text-stone-300'
           }`}
         >
@@ -12996,9 +13002,9 @@ function ReceiptList({ receipts, loaded, onAddNew, onPick }) {
         <ReceiptsInsights receipts={receipts} />
       ) : receipts.length === 1 ? (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-5">
-          <div className="text-[12px] text-stone-500 mono">This Month</div>
+          <div className="text-[12px] text-stone-500 mono">This month</div>
           <div className="flex items-baseline gap-2 mt-1">
-            <div className="display text-3xl font-semibold text-amber-400 tabular">{fmtMoney(monthTotal)}</div>
+            <div className="display text-3xl font-semibold text-stone-50 tabular">{fmtMoney(monthTotal)}</div>
             <div className="text-stone-500 mono text-xs">{thisMonth.length} trip</div>
           </div>
           <div className="mono text-[12px] text-stone-500 mt-2">
@@ -13024,7 +13030,7 @@ function ReceiptList({ receipts, loaded, onAddNew, onPick }) {
       ) : (
         <>
           {thisMonth.length > 0 && <PriceCheckCard receipts={thisMonth} title="Price check · this month" />}
-          <div className="text-[12px] text-stone-500 mono mb-2 px-1">All Receipts</div>
+          <div className="text-[12px] text-stone-500 mono mb-2 px-1">All receipts</div>
           {receipts.map((r) => (
             <button
               key={r.id}
@@ -13038,7 +13044,7 @@ function ReceiptList({ receipts, loaded, onAddNew, onPick }) {
                     {fmtDate(r.date)} · {r.items?.length || 0} items
                   </div>
                 </div>
-                <div className="mono tabular text-base text-amber-400 shrink-0">{fmtMoney(r.total)}</div>
+                <div className="mono tabular text-base text-stone-100 shrink-0">{fmtMoney(r.total)}</div>
               </div>
             </button>
           ))}
@@ -13135,7 +13141,7 @@ function ReceiptIntake({ onParsed, onManualEntry, onCancel }) {
         <button onClick={onCancel} className="text-stone-400 hover:text-stone-100 p-1.5 -ml-1.5">
           <ChevronLeft size={18} />
         </button>
-        <div className="text-[12px] text-stone-500 mono">New Receipt</div>
+        <div className="text-[12px] text-stone-500 mono">New receipt</div>
       </div>
 
       {stage === 'pick' && (
@@ -13323,11 +13329,11 @@ function ReceiptConfirm({ draft, photo, onSave, onCancel }) {
           <button onClick={onCancel} className="text-stone-400 hover:text-stone-100 p-1.5 -ml-1.5">
             <ChevronLeft size={18} />
           </button>
-          <div className="text-[12px] text-stone-500 mono">Confirm Receipt</div>
+          <div className="text-[12px] text-stone-500 mono">Confirm receipt</div>
         </div>
         {draft.parsedBy === 'ai' && (
           <div className="flex items-center gap-1 mono text-[12px] text-amber-400">
-            <Sparkles size={11} /> AI-parsed
+AI-parsed
           </div>
         )}
       </div>
@@ -13562,7 +13568,7 @@ function PriceCheckCard({ receipts, title, showLines }) {
   const overall = sum.pct > PRICE_CHECK.band ? 'over' : sum.pct < -PRICE_CHECK.band ? 'under' : 'typical';
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3" data-price-check={sum.lines.length}>
-      <div className="text-[12px] text-stone-500 mono">{title}</div>
+      <div className="text-[12px] text-stone-500 mono first-letter:uppercase">{title}</div>
       {!hasPrices ? (
         <div className="text-[12px] text-stone-400 mt-1.5 leading-snug">No reference prices yet. Open Settings → Food and prices → Ingredient prices and tap "Refresh current prices".</div>
       ) : sum.lines.length === 0 ? (
@@ -13691,7 +13697,7 @@ function ReceiptDetail({ receipt, onBack, onDelete, onUpdate }) {
         <div className="text-[12px] text-stone-500 mono">{fmtDateLong(receipt.date)}</div>
         <div className="display text-xl font-semibold mt-0.5 text-stone-100">{receipt.store || 'Unknown store'}</div>
         <div className="flex items-baseline gap-2 mt-3">
-          <div className="display text-3xl font-semibold text-amber-400 tabular">{fmtMoney(receipt.total)}</div>
+          <div className="display text-3xl font-semibold text-stone-50 tabular">{fmtMoney(receipt.total)}</div>
           <div className="text-stone-500 mono text-xs">total · {receipt.items?.length || 0} items</div>
         </div>
         {receipt.notes && (
@@ -13704,7 +13710,7 @@ function ReceiptDetail({ receipt, onBack, onDelete, onUpdate }) {
       <PriceCheckCard receipts={[receipt]} title="Price check" showLines />
 
       {/* Items grouped by category */}
-      <div className="text-[12px] text-stone-500 mono mb-2 px-1">Line Items</div>
+      <div className="text-[12px] text-stone-500 mono mb-2 px-1">Line items</div>
       {RECEIPT_CATEGORIES.map((c) => {
         const list = grouped[c.id];
         if (!list || list.length === 0) return null;
@@ -13743,7 +13749,7 @@ function ReceiptDetail({ receipt, onBack, onDelete, onUpdate }) {
                         )}
                         {match && (
                           <div className="mono text-[12px] text-amber-400/80 truncate mt-0.5 flex items-center gap-1">
-                            <Sparkles size={9} className="shrink-0" />
+
                             <span className="truncate">{match.food.name}</span>
                             {proteinCost && (
                               <span className="text-rose-300 shrink-0 ml-1">· ${proteinCost.costPerG.toFixed(3)}/g protein</span>
@@ -14299,9 +14305,9 @@ function PantryView() {
     <div className="relative pb-16">
       {/* Summary card */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-4">
-        <div className="text-[12px] text-stone-500 mono">In Your Kitchen</div>
+        <div className="text-[12px] text-stone-500 mono">In your kitchen</div>
         <div className="flex items-baseline gap-2 mt-1">
-          <div className="display text-3xl font-semibold text-amber-400 tabular">{inStock.length}</div>
+          <div className="display text-3xl font-semibold text-stone-50 tabular">{inStock.length}</div>
           <div className="text-stone-500 mono text-xs">items in stock</div>
         </div>
         {expiringSoon.length > 0 && (
@@ -14451,7 +14457,7 @@ function PantryView() {
               disabled={selectMode}
               className={`shrink-0 px-3 py-1 rounded-full mono text-[12px] border transition-colors disabled:opacity-40 ${
                 filter === f.id
-                  ? 'bg-amber-400/15 border-amber-400/50 text-amber-400'
+                  ? 'bg-stone-700 border-stone-600 text-stone-50'
                   : 'bg-stone-900 border-stone-800 text-stone-500 hover:text-stone-300'
               }`}
             >
@@ -14476,7 +14482,7 @@ function PantryView() {
       {/* Manual add form */}
       {showAdd && (
         <div className="bg-stone-900 border border-amber-400/30 rounded-xl p-3 mb-3">
-          <div className="text-[12px] text-amber-400 mono mb-2">Add Item</div>
+          <div className="text-[12px] text-amber-400 mono mb-2">Add item</div>
           <input
             type="text"
             value={draftName}
@@ -15422,7 +15428,7 @@ function MealPlanner({ pantryItems, recipes, targetDate, onClose, onAccepted }) 
             <div>
               {/* Totals card */}
               <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3">
-                <div className="text-[12px] text-stone-500 mono mb-2">Day Totals</div>
+                <div className="text-[12px] text-stone-500 mono mb-2">Day totals</div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
                     { key: 'cal', label: 'cal', color: 'amber' },
@@ -15446,7 +15452,7 @@ function MealPlanner({ pantryItems, recipes, targetDate, onClose, onAccepted }) 
                         }`}>
                           {totals[m.key]}{m.key !== 'cal' ? 'g' : ''}
                         </div>
-                        <div className="mono text-[12px] text-stone-500">{m.label}</div>
+                        <div className="mono text-[12px] text-stone-500 first-letter:uppercase">{m.label}</div>
                         <div className="mono text-[12px] text-stone-500 mt-0.5">target {targets[m.key]}{m.key !== 'cal' ? 'g' : ''}</div>
                         <div className="h-0.5 bg-stone-800 rounded-full mt-1 overflow-hidden">
                           <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
@@ -15460,7 +15466,7 @@ function MealPlanner({ pantryItems, recipes, targetDate, onClose, onAccepted }) 
               {/* AI reasoning */}
               {reasoning && (
                 <div className="bg-stone-900 border border-amber-400/20 rounded-md p-3 mb-3 flex items-start gap-2">
-                  <Sparkles size={12} className="text-amber-400 shrink-0 mt-0.5" />
+
                   <div className="text-xs text-stone-300 leading-relaxed">{reasoning}</div>
                 </div>
               )}
@@ -15549,7 +15555,7 @@ function PlannedMealsCard({ targetDate, label, plan, recipes, onPickRecipe, onDe
       <div className="flex items-center justify-between mb-3">
         <div>
           <div className="text-[12px] text-amber-400 mono flex items-center gap-1">
-            <Sparkles size={11} /> {label}
+{label}
           </div>
           <div className="mono text-[12px] text-stone-500 mt-0.5">
             {totals.cal} cal · {totals.protein}g protein planned
@@ -15814,7 +15820,7 @@ function RecipeIntake({ autoUrl = null, pantryItems = [], onParsed, onSaveDirect
             <div className="mb-3">
               <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-2">
                 <div className="text-[12px] mono text-stone-500 mb-1.5 flex items-center gap-1.5">
-                  <Sparkles size={11} className="text-amber-400" /> Guidance <span className="text-stone-500 normal-case tracking-normal">(optional)</span>
+Guidance <span className="text-stone-500 normal-case tracking-normal">(optional)</span>
                 </div>
                 <textarea
                   value={genGuidance}
@@ -15831,7 +15837,7 @@ function RecipeIntake({ autoUrl = null, pantryItems = [], onParsed, onSaveDirect
                 onClick={handleGenerate}
                 className="w-full bg-stone-900 border border-amber-400/40 hover:border-amber-400/70 rounded-xl p-4 flex items-center gap-3 active:scale-[0.99] transition-colors"
               >
-                <Sparkles size={18} className="text-amber-400 shrink-0" />
+
                 <div className="text-left flex-1">
                   <div className="text-sm font-semibold text-amber-400">Generate from pantry</div>
                   <div className="text-[12px] mono text-stone-400 mt-0.5">
@@ -15973,7 +15979,7 @@ function RecipeIntake({ autoUrl = null, pantryItems = [], onParsed, onSaveDirect
 
       {stage === 'video' && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-4">
-          <div className="text-[12px] mono text-stone-500 mb-2">Recipe From Video</div>
+          <div className="text-[12px] mono text-stone-500 mb-2">Recipe from video</div>
           <input
             type="url"
             value={videoUrlInput}
@@ -16006,7 +16012,7 @@ function RecipeIntake({ autoUrl = null, pantryItems = [], onParsed, onSaveDirect
 
       {stage === 'text' && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-4">
-          <div className="text-[12px] mono text-stone-500 mb-2">Paste Recipe Text</div>
+          <div className="text-[12px] mono text-stone-500 mb-2">Paste recipe text</div>
           <textarea
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
@@ -16120,7 +16126,7 @@ function RecipeIntake({ autoUrl = null, pantryItems = [], onParsed, onSaveDirect
                     </div>
                     {r.rationale && (
                       <div className="bg-stone-950/60 border border-amber-400/20 rounded p-2 mb-2 flex items-start gap-1.5">
-                        <Sparkles size={10} className="text-amber-400 shrink-0 mt-0.5" />
+
                         <div className="text-[12px] text-stone-300 leading-relaxed">{r.rationale}</div>
                       </div>
                     )}
@@ -16162,7 +16168,7 @@ function RecipeIntake({ autoUrl = null, pantryItems = [], onParsed, onSaveDirect
               onClick={handleGenerate}
               className="flex-1 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-md py-2.5 mono text-xs flex items-center justify-center gap-1.5"
             >
-              <Sparkles size={12} /> Generate 3 more
+Generate 3 more
             </button>
             <button
               onClick={onCancel}
@@ -16439,7 +16445,7 @@ function RecipeForm({ recipe, onSave, onCancel, tagColors = {} }) {
                 onClick={() => toggleMealType(m.id)}
                 className={`text-[12px] mono px-2 py-1 rounded border transition-colors ${
                   active
-                    ? 'bg-amber-400/15 border-amber-400/50 text-amber-400'
+                    ? 'bg-stone-700 border-stone-600 text-stone-50'
                     : 'border-stone-700 text-stone-500 hover:text-stone-300'
                 }`}
               >
@@ -16461,7 +16467,7 @@ function RecipeForm({ recipe, onSave, onCancel, tagColors = {} }) {
             { label: 'fat', value: fat, set: setFat, color: 'text-emerald-300' },
           ].map((m) => (
             <div key={m.label}>
-              <div className="text-[12px] mono text-stone-500 mb-0.5">{m.label}</div>
+              <div className="text-[12px] mono text-stone-500 mb-0.5 first-letter:uppercase">{m.label}</div>
               <input
                 type="number"
                 value={m.value}
@@ -17164,17 +17170,14 @@ function RecipesView() {
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-[12px] text-stone-500 mono">From Your Pantry</div>
-            <div className="display text-2xl font-semibold text-amber-400 tabular mt-0.5">
+            <div className="text-[12px] text-stone-500 mono">From your pantry</div>
+            <div className="display text-2xl font-semibold text-stone-50 tabular mt-0.5">
               {fullyCovered.length} <span className="text-base text-stone-400 font-normal">{fullyCovered.length === 1 ? 'recipe' : 'recipes'} ready</span>
             </div>
             <div className="mono text-[12px] text-stone-500 mt-1">
               {inStock} items in stock{expiringSoon > 0 ? ` · ${expiringSoon} expiring soon` : ''}
             </div>
           </div>
-          {fullyCovered.length > 0 && (
-            <Sparkles size={24} className="text-amber-400 opacity-60" />
-          )}
         </div>
       </div>
 
@@ -17220,7 +17223,7 @@ function RecipesView() {
           className="w-full bg-stone-900 hover:bg-stone-800 border border-amber-400/30 hover:border-amber-400/60 rounded-xl p-3 mb-3 flex items-center justify-between transition-colors active:scale-[0.99]"
         >
           <div className="flex items-center gap-2.5">
-            <Sparkles size={16} className="text-amber-400" />
+
             <div className="text-left">
               <div className="text-sm text-stone-100 font-medium">
                 {todayPlan ? 'Plan Tomorrow' : 'Plan Today'} with AI
@@ -17477,7 +17480,7 @@ function RecipesView() {
                     onClick={() => setFilter(f.id)}
                     className={`shrink-0 px-3 py-1 rounded-full mono text-[12px] border transition-colors ${
                       filter === f.id
-                        ? 'bg-amber-400/15 border-amber-400/50 text-amber-400'
+                        ? 'bg-stone-700 border-stone-600 text-stone-50'
                         : 'bg-stone-900 border-stone-800 text-stone-500 hover:text-stone-300'
                     }`}
                   >
@@ -18170,7 +18173,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                 onClick={() => setVariantIdx(-1)}
                 className={`mono text-[12px] px-2.5 py-1.5 rounded-md border transition-colors ${
                   variantIdx < 0
-                    ? 'bg-amber-400/10 border-amber-400 text-amber-400'
+                    ? 'bg-stone-700 border-stone-600 text-stone-50'
                     : 'bg-stone-950/60 border-stone-800 text-stone-400 hover:border-stone-700'
                 }`}
               >
@@ -18182,7 +18185,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                   onClick={() => setVariantIdx(i)}
                   className={`mono text-[12px] px-2.5 py-1.5 rounded-md border transition-colors ${
                     i === variantIdx
-                      ? 'bg-amber-400/10 border-amber-400 text-amber-400'
+                      ? 'bg-stone-700 border-stone-600 text-stone-50'
                       : 'bg-stone-950/60 border-stone-800 text-stone-400 hover:border-stone-700'
                   }`}
                 >
@@ -18253,7 +18256,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
 
                 {preview.headroom && (
                   <div className="text-[12px] text-stone-400 leading-snug mb-2 flex items-start gap-1.5">
-                    <Sparkles size={10} className="shrink-0 mt-0.5 text-stone-500" />
+
                     <span>{preview.headroom}</span>
                   </div>
                 )}
@@ -18303,14 +18306,14 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                   onClick={() => runTransform('cut')}
                   className="flex-1 flex items-center justify-center gap-1.5 bg-stone-800 hover:bg-stone-700 border border-emerald-400/30 text-stone-200 rounded-lg py-2 mono text-[12px]"
                 >
-                  <Sparkles size={12} className="text-emerald-400" />
+
                   {findVariantIdxByMode('cut') >= 0 ? 'Redo cut' : 'Make it cut-friendly'}
                 </button>
                 <button
                   onClick={() => runTransform('bulk')}
                   className="flex-1 flex items-center justify-center gap-1.5 bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200 rounded-lg py-2 mono text-[12px]"
                 >
-                  <Sparkles size={12} className="text-stone-300" />
+
                   {findVariantIdxByMode('bulk') >= 0 ? 'Redo bulk' : 'Make it bulk-friendly'}
                 </button>
               </div>
@@ -18330,19 +18333,19 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
         <div className="grid grid-cols-4 gap-1.5 mt-4">
           <div className="bg-stone-950/60 border border-amber-400/20 rounded-md py-1.5 text-center">
             <div className="mono tabular text-base text-amber-400 font-semibold">{scaledMacros.cal}</div>
-            <div className="mono text-[12px] text-stone-500">cal</div>
+            <div className="mono text-[12px] text-stone-500">Calories</div>
           </div>
           <div className="bg-stone-950/60 border border-rose-400/20 rounded-md py-1.5 text-center">
             <div className="mono tabular text-base text-rose-300 font-semibold">{scaledMacros.protein}g</div>
-            <div className="mono text-[12px] text-stone-500">protein</div>
+            <div className="mono text-[12px] text-stone-500">Protein</div>
           </div>
           <div className="bg-stone-950/60 border border-stone-600 rounded-md py-1.5 text-center">
             <div className="mono tabular text-base text-sky-300 font-semibold">{scaledMacros.carbs}g</div>
-            <div className="mono text-[12px] text-stone-500">carbs</div>
+            <div className="mono text-[12px] text-stone-500">Carbs</div>
           </div>
           <div className="bg-stone-950/60 border border-emerald-400/20 rounded-md py-1.5 text-center">
             <div className="mono tabular text-base text-emerald-300 font-semibold">{scaledMacros.fat}g</div>
-            <div className="mono text-[12px] text-stone-500">fat</div>
+            <div className="mono text-[12px] text-stone-500">Fat</div>
           </div>
         </div>
 
@@ -18396,12 +18399,12 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
       {(cost.matched > 0 || cost.unpriced?.length > 0) && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3">
           <div className="flex items-center justify-between mb-1">
-            <div className="text-[12px] mono text-stone-500">Estimated Cost</div>
+            <div className="text-[12px] mono text-stone-500">Estimated cost</div>
             <div className="mono text-[12px] text-stone-500">{cost.matched}/{cost.totalIngredients} ingredients priced</div>
           </div>
           {cost.matched > 0 ? (
             <div className="flex items-baseline gap-2">
-              <div className="display text-2xl font-semibold text-amber-400 tabular">
+              <div className="display text-2xl font-semibold text-stone-50 tabular">
                 ≈{fmtMoney(cost.total * servings / baseServings)}
               </div>
               <div className="mono text-[12px] text-stone-500">
@@ -18453,7 +18456,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                               : 'from your price book'}
                         </span>
                       </div>
-                      <div className="h-1 bg-stone-950 rounded-full overflow-hidden mt-1">
+                      <div className="h-1 bg-stone-800 rounded-full overflow-hidden mt-1">
                         <div className={`h-full rounded-full ${p.source === 'estimate' ? 'bg-stone-800' : 'bg-emerald-400/40'}`} style={{ width: `${share}%` }} />
                       </div>
                     </div>
@@ -18503,7 +18506,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                     onClick={fillMissingPrices}
                     className="w-full mt-2 flex items-center justify-center gap-1.5 bg-stone-800 hover:bg-stone-700 border border-emerald-400/30 text-stone-200 rounded-lg py-2 mono text-[12px]"
                   >
-                    <Sparkles size={12} className="text-emerald-400" />
+
                     Estimate the missing prices
                   </button>
                 )
@@ -18537,7 +18540,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
 
       {/* Pantry coverage */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3">
-        <div className="text-[12px] mono text-stone-500 mb-3">Pantry Coverage</div>
+        <div className="text-[12px] mono text-stone-500 mb-3">Pantry coverage</div>
 
         {cov.matched.length > 0 && (
           <div className="mb-3">
@@ -18584,7 +18587,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
                     {ing.variantName && <span className="mono text-[12px] text-amber-400/70 ml-1.5">· {ing.variantName}</span>}
                   </span>
                   {ing.primary && (
-                    <span className="mono text-[12px] text-rose-400/70 shrink-0">primary</span>
+                    <span className="mono text-[12px] text-rose-400/70 shrink-0">Primary</span>
                   )}
                 </div>
               ))}
@@ -18744,7 +18747,7 @@ function RecipeDetail({ recipe: baseRecipe, pantryItems, receipts = [], isFavori
 
       {/* Meal Prep — cook a batch, deduct pantry, create a Saved Meal with inventory */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3">
-        <div className="text-[12px] mono text-stone-500 mb-3">Meal Prep</div>
+        <div className="text-[12px] mono text-stone-500 mb-3">Meal prep</div>
 
         {prepResult && prepResult.success ? (
           <div>
@@ -19528,15 +19531,15 @@ function ShoppingView({ onConvertToReceipt }) {
     <div className="pb-32">
       {/* Summary card */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3">
-        <div className="text-[12px] text-stone-500 mono">Shopping List</div>
+        <div className="text-[12px] text-stone-500 mono">Shopping list</div>
         <div className="flex items-baseline gap-2 mt-1">
-          <div className="display text-2xl font-semibold text-amber-400 tabular">
+          <div className="display text-2xl font-semibold text-stone-50 tabular">
             {needed.length} <span className="text-base text-stone-400 font-normal">to buy</span>
           </div>
         </div>
         <div className="mono text-[12px] text-stone-500 mt-1">
           {got.length > 0 && `${got.length} checked off · `}
-          {todayCount > 0 ? `${todayCount} for today's plan` : 'no items urgent today'}
+          {todayCount > 0 ? `${todayCount} for today's plan` : 'Nothing urgent today'}
         </div>
       </div>
 
@@ -19549,7 +19552,7 @@ function ShoppingView({ onConvertToReceipt }) {
             onChange={(e) => setDraftName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') addManual(); }}
             placeholder="Add an item…"
-            className="flex-1 bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm text-stone-100"
+            className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm text-stone-100"
           />
           <input
             type="number"
@@ -19582,7 +19585,7 @@ function ShoppingView({ onConvertToReceipt }) {
           className="w-full px-3 py-2.5 flex items-center justify-between hover:bg-stone-900"
         >
           <div className="flex items-center gap-2">
-            <span className="mono text-[12px] text-stone-400">Common Items</span>
+            <span className="mono text-[12px] text-stone-400">Common items</span>
             {commons.length > 0 && (
               <span className="mono text-[12px] text-stone-500">{commons.length}</span>
             )}
@@ -19800,8 +19803,8 @@ function ShoppingView({ onConvertToReceipt }) {
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mt-4">
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-1.5">
-            <Sparkles size={11} className="text-stone-300" />
-            <div className="mono text-[12px] text-stone-400">For You</div>
+
+            <div className="mono text-[12px] text-stone-400">For you</div>
           </div>
           {forYouState !== 'working' && (
             <button onClick={runForYou} className="text-[12px] mono text-stone-300 hover:text-stone-300">
@@ -19810,7 +19813,7 @@ function ShoppingView({ onConvertToReceipt }) {
           )}
         </div>
         <div className="mono text-[12px] text-stone-500 leading-snug mb-2">
-          Grocery ideas based on what you actually log — nutrient gaps you're low on and cheaper protein sources.
+          Grocery ideas based on what you actually log: nutrient gaps you're low on and cheaper protein sources.
         </div>
 
         {forYouState === 'working' && (
@@ -19862,7 +19865,7 @@ function ShoppingView({ onConvertToReceipt }) {
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mt-4">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-1.5">
-              <Sparkles size={11} className="text-amber-400" />
+
               <div className="mono text-[12px] text-stone-400">Suggested ({suggestions.length})</div>
             </div>
             {suggestions.length > 1 && (
@@ -19891,7 +19894,7 @@ function ShoppingView({ onConvertToReceipt }) {
                     <div className="text-xs text-stone-200 truncate flex items-center gap-1.5">
                       {sug.name}
                       {isUrgent && (
-                        <span className="mono text-[12px] text-amber-400 shrink-0">today</span>
+                        <span className="mono text-[12px] text-amber-400 shrink-0">Today</span>
                       )}
                     </div>
                     <div className="mono text-[12px] text-stone-500 truncate">
@@ -20542,7 +20545,7 @@ function ShoppingItemRow({ item, onToggle, onRemove, onQty, isCommon = false, on
             </>
           )}
           {hasToday && !isGot && (
-            <span className="mono text-[12px] text-amber-400 shrink-0">today</span>
+            <span className="mono text-[12px] text-amber-400 shrink-0">Today</span>
           )}
         </div>
       </div>
@@ -22113,7 +22116,7 @@ function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone,
     onDone();
   };
   const prompt = (k, label, ph) => <label className="block"><span className="block text-[12px] text-stone-300 mb-0.5">{label}</span><textarea value={notes[k]} onChange={(e) => setNotes({ ...notes, [k]: e.target.value })} rows={2} placeholder={ph} data-week-review-note={k} className={`${DAY_FIELD} text-[13px]`} /></label>;
-  const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[12px] text-stone-500">{label}</div></div>;
+  const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[12px] text-stone-500 first-letter:uppercase">{label}</div></div>;
   const starBtn = (t) => <button onClick={() => setTodo(t.id, (x) => ({ ...x, star: !x.star }))} aria-pressed={!!t.star} aria-label={`${t.star ? 'Unstar' : 'Star'} ${t.text}`} data-week-review-star className={`shrink-0 p-1 ${t.star ? 'text-amber-300' : 'text-stone-500'}`}><Star size={14} fill={t.star ? 'currentColor' : 'none'} /></button>;
   return (
     <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-3" data-week-review>
@@ -22503,7 +22506,7 @@ function DayNotesCard({ notes, setNotes, date }) {
       ))}
       {pick && (
         <button onClick={() => setTurn((t) => t + 1)} disabled={keepN < 2} data-day-note-pick className="w-full text-left px-3 py-2.5 flex items-start gap-2.5">
-          <Sparkles size={16} className="text-amber-300 mt-0.5 shrink-0" />
+
           <span className="flex-1 min-w-0">
             <span className="block text-[13px] text-stone-100 whitespace-pre-wrap break-words">{pick.text}</span>
             {keepN > 1 && <span className="block text-[12px] text-stone-500">Tap for another · {keepN} notes</span>}
@@ -23193,7 +23196,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
             })}
           </div>
           {state.tpls.length > 1 && <div className="text-[12px] text-stone-500 mt-1.5">{DAY_WEEKDAYS.every((w, i) => state.week[i + 1] === tpl.id) ? 'Every day.' : 'Tap a day to use this routine on it.'}</div>}
-            <button onClick={() => { setBuilder({ mode: 'replace' }); window.scrollTo(0, 0); }} data-day-tpl-rebuild className="w-full mt-3 text-[12px] text-stone-200 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Sparkles size={12} /> Rebuild with Build my day</button>
+            <button onClick={() => { setBuilder({ mode: 'replace' }); window.scrollTo(0, 0); }} data-day-tpl-rebuild className="w-full mt-3 text-[12px] text-stone-200 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1">Rebuild with Build my day</button>
             <div className="flex gap-2 mt-2">
               <button onClick={() => newTpl('copy')} data-day-tpl-copy className="flex-1 text-[12px] text-stone-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Copy size={12} /> Copy this routine</button>
               {state.tpls.length > 1 && <button onClick={delTpl} data-day-tpl-delete className="flex-1 text-[12px] text-rose-300 border border-stone-800 rounded-md py-2 flex items-center justify-center gap-1"><Trash2 size={12} /> Delete routine</button>}
@@ -23215,7 +23218,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-stone-800">
           {arrange ? <span className="text-[12px] text-stone-500">Drag the grips, or hold any row</span>
-            : nItems === 0 ? <button onClick={() => setBuilder({ mode: 'replace' })} data-day-tpl-build-empty className="text-[12px] text-stone-200 flex items-center gap-1 py-1"><Sparkles size={12} /> Build my day for this routine</button>
+            : nItems === 0 ? <button onClick={() => setBuilder({ mode: 'replace' })} data-day-tpl-build-empty className="text-[12px] text-stone-200 flex items-center gap-1 py-1">Build my day for this routine</button>
             : <span className="text-[12px] text-stone-500 leading-snug" data-day-tpl-hint>Tap a row to change it. Tap open time to fill it.</span>}
           <DayArrange on={arrange} set={setArrange} />
         </div>
@@ -24151,7 +24154,7 @@ function Header({ day, activeDate, onOpenSettings }) {
     >
       <div className="max-w-3xl mx-auto px-4 pt-2 pb-2.5 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[13px] leading-[18px] text-stone-500">Recomp Protocol · Lean Athletic</div>
+          <div className="text-[13px] leading-[18px] text-stone-500 truncate">{isToday ? 'Recomp Protocol · ' : ''}Lean Athletic</div>
           <h1 className="display text-[20px] leading-7 truncate tabular" data-header-goal>{fromLb && toLb ? `${fromLb} → ${toLb}` : 'Tracker'}</h1>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
@@ -24304,8 +24307,8 @@ function ProgramCoach() {
         className="w-full flex items-center justify-between px-4 py-3 text-left"
       >
         <span className="flex items-center gap-2">
-          <Sparkles size={14} className="text-amber-400" />
-          <span className="text-sm text-stone-200 font-medium">Program Coach</span>
+
+          <span className="text-sm text-stone-200 font-medium">Program coach</span>
         </span>
         <ChevronDown size={15} className={`text-stone-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
@@ -24454,7 +24457,7 @@ function WeightFixCard({ onChanged }) {
       {open && <div className="mt-2 space-y-1.5">
         {f.sessions.map((x) => (
           <button key={x.date} role="checkbox" aria-checked={!skip[x.date]} onClick={() => setSkip({ ...skip, [x.date]: !skip[x.date] })} data-weight-fix-day={x.date} className="w-full flex items-start gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2">
-            <span className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 ${skip[x.date] ? 'border-stone-600 text-transparent' : 'bg-emerald-400 border-emerald-400 text-stone-950'}`}><Check size={14} strokeWidth={3} /></span>
+            <span className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${skip[x.date] ? 'border-stone-600 text-transparent' : 'bg-emerald-400 border-emerald-400 text-stone-950'}`}><Check size={14} strokeWidth={3} /></span>
             <span className="min-w-0"><span className="block text-[12px] text-stone-200">{fmtDate(x.date)}</span>
               <span className="block mono text-[12px] text-stone-400">{x.sets.map((s) => `${s.from} → ${s.to}${s.reps ? ` × ${s.reps}` : ''}`).join('  ·  ')}</span></span>
           </button>
@@ -24628,35 +24631,16 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
   return (
     <div>
       {/* Date navigation */}
-      <div className="flex items-center gap-2 mb-3" data-tour="wk-date">
-        <button
-          onClick={() => setActiveDate(addDays(activeDate, -1))}
-          className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700"
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <button
-          onClick={() => setShowDatePicker(!showDatePicker)}
-          className="flex-1 bg-stone-900 border border-stone-800 rounded-md px-3 py-1.5 flex items-center justify-center gap-2 hover:border-stone-700"
-        >
-          <CalendarDays size={13} className="text-stone-500" />
-          <span className="text-xs mono text-stone-200">{isToday ? 'Today' : fmtDateLong(activeDate)}</span>
-        </button>
-        <button
-          onClick={() => setActiveDate(addDays(activeDate, 1))}
-          disabled={isFuture(addDays(activeDate, 1))}
-          className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700 disabled:opacity-30 disabled:cursor-not-allowed"
-        >
-          <ChevronRight size={16} />
-        </button>
-        {!isToday && (
-          <button
-            onClick={() => setActiveDate(today())}
-            className="bg-amber-400 text-stone-950 mono text-[12px] font-semibold px-2.5 py-1.5 rounded-md"
-          >
-            Today
+      <div className="flex items-center gap-1 mb-3" data-tour="wk-date">
+        <div className="flex-1 min-w-0 flex items-baseline gap-2">
+          <button onClick={() => setShowDatePicker(!showDatePicker)} aria-expanded={showDatePicker} aria-label="Pick a date" className="min-w-0 flex items-center gap-1.5 text-left">
+            <span className="display text-[20px] leading-7 text-stone-50 truncate">{DAY_WEEKDAYS[(new Date(`${activeDate}T12:00:00`).getDay() + 6) % 7]}, {fmtDate(activeDate)}</span>
+            <ChevronDown size={16} strokeWidth={1.75} className={`shrink-0 text-stone-500 transition-transform ${showDatePicker ? 'rotate-180' : ''}`} />
           </button>
-        )}
+          {!isToday && <button onClick={() => setActiveDate(today())} className="text-[13px] text-stone-200 underline underline-offset-2 shrink-0">Today</button>}
+        </div>
+        <button onClick={() => setActiveDate(addDays(activeDate, -1))} aria-label="Previous day" className="w-9 h-11 flex items-center justify-center text-stone-400 shrink-0"><ChevronLeft size={20} strokeWidth={1.75} /></button>
+        <button onClick={() => setActiveDate(addDays(activeDate, 1))} disabled={isFuture(addDays(activeDate, 1))} aria-label="Next day" className="w-9 h-11 -mr-2 flex items-center justify-center text-stone-400 shrink-0 disabled:opacity-30"><ChevronRight size={20} strokeWidth={1.75} /></button>
       </div>
 
       {showDatePicker && (
@@ -24696,7 +24680,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
           onClick={() => { setReassignTarget(effectiveDay); setShowReassign(true); }}
           className="text-xs text-stone-500 py-1"
         >
-          Did a different workout? <span className="text-amber-400">Reassign this date</span>
+          Did a different workout? <span className="text-stone-200 underline underline-offset-2">Reassign this date</span>
         </button>
       </div>
 
@@ -24803,26 +24787,18 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
         );
         const allDone = total > 0 && done === total;
         return (
-          <div className={`hero-card bg-stone-900 ${allDone ? 'hero-done' : ''} relative overflow-hidden rounded-2xl p-5 mb-5`}>
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className={`text-[12px] mb-1 ${allDone ? 'text-emerald-400' : 'text-amber-400'}`}>
-                  {allDone ? 'Workout complete' : `Day ${effectiveDay} · ${session.type === 'lift' ? 'Lift' : session.type === 'cardio' ? 'Cardio' : 'Rest'}`}
+          <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-wk-title>
+            <div className="flex justify-between gap-3 text-[13px] text-stone-400"><span>{allDone ? 'Workout complete' : `Day ${effectiveDay}, ${session.type === 'lift' ? 'lift' : session.type === 'cardio' ? 'cardio' : 'rest'}`}</span><span className="tabular">About {session.duration} min</span></div>
+            <div className="display text-[26px] leading-8 text-stone-50 mt-1">{session.name}</div>
+            {session.focus && <div className="text-[14px] leading-5 text-stone-400 mt-1">{session.focus}</div>}
+            {total > 0 && (
+              <>
+                <div className="flex gap-0.5 h-5 mt-4" role="img" aria-label={`${done} of ${total} exercises done`} data-wk-bar>
+                  {session.blocks.flatMap((b) => b.exercises).map((ex, i) => <span key={`${ex.name}${i}`} className="rounded-[3px] min-w-[3px]" style={{ flexGrow: Math.max(1, parseInt(ex.sets) || 1), flexBasis: 0, background: `rgb(${WORK_TONE}${completed[ex.name] ? '' : ' / 0.28'})` }} />)}
                 </div>
-                <div className="display text-[28px] leading-8">{session.name}</div>
-                <div className="text-stone-300 text-sm mt-1">{session.focus}</div>
-                <div className="flex flex-wrap gap-1.5 mt-3">
-                  <span className="glass-chip rounded-full px-2.5 py-1 text-[12px] text-stone-200 tabular">~{session.duration} min</span>
-                  <span className="glass-chip rounded-full px-2.5 py-1 text-[12px] text-stone-200 tabular">{total} exercises</span>
-                </div>
-              </div>
-              {total > 0 && (
-                <ProgressRing pct={(done / total) * 100} size={84} stroke={9} tone={allDone ? 'green' : 'accent'}>
-                  <div className="display text-xl leading-none tabular">{done}<span className="text-stone-500 text-sm">/{total}</span></div>
-                  <div className="text-[12px] text-stone-400 mt-0.5">done</div>
-                </ProgressRing>
-              )}
-            </div>
+                <div className="mt-2 text-[12px] text-stone-500 tabular">{done} of {total} exercises done</div>
+              </>
+            )}
           </div>
         );
       })()}
@@ -24870,7 +24846,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
                 aria-selected={phase === p.id}
                 className={`ios-seg-item ${
                   phase === p.id
-                    ? `ios-seg-on shadow font-semibold ${p.id === 'cut' ? 'text-emerald-400' : p.id === 'bulk' ? 'text-stone-300' : 'text-amber-400'}`
+                    ? 'ios-seg-on text-stone-50'
                     : 'text-stone-400'
                 }`}
               >
@@ -24879,10 +24855,10 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
             ))}
           </div>
           <div className="text-xs text-stone-500 leading-snug mt-2 px-1">
-            {phase === 'cut' && 'In a deficit, holding your numbers is a win — strength is largely preserved while fat drops. Chase reps before load.'}
+            {phase === 'cut' && 'In a deficit, holding your numbers is a win: strength is largely preserved while fat drops. Chase reps before load.'}
             {phase === 'recomp' && 'Slow, steady progression. Expect small gains in both strength and size.'}
             {phase === 'maintain' && 'Modest, consistent progression at maintenance calories.'}
-            {phase === 'bulk' && 'Surplus phase — push load progression; this is when adding weight is both expected and productive.'}
+            {phase === 'bulk' && 'Surplus phase. Push load progression; this is when adding weight is both expected and productive.'}
           </div>
         </div>
       )}
@@ -24894,43 +24870,36 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       {(() => {
         const { rows, untracked } = sessionMuscleBreakdown(session, completed);
         if (rows.length === 0) return null;
-        const maxSets = rows[0].planned || 1;
         return (
-          <div className="mb-5 bg-stone-900 border border-stone-900 rounded-lg p-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="mono text-[12px] text-stone-500">Muscles Worked</span>
-              <span className="mono text-[12px] text-stone-500">sets · done / planned</span>
+          <div className="mb-4 bg-stone-900 border border-stone-800 rounded-xl p-4">
+            <div className="flex items-baseline justify-between mb-3">
+              <span className="text-[15px] text-stone-100">Muscles worked</span>
+              <span className="text-[12px] text-stone-500">sets done of planned</span>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {rows.map((r) => {
                 const pct = Math.round((r.done / r.planned) * 100);
                 return (
                   <div key={r.muscle} className="flex items-center gap-2">
-                    <span className="text-[12px] text-stone-300 capitalize w-24 shrink-0 truncate">
+                    <span className="text-[13px] text-stone-200 capitalize w-24 shrink-0 truncate">
                       {MUSCLE_LABELS[r.muscle] || r.muscle}
                     </span>
-                    <div className="flex-1 h-1.5 bg-stone-950 rounded-full overflow-hidden">
+                    <div className="flex-1 h-1.5 bg-stone-800 rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-colors ${r.done >= r.planned ? 'bg-emerald-400' : 'bg-amber-400/70'}`}
-                        style={{ width: `${Math.max(pct, 0)}%` }}
+                        className={`h-full rounded-full transition-colors `}
+                        style={{ width: `${Math.max(pct, 0)}%`, background: `rgb(${WORK_TONE})` }}
                       />
                     </div>
-                    <span className="mono text-[12px] tabular text-stone-500 w-11 text-right shrink-0">
-                      {r.done}/{r.planned}
+                    <span className="mono text-[13px] tabular text-stone-400 w-14 text-right shrink-0">
+                      {r.done} of {r.planned}
                     </span>
-                    {/* relative volume within this session */}
-                    <span
-                      className="w-1 rounded-full bg-stone-700 shrink-0"
-                      style={{ height: `${Math.max(4, Math.round((r.planned / maxSets) * 14))}px` }}
-                      title={`${r.planned} sets`}
-                    />
                   </div>
                 );
               })}
             </div>
             {untracked.length > 0 && (
               <div className="mono text-[12px] text-stone-500 leading-snug mt-2">
-                Not counted: {untracked.join(', ')} — no muscle mapping yet.
+                Not counted: {untracked.join(', ')} (no muscle mapping yet)
               </div>
             )}
           </div>
@@ -24962,11 +24931,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       {/* Blocks */}
       {session.blocks.map((block) => (
         <div key={block.name} className="mb-6" data-tour="wk-block">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="h-px flex-1 bg-stone-800" />
-            <div className="text-[12px] text-stone-500 mono">{block.name}</div>
-            <div className="h-px flex-1 bg-stone-800" />
-          </div>
+          <div className="text-[17px] font-medium text-stone-50 mb-2">{block.name}</div>
           {planSupersetGroups(block.exercises).map((group) => {
             const cards = group.map((i, k) => {
               const slot = block.exercises[i];
@@ -31774,12 +31739,13 @@ function MacroLine({ label, eaten, planned = 0, target }) {
       <div className="relative h-1.5 mt-1.5 rounded-full bg-stone-800 overflow-hidden">
         <span className="absolute inset-y-0 left-0 rounded-full mt-fill" style={{ width: w(heading), background: `rgb(${FOOD_TONE} / 0.3)` }} />
         <span className="absolute inset-y-0 left-0 rounded-full mt-fill" style={{ width: w(eaten), background: `rgb(${FOOD_TONE})` }} />
-        {all > target && target > 0 && <span className="absolute inset-y-0 w-0.5 bg-stone-50" style={{ left: w(target) }} />}
+        {all > target && target > 0 && <span className="absolute inset-y-0 w-0.5 text-stone-50" style={{ left: w(target), background: 'currentColor' }} />}
       </div>
     </div>
   );
 }
 const FOOD_TONE = '20 184 166'; // the meal colour on Day
+const WORK_TONE = '249 115 22'; // the workout colour on Day
 // Food's top card: what is left, the day as a bar, the macros, and the finer numbers behind a tap.
 function FoodTotals({ totals, targets, entries, tree, bmr, finished }) {
   const [open, setOpen] = useState(false);
@@ -31803,7 +31769,7 @@ function FoodTotals({ totals, targets, entries, tree, bmr, finished }) {
         <span className="block relative h-5 mt-3" role="img" aria-label={`${Math.round(totals.cal)} of ${Math.round(targets.cal || 0)} calories eaten${toGo ? `, ${toGo} meals planned` : ''}`} data-food-bar>
           <span className="absolute inset-0 rounded bg-stone-800/70" />
           {bar.blocks.map((b) => <span key={`${b.key}${b.eaten ? 'e' : 'p'}`} className="absolute top-0 bottom-0 rounded-[3px]" data-food-bar-block={b.eaten ? 'eaten' : 'planned'} style={{ left: `${b.left}%`, width: `max(2px, calc(${b.width}% - 2px))`, background: `rgb(${FOOD_TONE}${b.eaten ? '' : ' / 0.3'})` }} />)}
-          {bar.target < 99.5 && <span className="absolute top-0 bottom-0 w-0.5 bg-stone-50" style={{ left: `${bar.target}%` }} data-food-bar-target />}
+          {bar.target < 99.5 && <span className="absolute top-0 bottom-0 w-0.5 text-stone-50" style={{ left: `${bar.target}%`, background: 'currentColor' }} data-food-bar-target />}
           {!finished && <span className="absolute w-[3px] -top-1 -bottom-1 rounded-full ring-2 ring-stone-900" style={{ left: `clamp(0px, calc(${bar.now}% - 2.5px), calc(100% - 3px))`, background: 'rgb(var(--accent))' }} />}
         </span>
         <span className="flex justify-between gap-3 mt-2 text-[12px] text-stone-500"><span className="truncate">{eatenNames.length ? eatenNames.map((n, i) => (i ? n.toLowerCase() : n)).join(', ') : 'Nothing logged yet'}</span>{toGo > 0 && <span className="shrink-0">{toGo} {toGo === 1 ? 'meal' : 'meals'} to go</span>}</span>
@@ -32273,7 +32239,7 @@ function MealTreeView({ day, activeDate }) {
         );
       })()}
 
-      {stepsKcalTree !== 0 && <div className={`text-[12px] -mt-1 mb-3 ${stepsKcalTree > 0 ? 'text-emerald-300' : 'text-stone-400'}`} data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it under Steps on Food.</div>}
+      {stepsKcalTree !== 0 && <div className="text-[13px] text-stone-400 mb-2" data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it under Steps on Food.</div>}
       {mt.sizes && Object.keys(mt.sizes).some((k) => mt.sizes[k] !== 1) && <div className="text-[12px] -mt-1 mb-3 text-stone-300" data-meal-day-sizes>Your Day rules resized today: {Object.entries(mt.sizes).filter(([, f]) => f !== 1).map(([k, f]) => `${MEAL_SLOT_LABELS[k] || k} ${f > 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%`).join(', ')}. The day's total stays the same.</div>}
 
       {usedUp.length > 0 && (
@@ -32341,7 +32307,7 @@ function MealTreeView({ day, activeDate }) {
                       <textarea rows={2} value={free.text} onChange={(e) => setFree({ ...free, text: e.target.value })} placeholder="2 eggs and 3 slices of toast" data-meal-free-text
                         className="w-full bg-stone-950 border border-stone-800 rounded-md p-2 text-sm text-stone-100 placeholder-stone-600" />
                       <button onClick={readFree} disabled={free.busy || !free.text.trim()} data-meal-free-read className="mt-2 w-full bg-stone-800 text-stone-100 text-sm font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
-                        {free.busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Read it
+                        {free.busy ? <Loader2 size={14} className="animate-spin" /> : null} Read it
                       </button>
                       <button onClick={readFreeRestaurant} disabled={free.busy || !free.text.trim()} data-meal-free-restaurant className="mt-2 w-full bg-stone-900 border border-stone-600 text-stone-300 text-[13px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
                         <Search size={14} /> It's from a restaurant: look up its numbers
@@ -32522,7 +32488,7 @@ function MealTreeView({ day, activeDate }) {
                             {mine.map((x, k) => (
                               <div key={k} className="flex items-center justify-between gap-2 py-1.5 border-t border-stone-800/70" data-meal-extra={x.food}>
                                 <span className="text-[13px] text-stone-200 min-w-0">{x.per ? x.food : mealShortName(x.food)}
-                                  <span className="block mono text-[12px] text-stone-500">added by you{x.from === 'estimate' ? ' · AI estimate' : ''}</span>
+                                  <span className="block mono text-[12px] text-stone-500">Added by you{x.from === 'estimate' ? ' · AI estimate' : ''}</span>
                                 </span>
                                 <span className="flex items-center gap-2 shrink-0">
                                   <span className="mono text-sm text-stone-100 tabular">{x.per ? `× ${x.servings}` : `${mealRoundGrams(x.grams)} g`}</span>
@@ -32542,7 +32508,7 @@ function MealTreeView({ day, activeDate }) {
                                   <input type="text" value={adding.text} onChange={(e) => setAdding({ ...adding, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && adding.text.trim() && !adding.busy) readAdd(); }} placeholder="banana peppers, 30 g" data-meal-add-text
                                     className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm text-stone-100 placeholder-stone-600" />
                                   <button onClick={readAdd} disabled={adding.busy || !adding.text.trim()} data-meal-add-read className="shrink-0 bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md px-3 disabled:opacity-40 flex items-center gap-1.5">
-                                    {adding.busy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Find it
+                                    {adding.busy ? <Loader2 size={12} className="animate-spin" /> : null} Find it
                                   </button>
                                 </div>
                                 {adding.error && <div className="text-xs text-amber-300 mt-1.5">{adding.error}</div>}
@@ -32663,7 +32629,7 @@ function MealTreeView({ day, activeDate }) {
                                 ) : (
                                   <>
                                     <div className="text-[12px] text-stone-300">{libPending.length} of your Library {libPending.length === 1 ? 'recipe is' : 'recipes are'} kept whole for now.</div>
-                                    <button onClick={convertLibrary} data-meal-lib-convert-go className="mt-2 w-full bg-stone-800 text-amber-300 text-[12px] font-semibold rounded-md py-2 flex items-center justify-center gap-1.5"><Sparkles size={12} /> Make {libPending.length === 1 ? 'it' : 'them'} adjustable</button>
+                                    <button onClick={convertLibrary} data-meal-lib-convert-go className="mt-2 w-full bg-stone-800 text-amber-300 text-[12px] font-semibold rounded-md py-2 flex items-center justify-center gap-1.5">Make {libPending.length === 1 ? 'it' : 'them'} adjustable</button>
                                     <div className="text-[12px] text-stone-500 mt-1.5 leading-relaxed">Uses one AI request per recipe to match its ingredients to your food table. Baked and one-pot dishes stay whole.{libBusy?.failed ? ` ${libBusy.failed} could not be read; tap to try again.` : ''}</div>
                                   </>
                                 )}
@@ -33583,7 +33549,7 @@ function DeloadCheck({ variant = 'status' }) {
     <div className="bg-stone-900 border border-stone-800 rounded-lg p-3 mb-5" data-deload={data.status}>
       <div className="flex items-center gap-2 mb-1">
         <TrendingUp size={12} className={data.status === 'suggest' ? 'text-amber-400' : 'text-stone-500'} />
-        <div className="mono text-[12px] text-stone-500">Deload Check</div>
+        <div className="mono text-[12px] text-stone-500">Deload check</div>
       </div>
       {data.status === 'not-judging' ? (
         <div className="text-xs text-stone-500 leading-relaxed">
@@ -33937,7 +33903,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
   const setsArr = Array.from({ length: exercise.sets });
 
   return (
-    <div data-tour="wk-exercise" className={`border rounded-lg mb-3 overflow-hidden transition-colors ${completed ? 'bg-emerald-400/[0.04] border-emerald-400/30' : 'bg-stone-900 border-stone-800'}`}>
+    <div data-tour="wk-exercise" className={`border rounded-lg mb-3 overflow-hidden bg-stone-900 border-stone-800`}>
       <div className="w-full px-3 py-3 flex items-center gap-3 hover:bg-stone-800/20 transition-colors">
         <CheckButton />
         <button
@@ -33947,7 +33913,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
           className="flex-1 flex items-center justify-between text-left"
         >
           <div className="flex-1">
-            <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.slot || exercise.name}</div>
+            <div className={`text-[16px] leading-5 font-medium ${completed ? 'text-stone-500' : 'text-stone-100'}`}>{exercise.slot || exercise.name}</div>
             {exercise.rampNote && <div className="text-[12px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
             <LiftNextLine name={exercise.name} />
             <div className="flex flex-wrap items-center gap-x-2 mt-0.5 mono text-[12px] text-stone-500">
@@ -34051,7 +34017,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
           ) : (
             exercise.track && (
               <div className="bg-stone-950/60 border border-stone-800 rounded-md px-3 py-2 mb-3 text-[12px] mono text-stone-500" data-wk-aim>
-                {exercise.slot || otherHistory.length ? <>First time on {exercise.name}. Start lighter and find a weight for {exercise.reps}.</> : <>First time logging — start light, find a weight that lets you hit {exercise.reps} reps at {firstRpeText(exercise.rpe)}.</>}
+                {exercise.slot || otherHistory.length ? <>First time on {exercise.name}. Start lighter and find a weight for {exercise.reps}.</> : <>First time logging. Start light and find a weight that lets you hit {exercise.reps} reps at {firstRpeText(exercise.rpe)}.</>}
                 {(() => { const o = otherHistory.map((x) => ({ ...x, top: findLastTopSet(x.history) })).filter((x) => x.top).sort((a, b) => String(b.top.date).localeCompare(String(a.top.date)))[0];
                   return o ? <div className="mt-1 text-stone-400" data-did-as-ref>For reference: {o.top.weight} {exWeight(o.ex).unit} × {o.top.reps} on {o.name}. Not the same weight on this one.</div> : null; })()}
               </div>
@@ -34059,10 +34025,10 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
           )}
 
           <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5 text-[12px] mono text-stone-500">
-            <div className="w-6">SET</div>
+            <div className="w-6">Set</div>
             <button onClick={() => setWhyOpen(!whyOpen)} aria-expanded={whyOpen} aria-label={`${words.head}. What number to enter`} data-weight-head data-weight-kind={words.kind}
-              className="flex items-center gap-1 text-left normal-case tracking-normal leading-tight text-stone-300 py-1.5 -my-1.5"><span>{words.head}</span><Info size={12} className="text-stone-300 shrink-0" /></button>
-            <div>REPS</div>
+              className="flex items-center gap-1 text-left normal-case tracking-normal leading-tight text-stone-400 py-1.5 -my-1.5"><span>{words.head}</span><Info size={12} className="text-stone-300 shrink-0" /></button>
+            <div>Reps</div>
             <div className="w-6"></div>
           </div>
           {whyOpen && <div className="text-[12px] text-stone-300 leading-snug mb-2 pl-8" data-weight-why>{words.why}</div>}
@@ -34093,14 +34059,14 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
                 </div>
               )}
               <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5" data-wk-set={i}>
-                <div className="w-6 mono text-xs text-stone-500">{i + 1}</div>
+                <div className="w-6 text-[13px] tabular text-stone-500">{i + 1}</div>
                 <input
                   type="number"
                   inputMode="decimal"
                   value={setLog.weight}
                   onChange={(e) => onUpdate(i, 'weight', e.target.value)}
                   placeholder={ps ? (ps.weight || '—') : (rec?.targetWeight || '—')}
-                  className="bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono tabular w-full focus:border-amber-400 focus:outline-none"
+                  className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5 text-[16px] mono tabular w-full focus:border-amber-400 focus:outline-none"
                 />
                 <input
                   type="number"
@@ -34108,7 +34074,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
                   value={setLog.reps}
                   onChange={(e) => onUpdate(i, 'reps', e.target.value, ps?.rest)}
                   placeholder={failSet ? 'max' : ps ? ps.reps : (exercise.reps.split('-')[0] || '—')}
-                  className="bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono tabular w-full focus:border-amber-400 focus:outline-none"
+                  className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5 text-[16px] mono tabular w-full focus:border-amber-400 focus:outline-none"
                 />
                 <div className="w-6 flex justify-center">
                   {hitTop && <Check size={14} className="text-emerald-400" />}
@@ -34500,7 +34466,7 @@ function BodyMapView() {
             key={v.id}
             onClick={() => setRotation(v.rot)}
             className={`flex-1 mono text-[12px] py-1.5 rounded-md transition-colors ${
-              view === v.id ? 'bg-stone-800 text-amber-400' : 'text-stone-500 hover:text-stone-300'
+              view === v.id ? 'bg-stone-700 text-stone-50' : 'text-stone-500 hover:text-stone-300'
             }`}
           >
             {v.label}
@@ -34906,12 +34872,12 @@ function ProgChart({ series, unit = 'lb', title = 'Weight' }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-prog-chart>
       <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="text-[12px] text-stone-500 mono">{title}</div>
+        <div className="text-[12px] text-stone-500 mono first-letter:uppercase">{title}</div>
         {spanAll > 35 && (
           <div className="flex gap-1" role="radiogroup" aria-label="How far back">
             {[[30, '1M'], [90, '3M'], [0, 'All']].filter(([d]) => !d || spanAll > d).map(([d, l]) => (
               <button key={d} role="radio" aria-checked={eff === d} onClick={() => setRange(d)} data-prog-range={d}
-                className={`mono text-[12px] px-2.5 py-1 rounded-md ${eff === d ? 'bg-stone-800 text-amber-400 font-semibold' : 'text-stone-500'}`}>{l}</button>
+                className={`mono text-[12px] px-2.5 py-1 rounded-md ${eff === d ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>{l}</button>
             ))}
           </div>
         )}
@@ -35019,7 +34985,7 @@ function ProgressOverview({ go }) {
           const tone = !t.ch || t.ch.n < 2 || d === 0 ? 'text-stone-500' : Math.sign(d) === t.good ? 'text-emerald-400' : 'text-rose-400';
           return (
             <button key={t.id} onClick={() => go(t.to)} data-prog-tile={t.id} className="bg-stone-900 border border-stone-800 rounded-xl p-3 text-left flex flex-col justify-start min-h-[84px]">
-              <div className="text-[12px] mono text-stone-500">{t.label}</div>
+              <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{t.label}</div>
               {t.ch ? (
                 <>
                   <div className="flex items-baseline gap-1.5 mt-0.5"><span className="display text-2xl font-semibold tabular">{Math.round(t.ch.last * 10) / 10}</span><span className="text-[12px] mono text-stone-500">{t.unit}</span></div>
@@ -35362,7 +35328,7 @@ function HealthImportPanel({ onDone, onClose }) {
       {showSetup && (
         <ol className="mt-2 text-xs text-stone-400 space-y-1.5 list-decimal pl-4" data-health-setup>
           <li>Open the Shortcuts app, tap +, and name the shortcut "Health to Tracker".</li>
-          <li>Add the action <span className="text-stone-200">Find Health Samples</span>. Set the type to <span className="text-stone-200">Weight</span>, then add a filter: Start Date is in the last 30 days.</li>
+          <li>Add the action <span className="text-stone-200">Find health samples</span>. Set the type to <span className="text-stone-200">Weight</span>, then add a filter: Start Date is in the last 30 days.</li>
           <li>Add <span className="text-stone-200">Repeat with Each</span>. It picks up the health samples by itself.</li>
           <li>Inside the repeat, add a <span className="text-stone-200">Text</span> action. Type <span className="mono text-stone-200">weight | </span>, insert Repeat Item and change it to Start Date, type <span className="mono text-stone-200"> | </span>, then insert Repeat Item again and change it to Value.</li>
           <li>Still inside the repeat, add <span className="text-stone-200">Add to Variable</span> and name the variable <span className="mono text-stone-200">out</span>.</li>
@@ -35612,7 +35578,7 @@ function MeasurementsView({ openAdd = false }) {
 function LabeledInput({ label, type = 'text', value, onChange, placeholder }) {
   return (
     <div className="min-w-0">
-      <div className="text-[12px] mono text-stone-500 mb-1">{label}</div>
+      <div className="text-[12px] mono text-stone-500 mb-1 first-letter:uppercase">{label}</div>
       <input
         type={type}
         value={value}
@@ -36061,7 +36027,7 @@ IMPORTANT:
           <div className="mb-3">
             <div className="flex items-end gap-2">
               <div className="flex-1">
-                <label className="text-[12px] text-amber-400 mono mb-1 block">Scan Date</label>
+                <label className="text-[12px] text-amber-400 mono mb-1 block">Scan date</label>
                 <input
                   type="date"
                   value={form.date}
@@ -36190,7 +36156,7 @@ IMPORTANT:
         return (
           <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-4">
             <div className="flex items-center justify-between mb-3">
-              <div className="text-[12px] text-stone-500 mono">Latest Metrics</div>
+              <div className="text-[12px] text-stone-500 mono">Latest metrics</div>
               <div className="text-[12px] mono text-stone-400">{fmtDateLong(latest.date)}</div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -36318,7 +36284,7 @@ IMPORTANT:
 function ScanMetric({ label, value, unit, delta, positiveIsGood, staleDate }) {
   if (value == null) return (
     <div className="bg-stone-900 rounded-lg p-3">
-      <div className="text-[12px] mono text-stone-500">{label}</div>
+      <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
       <div className="text-stone-500 mono">—</div>
     </div>
   );
@@ -36327,7 +36293,7 @@ function ScanMetric({ label, value, unit, delta, positiveIsGood, staleDate }) {
   return (
     <div className="bg-stone-900 rounded-lg p-3">
       <div className="flex items-baseline justify-between gap-1 mb-1">
-        <div className="text-[12px] mono text-stone-500">{label}</div>
+        <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
         {staleDate && (
           <div className="text-[12px] mono text-stone-500 tabular">{fmtDate(staleDate)}</div>
         )}
@@ -36466,7 +36432,7 @@ function ScanScrubber({ scans, selectedIndex, onChange }) {
               if (cur == null || prev == null) {
                 return (
                   <div key={label} className="text-center">
-                    <div className="text-stone-500 text-[12px]">{label}</div>
+                    <div className="text-stone-500 text-[12px] first-letter:uppercase">{label}</div>
                     <div className="text-stone-500">—</div>
                   </div>
                 );
@@ -36476,7 +36442,7 @@ function ScanScrubber({ scans, selectedIndex, onChange }) {
               const color = d === 0 ? 'text-stone-500' : isGood ? 'text-emerald-400' : 'text-rose-400';
               return (
                 <div key={label} className="text-center">
-                  <div className="text-stone-500 text-[12px]">{label}</div>
+                  <div className="text-stone-500 text-[12px] first-letter:uppercase">{label}</div>
                   <div className={`${color} tabular`}>{d > 0 ? '+' : ''}{d.toFixed(1)}{unit}</div>
                 </div>
               );
@@ -36514,7 +36480,7 @@ function BodyCompositionDonut({ scan }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="text-[12px] text-stone-500 mono mb-3 flex items-center justify-between">
-        <span>Body Composition</span>
+        <span>Body composition</span>
         <span className="text-stone-500 normal-case tracking-normal">{fmtDate(scan.date)}</span>
       </div>
       <div className="flex items-center gap-5">
@@ -36548,7 +36514,7 @@ function CompRow({ color, label, value, pct }) {
     <div className="flex items-center gap-2">
       <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
       <div className="flex-1 min-w-0">
-        <div className="text-[12px] mono text-stone-500 truncate">{label}</div>
+        <div className="text-[12px] mono text-stone-500 truncate first-letter:uppercase">{label}</div>
         <div className="text-xs mono tabular text-stone-200">
           {value.toFixed(1)} lb <span className="text-stone-500">· {pct.toFixed(1)}%</span>
         </div>
@@ -36568,7 +36534,7 @@ function SegmentalBodyDiagram({ scan }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="text-[12px] text-stone-500 mono mb-3 flex items-center justify-between">
-        <span>Segmental Distribution</span>
+        <span>Segmental distribution</span>
         <span className="text-stone-500 normal-case tracking-normal">{fmtDate(scan.date)}</span>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -36624,7 +36590,7 @@ function BodySilhouette({ title, leftArm, rightArm, trunk, leftLeg, rightLeg, co
   // Body silhouette as SVG paths (simplified human form)
   return (
     <div className="bg-stone-950/50 rounded-lg p-3">
-      <div className="text-[12px] mono text-stone-400 text-center mb-2">{title}</div>
+      <div className="text-[12px] mono text-stone-400 text-center mb-2 first-letter:uppercase">{title}</div>
       <svg viewBox="0 0 120 180" className="w-full h-auto" style={{ maxHeight: '200px' }}>
         {/* Head */}
         <circle cx="60" cy="18" r="11" fill="#3A3A3C" stroke="#636366" strokeWidth="0.5" />
@@ -36729,7 +36695,7 @@ function SymmetryCallouts({ scan }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="text-[12px] text-stone-500 mono mb-3 flex items-center justify-between">
-        <span>Symmetry Check</span>
+        <span>Symmetry check</span>
         <span className="text-stone-500 normal-case tracking-normal">{fmtDate(scan.date)}</span>
       </div>
       <div className="space-y-2">
@@ -36801,7 +36767,7 @@ function VisceralFatGauge({ scan }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="text-[12px] text-stone-500 mono mb-3 flex items-center justify-between">
-        <span>Visceral Fat Level</span>
+        <span>Visceral fat level</span>
         <span className="text-stone-500 normal-case tracking-normal">{fmtDate(scan.date)}</span>
       </div>
       <div className="relative">
@@ -36856,7 +36822,7 @@ function BMIDial({ scan }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="text-[12px] text-stone-500 mono mb-3 flex items-center justify-between">
-        <span>Body Fat Zone</span>
+        <span>Body fat zone</span>
         <span className="text-stone-500 normal-case tracking-normal">{fmtDate(scan.date)}</span>
       </div>
       <div className="grid grid-cols-1 gap-3">
@@ -36887,7 +36853,7 @@ function ZoneBar({ label, value, unit, zones, rangeMin, rangeMax, zoneLabel, zon
   const valuePct = Math.max(0, Math.min(100, ((value - rangeMin) / range) * 100));
   return (
     <div className="bg-stone-950/50 rounded-lg p-3">
-      <div className="text-[12px] mono text-stone-500">{label}</div>
+      <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
       <div className="flex items-baseline gap-1.5 mb-2">
         <div className="display text-2xl font-semibold tabular text-stone-100">{value.toFixed(1)}</div>
         <div className="text-[12px] mono text-stone-500">{unit}</div>
@@ -36943,7 +36909,7 @@ function RecompTrendChart({ scans }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4">
       <div className="flex items-center justify-between mb-3">
-        <div className="text-[12px] text-stone-500 mono">Recomp Trend</div>
+        <div className="text-[12px] text-stone-500 mono">Recomp trend</div>
         <div className="text-[12px] mono">
           <span className={recompScore > 0 ? 'text-emerald-400' : 'text-rose-400'}>
             {recompScore > 0 ? '▲ RECOMP' : '▼ LOSING LEAN'}
@@ -37001,13 +36967,13 @@ function ScanMetricsChart({ scans }) {
 
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-lg p-4 mb-3">
-      <div className="text-[12px] text-stone-500 mono mb-3">Scan Trends</div>
+      <div className="text-[12px] text-stone-500 mono mb-3">Scan trends</div>
       <div className="grid grid-cols-2 gap-3">
         {metrics.map((m) => {
           const data = scans.filter((s) => s[m.key] != null).map((s) => ({ date: s.date, value: s[m.key] }));
           if (data.length < 2) return (
             <div key={m.key} className="bg-stone-950/50 rounded p-2">
-              <div className="text-[12px] mono text-stone-500">{m.label}</div>
+              <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{m.label}</div>
               <div className="text-stone-500 text-xs mono mt-2">Need 2+ scans</div>
             </div>
           );
@@ -37036,7 +37002,7 @@ function MiniChart({ data, label, unit, color }) {
   return (
     <div className="bg-stone-950/50 rounded p-2">
       <div className="flex items-baseline justify-between mb-1">
-        <div className="text-[12px] mono text-stone-500">{label}</div>
+        <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
       </div>
       <div className="flex items-baseline gap-1">
         <span className="text-sm mono font-semibold tabular" style={{ color }}>{latest}{unit}</span>
@@ -37497,7 +37463,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
           {glance.low.map(({ m, pct }) => (
             <span key={m.key} className="block min-w-0">
               <span className="flex items-baseline justify-between gap-1 text-[12px]"><span className="text-stone-300 truncate">{m.label}</span><span className="mono tabular text-[12px] text-stone-500 shrink-0">{Math.round(pct)}%</span></span>
-              <span className="block h-1.5 bg-stone-950 rounded-full overflow-hidden mt-0.5"><span className="block h-full rounded-full bg-stone-800" style={{ width: `${Math.max(2, pct)}%` }} /></span>
+              <span className="block h-1.5 bg-stone-800 rounded-full overflow-hidden mt-0.5"><span className="block h-full rounded-full bg-stone-800" style={{ width: `${Math.max(2, pct)}%` }} /></span>
             </span>
           ))}
         </button>
@@ -37598,7 +37564,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
                             {hit && <span className="text-emerald-300 ml-1">✓</span>}
                           </span>
                         </div>
-                        <div className="h-1.5 bg-stone-950 rounded-full overflow-hidden">
+                        <div className="h-1.5 bg-stone-800 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full transition-[width] ${barColor}`} style={{ width: `${hasData ? Math.max(2, pct) : 0}%` }} />
                         </div>
                         </button>
@@ -38060,7 +38026,7 @@ function EatingOutPanel({ onLog, tree, date }) {
   const defSlot = tree ? mealClaimSitting(tree.done, Date.now()) || tree.next || 'none' : 'none';
   const pick = (o) => { setSel(sel === o.id ? null : o.id); setServings(1); setSlot(null); setDel(null); };
   const chip = (on) => `text-[12px] rounded-full border px-3 py-1.5 shrink-0 ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-700 text-stone-300'}`;
-  if (!open) return <button onClick={() => setOpen(true)} data-eatout-open className="w-full flex items-center justify-center gap-2 py-2.5 mb-4 -mt-2 rounded-lg border border-stone-700 text-stone-200 text-[13px]"><UtensilsCrossed size={14} /> Eating out{orders.length ? ` · ${orders.length} order${orders.length === 1 ? '' : 's'}` : ''}</button>;
+  if (!open) return <button onClick={() => setOpen(true)} data-eatout-open className="w-full flex items-center justify-center gap-2 h-11 mb-4 rounded-xl border border-stone-700 text-stone-200 text-[13px]"><UtensilsCrossed size={14} /> Eating out{orders.length ? ` · ${orders.length} order${orders.length === 1 ? '' : 's'}` : ''}</button>;
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-eatout>
       {mode?.form ? <EatoutForm start={mode.form} targets={targets} onCancel={() => setMode(null)} onDone={(o) => { setMode(null); setSel(o.id); if (!eatoutShows(eatoutTag(o, targets), f)) setFilter('all'); }} />
@@ -38192,7 +38158,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
       </div>
     );
   };
-  const heading = (text) => <div className="text-[12px] mono text-stone-500 mt-4 mb-2">{text}</div>;
+  const heading = (text) => <div className="text-[12px] mono text-stone-500 mt-4 mb-2 first-letter:uppercase">{text}</div>;
   const empty = picks && picks.combos.length === 0 && picks.mine.length === 0 && picks.ideas.length === 0;
 
   return (
@@ -39319,10 +39285,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             </button>
             <button
               onClick={() => { setAddTab(addTab === 'custom' ? 'saved' : 'custom'); setExpandedItem(null); }}
-              className={`shrink-0 p-2.5 rounded-lg border ${addTab === 'custom' ? 'bg-amber-400/10 border-amber-400 text-amber-400' : 'bg-stone-800 border-stone-700 text-stone-300 hover:bg-stone-700'}`}
+              className={`shrink-0 p-2.5 rounded-lg border ${addTab === 'custom' ? 'bg-stone-700 border-stone-600 text-stone-50' : 'bg-stone-800 border-stone-700 text-stone-300 hover:bg-stone-700'}`}
               aria-label="Estimate with AI or enter it yourself" title="Estimate with AI or enter it yourself"
             >
-              <Sparkles size={15} />
+              <Pencil size={16} strokeWidth={1.75} />
+
             </button>
             <button onClick={() => { cancelAddTo(); closeAdd(); }} className="shrink-0 p-2 text-stone-500 hover:text-stone-300" aria-label="Close">
               <X size={16} />
@@ -39487,7 +39454,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                         }}
                                         className={`flex-1 py-1.5 rounded text-[12px] mono border ${
                                           currentUnit === u.key
-                                            ? 'bg-amber-400/10 border-amber-400 text-amber-400'
+                                            ? 'bg-stone-700 border-stone-600 text-stone-50'
                                             : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
                                         }`}
                                       >
@@ -39508,7 +39475,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                     onClick={() => setAmountInput((prev) => ({ ...prev, [item.id]: String(v) }))}
                                     className={`flex-1 py-1.5 rounded text-xs mono tabular border ${
                                       parseFloat(amountStr) === v
-                                        ? 'bg-amber-400/10 border-amber-400 text-amber-400'
+                                        ? 'bg-stone-700 border-stone-600 text-stone-50'
                                         : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
                                     }`}
                                   >
@@ -39652,7 +39619,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                 const t = c.trim();
                                 return t ? `${t.replace(/[,.]$/, '')}, ${chip.toLowerCase()}` : chip;
                               })}
-                              className={`rounded-full px-2.5 py-1 text-[12px] border ${on ? 'bg-amber-400/15 border-amber-400/50 text-amber-400' : 'bg-stone-800 border-stone-700 text-stone-300'}`}
+                              className={`rounded-full px-2.5 py-1 text-[12px] border ${on ? 'bg-stone-700 border-stone-600 text-stone-50' : 'bg-stone-800 border-stone-700 text-stone-300'}`}
                             >
                               {chip}
                             </button>
@@ -39753,7 +39720,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                 </div>
                 {estimateNote && (
                   <div className="mono text-[12px] text-amber-400/80 leading-snug mb-2 flex items-start gap-1.5">
-                    <Sparkles size={10} className="shrink-0 mt-0.5" />
+
                     <span>{estimateNote} — confirm or tweak below.</span>
                   </div>
                 )}
@@ -40208,7 +40175,7 @@ function PrepRecipes({ perDay }) {
           <span className="mono text-[12px] text-stone-500 pl-1.5 pr-0.5">Batch</span>
           {[4, 6, 8].map((n) => (
             <button key={n} role="tab" aria-selected={batch === n} onClick={() => setBatch(n)} data-prep-batch={n}
-              className={`mono text-[12px] px-2.5 py-1 rounded-md ${batch === n ? 'bg-stone-800 text-amber-400' : 'text-stone-500'}`}>{n}</button>
+              className={`mono text-[12px] px-2.5 py-1 rounded-md ${batch === n ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>{n}</button>
           ))}
         </div>
       </div>
@@ -40278,13 +40245,13 @@ function PrepGuide() {
         <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1" role="tablist" aria-label="Order by">
           {[['fridge', 'Fridge'], ['freezer', 'Freezer']].map(([id, label]) => (
             <button key={id} role="tab" aria-selected={by === id} onClick={() => setBy(id)} data-prep-sort={id}
-              className={`flex-1 mono text-[12px] py-1.5 rounded-md ${by === id ? 'bg-stone-800 text-amber-400' : 'text-stone-500'}`}>{label}</button>
+              className={`flex-1 mono text-[12px] py-1.5 rounded-md ${by === id ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>{label}</button>
           ))}
         </div>
         <div className="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1" role="tablist" aria-label="How often you eat it">
           {[[1, 'Once a day'], [2, 'Twice a day']].map(([n, label]) => (
             <button key={n} role="tab" aria-selected={perDay === n} onClick={() => setPerDay(n)} data-prep-perday={n}
-              className={`flex-1 mono text-[12px] py-1.5 rounded-md ${perDay === n ? 'bg-stone-800 text-amber-400' : 'text-stone-500'}`}>{label}</button>
+              className={`flex-1 mono text-[12px] py-1.5 rounded-md ${perDay === n ? 'bg-stone-700 text-stone-50' : 'text-stone-500'}`}>{label}</button>
           ))}
         </div>
       </div>
@@ -40629,7 +40596,7 @@ function FoodsLibrary({ externalQuery = '', compact = false } = {}) {
                   const items = MICRONUTRIENTS.filter((m) => m.group === grp.id);
                   return (
                     <div key={grp.id}>
-                      <div className="text-[12px] mono text-stone-500 mb-1.5">{grp.label}</div>
+                      <div className="text-[12px] mono text-stone-500 mb-1.5 first-letter:uppercase">{grp.label}</div>
                       <div className="grid grid-cols-2 gap-2">
                         {items.map((m) => (
                           <div key={m.key}>
@@ -41456,7 +41423,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
       {!compact && (
         <div className="bg-stone-900 border border-stone-800 rounded-lg p-3 mb-4">
           <div className="text-xs text-stone-300 leading-relaxed mb-2">
-            <span className="text-amber-400 font-medium">Saved Meals</span> are macro-only entries for one-tap logging — things like protein shakes, restaurant meals, or pre-packaged foods you eat regularly. Compose them from Foods or enter macros directly.
+            <span className="text-amber-400 font-medium">Saved meals</span> are macro-only entries for one-tap logging — things like protein shakes, restaurant meals, or pre-packaged foods you eat regularly. Compose them from Foods or enter macros directly.
           </div>
           <div className="mono text-[12px] text-stone-500 leading-relaxed">
             Want a full cooking recipe with ingredients + instructions? Use <span className="text-stone-400">Recipes</span> instead.
@@ -41494,7 +41461,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
             <button
               onClick={() => setForm({ ...form, mode: 'composed' })}
               className={`flex-1 mono text-[12px] py-2 rounded transition-colors ${
-                form.mode === 'composed' ? 'bg-stone-800 text-amber-400' : 'text-stone-500'
+                form.mode === 'composed' ? 'bg-stone-700 text-stone-50' : 'text-stone-500'
               }`}
             >
               Compose from Foods
@@ -41502,7 +41469,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
             <button
               onClick={() => setForm({ ...form, mode: 'manual' })}
               className={`flex-1 mono text-[12px] py-2 rounded transition-colors ${
-                form.mode === 'manual' ? 'bg-stone-800 text-amber-400' : 'text-stone-500'
+                form.mode === 'manual' ? 'bg-stone-700 text-stone-50' : 'text-stone-500'
               }`}
             >
               Enter Macros
@@ -41611,7 +41578,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
 
               {/* Totals preview */}
               <div className="bg-stone-950/60 border border-stone-800 rounded p-3 mb-3">
-                <div className="text-[12px] mono text-stone-500 mb-1">Meal Total</div>
+                <div className="text-[12px] mono text-stone-500 mb-1">Meal total</div>
                 <div className="grid grid-cols-4 gap-2 text-xs mono tabular">
                   <div><span className="text-stone-500">cal</span> <span className="text-amber-400">{Math.round(composedTotals.cal)}</span></div>
                   <div><span className="text-stone-500">p</span> <span className="text-emerald-400">{Math.round(composedTotals.protein * 10) / 10}</span></div>
@@ -42011,7 +41978,7 @@ function PhotosView() {
             <img src={p.dataUrl} className="w-full aspect-[3/4] object-cover rounded" />
             <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 rounded-b">
               <div className="text-[12px] mono text-stone-200 tabular">{fmtDate(p.date)}</div>
-              <div className="text-[12px] mono text-stone-400">{p.angle}</div>
+              <div className="text-[12px] mono text-stone-400 first-letter:uppercase">{p.angle}</div>
             </div>
             <button
               onClick={() => deletePhoto(p.key)}
@@ -42266,39 +42233,15 @@ function CalendarView({ onPickDate, activeDate }) {
   return (
     <div>
       {/* Top stats */}
-      <div className="grid grid-cols-3 gap-2 mb-4" data-tour="cal-stats">
-        <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
-          <div className="text-[12px] mono text-stone-500">Streak</div>
-          <div className="display text-2xl font-semibold tabular flex items-baseline gap-1 mt-0.5">
-            {streak}
-            <Flame size={14} className="text-amber-400" />
-          </div>
-        </div>
-        <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
-          <div className="text-[12px] mono text-stone-500">Sessions</div>
-          <div className="display text-2xl font-semibold tabular mt-0.5">{monthStats.logged}</div>
-        </div>
-        <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
-          <div className="text-[12px] mono text-stone-500">Lift · Cardio</div>
-          <div className="display text-2xl font-semibold tabular mt-0.5">
-            <span className="text-amber-400">{monthStats.lifts}</span>
-            <span className="text-stone-500 mx-1">·</span>
-            <span className="text-sky-400">{monthStats.cardio}</span>
-          </div>
-        </div>
+      <div className="flex items-center gap-1 mb-1">
+        <button onClick={goToday} className="flex-1 min-w-0 text-left display text-[20px] leading-7 text-stone-50 truncate">{monthName}</button>
+        <button onClick={goPrevMonth} aria-label="Previous month" className="w-9 h-11 flex items-center justify-center text-stone-400 shrink-0"><ChevronLeft size={20} strokeWidth={1.75} /></button>
+        <button onClick={goNextMonth} aria-label="Next month" className="w-9 h-11 -mr-2 flex items-center justify-center text-stone-400 shrink-0"><ChevronRight size={20} strokeWidth={1.75} /></button>
       </div>
-
-      {/* Month nav */}
-      <div className="flex items-center gap-2 mb-3">
-        <button onClick={goPrevMonth} className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700">
-          <ChevronLeft size={16} />
-        </button>
-        <button onClick={goToday} className="flex-1 bg-stone-900 border border-stone-800 rounded-md py-1.5 hover:border-stone-700">
-          <span className="text-xs mono text-stone-200">{monthName}</span>
-        </button>
-        <button onClick={goNextMonth} className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700">
-          <ChevronRight size={16} />
-        </button>
+      <div className="flex items-baseline justify-between gap-3 mb-3 text-[13px] text-stone-400" data-tour="cal-stats">
+        <span><span className="text-[28px] leading-8 text-stone-50 tabular font-medium">{monthStats.logged}</span> {monthStats.logged === 1 ? 'session' : 'sessions'}</span>
+        <span className="tabular">{monthStats.lifts} lift, {monthStats.cardio} cardio</span>
+        <span className="tabular">{streak}-day streak</span>
       </div>
 
       {/* Calendar grid */}
@@ -42338,21 +42281,21 @@ function CalendarView({ onPickDate, activeDate }) {
                 data-cal-day={dateStr} data-cal-status={status || ''} data-cal-sd={sd} data-cal-food={food || ''}
                 className={`relative aspect-square rounded-md flex flex-col items-center justify-center transition-colors ${
                   isActive
-                    ? 'ring-2 ring-amber-400 bg-stone-800'
+                    ? 'bg-stone-800 ring-1 ring-stone-400'
                     : isToday
-                    ? 'bg-stone-800 ring-1 ring-stone-600'
+                    ? 'bg-stone-800'
                     : isFuture
-                    ? 'bg-stone-950 hover:bg-stone-900'
-                    : 'bg-stone-950 hover:bg-stone-900'
+                    ? ''
+                    : 'hover:bg-stone-800'
                 }`}
                 disabled={isFuture}
                 style={{ opacity: isFuture ? 0.4 : 1 }}
               >
-                <span className={`text-xs mono tabular ${isToday ? 'text-amber-400 font-semibold' : isPast ? 'text-stone-300' : 'text-stone-500'}`}>
+                <span className={`text-[14px] tabular ${isToday ? 'text-amber-400 font-semibold' : isPast ? 'text-stone-300' : 'text-stone-500'}`}>
                   {dayNum}
                 </span>
                 {food && (
-                  <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${food === 'hit' ? 'bg-sky-400' : food === 'part' ? 'border border-sky-400' : 'border border-rose-400'}`} />
+                  <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${food === 'hit' ? 'bg-[rgb(20,184,166)]' : food === 'part' ? 'border border-[rgb(20,184,166)]' : 'border border-rose-400'}`} />
                 )}
                 {status === 'complete' && (
                   <span className="absolute bottom-0.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-400">
@@ -42392,8 +42335,8 @@ function CalendarView({ onPickDate, activeDate }) {
         </div>
         <div className="flex items-center justify-center gap-3 mt-2 text-[12px] mono text-stone-500 flex-wrap" data-cal-food-legend>
           <span className="text-stone-500">Food</span>
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sky-400" />On target</span>
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-sky-400" />One of two</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[rgb(20,184,166)]" />On target</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-[rgb(20,184,166)]" />One of two</span>
           <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-rose-400" />Off</span>
         </div>
         <div className="text-center text-[12px] text-stone-500 mt-1.5 leading-snug" data-cal-food-note>
@@ -42402,7 +42345,7 @@ function CalendarView({ onPickDate, activeDate }) {
       </div>
 
       {/* Recent logged sessions */}
-      <div className="text-[12px] text-stone-500 mono mb-2">Recent Sessions</div>
+      <div className="text-[17px] font-medium text-stone-50 mb-2">Recent sessions</div>
       <div className="space-y-1.5">
         {Object.keys(workoutMap)
           .filter((d) => workoutMap[d].hasAnyEngagement)
@@ -42411,7 +42354,7 @@ function CalendarView({ onPickDate, activeDate }) {
           .map((d) => {
             const sd = resolveDay(d);
             const session = SCHEDULE[sd] || { name: `Day ${sd}`, type: 'rest' };
-            const typeColor = session.type === 'lift' ? 'text-amber-400' : session.type === 'cardio' ? 'text-sky-400' : 'text-stone-500';
+            const typeColor = 'text-stone-400';
             const prog = calendarDone(session, workoutMap[d]);
             return (
               <button
@@ -42440,7 +42383,7 @@ function CalendarView({ onPickDate, activeDate }) {
 
       {/* Schedule reference */}
       <div className="mt-6 bg-stone-900 border border-stone-800 rounded-lg p-4">
-        <div className="text-[12px] text-stone-500 mono mb-2">Schedule Reference</div>
+        <div className="text-[12px] text-stone-500 mono mb-2">Schedule reference</div>
         <div className="space-y-1.5">
           {[1, 2, 3, 4, 5, 6, 7].map((d) => {
             const s = SCHEDULE[d];
