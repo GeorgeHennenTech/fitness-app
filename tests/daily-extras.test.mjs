@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAILY EXTRAS'), b = src.indexOf('// <<< DAILY EXTRAS');
 assert.ok(a >= 0 && b > a, 'could not find the DAILY EXTRAS block');
-const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, stepsStamp, stepsFlatEq, stepsAverage, stepsAverageDiffers, bmrFloorStatus, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed, skipIsoAdd };`)();
+const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, stepsStamp, stepsFlatEq, stepsAverage, stepsAverageDiffers, bmrFloorStatus, stepsEveryday, cardioFromText, stepsCardioPlan, stepsCardioAsk, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed, skipIsoAdd };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -144,5 +144,65 @@ test('baseline average: 10+ of the last 21 days, incline and treadmill as flat s
   near(D.stepsFlatEq({ steps: 1000, offPhone: off }, CM), 1000 + D.stepsOffKcal(off, 227) / D.stepsKcal(1, 227, CM), 1, 'treadmill');
   assert.equal(D.stepsAverageDiffers({ ready: true, steps: 7600 }, 7500), false); assert.equal(D.stepsAverageDiffers({ ready: true, steps: 9000 }, 7500), true);
   assert.equal(D.stepsAverageDiffers({ ready: false, steps: 9000 }, 7500), false);
+});
+// Scheduled cardio
+const WALK = { name: 'Incline Treadmill Walk', sets: 1, reps: '40-45 min', track: false, note: 'Incline 10-12, 3.0-3.5 mph, HR 120-135', mins: 42.5, mph: 3.25, grade: 11 };
+const day = (type, ...exercises) => ({ type, blocks: [{ name: 'Main', exercises }] });
+const lift = { name: 'Back Squat', sets: 3, reps: '5', track: true };
+const plan = D.stepsCardioPlan(day('cardio', WALK));
+const did = (mins = 42.5) => ({ on: true, mins, mph: 3.25, grade: 11 });
+const run = (entry, p = plan, included = true) => D.stepsDayCalc(entry, 227, CM, 7500, { plan: p, included });
+const P = Math.round(D.stepsOffKcal(plan, 227));
+test('minutes, speed and incline are read from the text at the midpoints', () => {
+  assert.deepEqual(D.cardioFromText(WALK), { mins: 42.5, mph: 3.25, grade: 11 });
+  assert.deepEqual(D.cardioFromText({ name: 'Treadmill Walk', reps: '30 min', note: '12% at 3 mph' }), { mins: 30, mph: 3, grade: 12 });
+  assert.deepEqual(D.cardioFromText({ name: 'Morning Walk', reps: '20-30 min outside' }), { mins: 25, mph: null, grade: null });
+});
+test('nothing counts as scheduled until its numbers are confirmed, and you are asked once', () => {
+  const raw = { ...WALK, mins: undefined, mph: undefined, grade: undefined };
+  assert.equal(D.stepsCardioPlan(day('cardio', raw)), null);
+  assert.equal(D.stepsCardioAsk({ 1: day('cardio', raw), 6: day('cardio', raw) }).length, 1);
+  assert.equal(D.stepsCardioAsk({ 1: day('cardio', WALK), 2: day('rest', { name: 'Morning Walk', reps: '20 min', cardioSkip: true }) }).length, 0);
+});
+test('cardio day as planned: the walk cancels out, everyday steps decide the rest', () => {
+  const c = run({ steps: 7500, offPhone: did() });
+  assert.equal(c.extra, 0); assert.equal(c.cardioState, 'done'); assert.equal(c.sumSched, P);
+  assert.equal(run({ offPhone: did() }).extra, 0); // steps not in yet: no shortfall
+  assert.equal(run({ steps: 7500, offPhone: did() }, plan, false).extra, P); // targets don't include it: as before
+  assert.equal(run({ steps: 7500, offPhone: did() }, plan, null).extra, P);
+});
+test('longer than planned: only the extra part counts', () => {
+  const c = run({ steps: 7500, offPhone: did(60) });
+  near(c.extra, P * 17.5 / 42.5, 1.5, 'extra minutes');
+  assert.equal(c.phoneKcal + c.offKcal - c.sumBase - c.sumSched, c.extra);
+});
+test('missed or not logged yet never lowers the target until you take it off', () => {
+  assert.equal(run({ steps: 7500 }).extra, 0); assert.equal(run({ steps: 7500 }).cardioState, 'pending');
+  assert.equal(run({ steps: 7500, cardio: 'missed' }).extra, 0); assert.equal(run({ cardio: 'missed' }), null);
+  assert.equal(run({ steps: 7500, cardio: 'missed', cardioOff: true }).extra, -P); assert.equal(run({ cardio: 'missed', cardioOff: true }).extra, -P);
+});
+test('phone counted it: no treadmill calories, the scheduled amount still comes off', () => {
+  const c = run({ steps: 12000, cardio: 'phone' });
+  assert.equal(c.offKcal, 0); near(c.extra, D.stepsKcal(4500, 227, CM) - P, 1, 'phone');
+});
+test('a walk on a lift day counts by the exercise; a reassigned day follows its session', () => {
+  const week = { 1: day('lift', lift, WALK), 2: day('lift', lift), 5: day('cardio', WALK) };
+  assert.equal(D.stepsCardioPlan(week[1]).mins, 42.5);
+  assert.equal(run({ steps: 7500, offPhone: did() }, D.stepsCardioPlan(week[1])).extra, 0);
+  // the same date moved from D5 to D2: no scheduled walk, so the walk is all extra
+  assert.equal(run({ steps: 7500, offPhone: did() }, D.stepsCardioPlan(week[5])).extra, 0);
+  assert.equal(run({ steps: 7500, offPhone: did() }, D.stepsCardioPlan(week[2])).extra, P);
+});
+test('an unscheduled walk is all extra; two walks add up', () => {
+  assert.equal(run({ steps: 7500, offPhone: did() }, null).extra, P);
+  const two = D.stepsCardioPlan(day('cardio', WALK, { name: 'Treadmill Walk', mins: 20, mph: 2.5, grade: 0 }));
+  near(D.stepsOffKcal(two, 227), D.stepsOffKcal(WALK, 227) + D.stepsOffKcal({ mins: 20, mph: 2.5, grade: 0 }, 227), 0.5, 'two walks');
+});
+test('everyday average leaves scheduled cardio out', () => {
+  near(D.stepsEveryday({ steps: 8000, offPhone: did() }, CM, plan), 8000, 0.01, 'as planned');
+  assert.ok(D.stepsEveryday({ steps: 8000, offPhone: did(60) }, CM, plan) > 8000);
+  assert.ok(D.stepsEveryday({ steps: 12000, cardio: 'phone' }, CM, plan) < 12000);
+  const by = {}, plans = {}; for (let i = 1; i <= 12; i++) { const k = D.skipIsoAdd('2026-12-25', -i); by[k] = { steps: 8000, ...(i % 3 ? {} : { offPhone: did() }) }; plans[k] = i % 3 ? null : plan; }
+  assert.equal(D.stepsAverage(by, '2026-12-25', CM, plans).steps, 8000);
 });
 console.log(`\n${n} daily extras tests passed`);

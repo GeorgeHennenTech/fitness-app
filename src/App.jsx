@@ -383,21 +383,29 @@ function stepsOffKcal(off, lb) {
 }
 // entry: { steps, incline, grade, inclineSteps, offPhone?: { on, mins, mph, grade } }. baseline: the steps your targets already allow for.
 // → null with nothing logged, { ready: false } with no body weight, else the numbers.
-function stepsDayCalc(entry, lb, cm, baseline = STEPS.baseline) {
+// cardio: { plan: { mins, mph, grade } | null, included } for the walk in today's session. When your
+// targets already include scheduled cardio, its calories come off, but only once you have said what
+// happened: did it, your phone counted it, or skipped it and took it off yourself.
+function stepsDayCalc(entry, lb, cm, baseline = STEPS.baseline, cardio = null) {
   const steps = Math.max(0, Math.round(Number(entry?.steps) || 0));
   const off = entry?.offPhone?.on ? stepsOffPhone(entry.offPhone) : null;
-  if (!steps && !off) return null;
+  const included = cardio?.included === true, plan = stepsOffPhone(cardio?.plan);
+  const cardioState = !plan ? 'none' : off ? 'done' : entry?.cardio === 'phone' ? 'phone' : entry?.cardio === 'missed' ? (entry.cardioOff ? 'missed-off' : 'missed') : 'pending';
+  const takeSched = !!plan && included && ['done', 'phone', 'missed-off'].includes(cardioState);
+  if (!steps && !off && !takeSched) return null;
   if (!(Number(lb) > 0)) return { ready: false, steps };
   const grade = entry.incline ? Math.min(STEPS.maxGrade, Math.max(0, Number(entry.grade) || 0)) : 0;
   const inc = entry.incline && grade > 0 ? Math.min(steps, Math.max(0, Math.round(entry.inclineSteps === '' || entry.inclineSteps == null ? steps : Number(entry.inclineSteps) || 0))) : 0;
   const offKcal = off ? stepsOffKcal(off, lb) : 0;
   const kcal = stepsKcal(steps - inc, lb, cm, 0) + stepsKcal(inc, lb, cm, grade) + offKcal;
-  const base = stepsKcal(Math.max(0, Number(baseline) || 0), lb, cm, 0);
-  return { ready: true, steps, inclineSteps: inc, grade, kcal: Math.round(kcal), baseKcal: Math.round(base), extra: Math.round(kcal - base),
+  // With no phone steps in yet, the everyday walking isn't judged (a morning treadmill walk would look like a shortfall).
+  const base = included && !steps ? 0 : stepsKcal(Math.max(0, Number(baseline) || 0), lb, cm, 0);
+  const sched = takeSched ? stepsOffKcal(plan, lb) : 0;
+  return { ready: true, steps, inclineSteps: inc, grade, kcal: Math.round(kcal), baseKcal: Math.round(base), extra: Math.round(kcal - base - sched), cardioState, sumSched: Math.round(sched),
     inclineExtra: Math.round(stepsKcal(inc, lb, cm, grade) - stepsKcal(inc, lb, cm, 0)),
     offKcal: Math.round(offKcal), offMiles: off ? Math.round(off.metres / 1609.34 * 10) / 10 : 0,
     // The parts, split so that phone + treadmill − baseline always adds up to extra on screen.
-    phoneKcal: Math.round(kcal) - Math.round(offKcal), phoneMiles: Math.round(steps * stepsStrideM(cm) / 1609.34 * 10) / 10, sumBase: Math.round(kcal) - Math.round(kcal - base),
+    phoneKcal: Math.round(kcal) - Math.round(offKcal), phoneMiles: Math.round(steps * stepsStrideM(cm) / 1609.34 * 10) / 10, sumBase: Math.round(kcal) - Math.round(sched) - Math.round(kcal - base - sched),
     miles: Math.round(((steps * stepsStrideM(cm)) + (off ? off.metres : 0)) / 1609.34 * 10) / 10 };
 }
 // How much of the steps difference goes on today's target, 0 to 1. Saved as
@@ -434,13 +442,53 @@ function stepsFlatEq(entry, cm) {
   const off = entry.offPhone?.on ? stepsOffKcal(entry.offPhone, 1) : 0;
   return (stepsKcal(c.steps - c.inclineSteps, 1, cm, 0) + stepsKcal(c.inclineSteps, 1, cm, c.grade) + off) / stepsKcal(1, 1, cm, 0);
 }
+// The same without that day's scheduled walk, which is counted on its own.
+function stepsEveryday(entry, cm, plan) {
+  const all = stepsFlatEq(entry, cm), p = stepsOffPhone(plan);
+  if (!p || !all) return all;
+  const one = stepsKcal(1, 1, cm, 0), planEq = stepsOffKcal(p, 1) / one;
+  if (stepsOffPhone(entry.offPhone) && entry.offPhone.on) return all - Math.min(planEq, stepsOffKcal(entry.offPhone, 1) / one);
+  if (entry.cardio === 'phone') return Math.max(0, all - (entry.incline ? planEq : p.metres / stepsStrideM(cm)));
+  return all;
+}
 // Your own average over the logged days among the 21 before today, to the nearest 50 steps.
+// plans: { date: that day's scheduled walk }, left out of the average.
 const STEPS_AVG = { window: 21, need: 10 };
-function stepsAverage(byDate, todayStr, cm) {
+function stepsAverage(byDate, todayStr, cm, plans = {}) {
   let n = 0, sum = 0;
-  for (let i = 1; i <= STEPS_AVG.window; i++) { const v = stepsFlatEq(byDate?.[skipIsoAdd(todayStr, -i)], cm); if (v > 0) { n++; sum += v; } }
+  for (let i = 1; i <= STEPS_AVG.window; i++) { const d = skipIsoAdd(todayStr, -i), v = stepsEveryday(byDate?.[d], cm, plans[d]); if (v > 0) { n++; sum += v; } }
   return { days: n, need: STEPS_AVG.need, ready: n >= STEPS_AVG.need, steps: n ? Math.round(sum / n / 50) * 50 : 0 };
 }
+// Scheduled walks. Only walking can be turned into calories by this formula, so bikes and rowers are left out.
+function cardioIsWalk(ex) { return /\bwalk|treadmill/i.test(String(ex?.name || '')); }
+function cardioRange(m) { if (!m) return null; const a = parseFloat(m[1]), b = m[2] ? parseFloat(m[2]) : a; return Math.round((a + b) / 2 * 100) / 100; }
+// "40-45 min" and "Incline 10-12, 3.0-3.5 mph" → { mins: 42.5, mph: 3.25, grade: 11 }, middles of ranges.
+function cardioFromText(ex) {
+  const t = `${ex?.reps ?? ''} | ${ex?.note ?? ''} | ${ex?.name ?? ''}`, R = '(\\d+(?:\\.\\d+)?)(?:\\s*(?:-|–|to)\\s*(\\d+(?:\\.\\d+)?))?';
+  const get = (...res) => { for (const r of res) { const v = cardioRange(new RegExp(r, 'i').exec(t)); if (v != null) return v; } return null; };
+  return { mins: get(`${R}\\s*min`), mph: get(`${R}\\s*mph`), grade: get(`incline\\s*(?:of|at|:)?\\s*${R}(?!\\s*min)`, `${R}\\s*%`) };
+}
+function cardioKnown(ex) { return Number(ex?.mins) > 0 && Number(ex?.mph) > 0; }
+// The walk in one day's session, by its exercises whatever the day type. Two walks add up to one
+// that burns the same: total time, average speed, incline averaged over the distance.
+function stepsCardioPlan(session) {
+  const list = (session?.blocks || []).flatMap((b) => b.exercises || []).filter((e) => cardioIsWalk(e) && !e.cardioSkip && cardioKnown(e));
+  const w = list.map((e) => stepsOffPhone({ mins: Number(e.mins) * Math.max(1, Number(e.sets) || 1), mph: e.mph, grade: e.grade })).filter(Boolean);
+  if (!w.length) return null;
+  const mins = w.reduce((t, x) => t + x.mins, 0), metres = w.reduce((t, x) => t + x.metres, 0), r = (v) => Math.round(v * 100) / 100;
+  return { mins: r(mins), mph: w.length === 1 ? w[0].mph : metres / 1609.34 / (mins / 60), grade: w.length === 1 ? w[0].grade : w.reduce((t, x) => t + x.grade * x.metres, 0) / metres, names: list.map((e) => e.name) };
+}
+// Walks in the plan whose numbers you haven't confirmed yet, once per different wording.
+function stepsCardioAsk(schedule) {
+  const out = new Map();
+  for (const d of Object.values(schedule || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) {
+    if (!cardioIsWalk(e) || e.cardioSkip || cardioKnown(e)) continue;
+    const key = `${e.name}|${e.reps ?? ''}|${e.note ?? ''}`;
+    if (!out.has(key)) out.set(key, { key, name: e.name, text: [e.reps, e.note].filter(Boolean).join(' · '), ...cardioFromText(e) });
+  }
+  return [...out.values()];
+}
+function stepsSettingsClean(v) { return { baseline: v?.baseline !== '' && v?.baseline != null && Number(v.baseline) >= 0 ? Number(v.baseline) : STEPS.baseline, included: typeof v?.cardioIncluded === 'boolean' ? v.cardioIncluded : null }; }
 // Worth offering: enough days, and at least 250 steps away from the baseline in use.
 function stepsAverageDiffers(avg, baseline) { return !!avg?.ready && Math.abs(avg.steps - (Number(baseline) || 0)) >= 250; }
 // The line under the calorie ring. A day that isn't over is never a warning.
@@ -4469,6 +4517,8 @@ function normalizeSchedule(parsed) {
           ...(ex.track === true && Array.isArray(ex.variants) ? { variants: variantClean(ex.variants, ex.name) } : {}),
           ...(ex.track === true && ex.vset ? { vset: ex.vset } : {}),
           ...(ex.track === true && (ex.style === 'load' || ex.style === 'reps') ? { style: ex.style } : {}),
+          ...Object.fromEntries(['mins', 'mph', 'grade'].filter((k) => typeof ex[k] === 'number').map((k) => [k, ex[k]])),
+          ...(ex.cardioSkip === true ? { cardioSkip: true } : {}),
           ...(ex.note ? { note: String(ex.note) } : {}),
         })),
       })),
@@ -4722,6 +4772,19 @@ const REFEED_SOURCES = [
     says: '61 lifters, 12 weeks of dieting. This one tested week-long diet breaks, not two-day refeeds. Fat loss and fat-free mass came out the same either way, but the group taking breaks reported less hunger.',
   },
 ];
+// Settings → Body and goals: whether the calorie targets already count the cardio in the plan.
+function CardioTargetSetting() {
+  const [v, setV] = useState(null);
+  useEffect(() => { storage.get('steps:settings').then((x) => setV(stepsSettingsClean(x).included)).catch(() => {}); }, []);
+  return (
+    <div className="mt-4 rounded-lg border border-stone-800 bg-stone-900 p-3" data-cardio-setting>
+      <div className="text-sm text-stone-100">Do your calorie targets already include your scheduled cardio?</div>
+      <div className="flex gap-2 mt-2" role="radiogroup" aria-label="Targets include scheduled cardio">{[[true, 'Yes'], [false, 'No']].map(([x, t]) => (
+        <button key={t} role="radio" aria-checked={v === x} onClick={() => { setV(x); saveStepsSettings({ cardioIncluded: x }); }} data-cardio-setting-pick={x ? 'yes' : 'no'} className={`flex-1 rounded-md py-2 text-[13px] border ${v === x ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-400'}`}>{t}</button>))}</div>
+      <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Yes: only walking beyond your plan adds calories on the Steps card. No: a scheduled walk adds calories on the day you do it.</div>
+    </div>
+  );
+}
 function RefeedSettings() {
   const goals = useGoals();
   useSchedule();
@@ -5125,6 +5188,7 @@ function GoalsEditor() {
         <div className="mt-2 text-xs text-emerald-400 mono text-center">{saveStatus}</div>
       )}
       <RefeedSettings />
+      <CardioTargetSetting />
     </div>
   );
 }
@@ -6168,6 +6232,9 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   // Other versions of the lift. No list means the app's suggestions; an empty one means none.
   if (track && Array.isArray(raw.variants)) out.variants = [...new Set(raw.variants.map((x) => String(x ?? '').trim()).filter((x) => x && x !== name))].slice(0, 4); else delete out.variants;
   if (!(track && raw.vset && typeof raw.vset === 'object')) delete out.vset;
+  // A walk's minutes, speed and incline, used by the Steps card.
+  for (const [k, lo, hi] of [['mins', 1, 240], ['mph', 1, 4.5], ['grade', 0, 15]]) { const v = parseFloat(raw[k]); if (raw[k] !== '' && v >= 0) out[k] = Math.min(hi, Math.max(lo, v)); else delete out[k]; }
+  if (raw.cardioSkip !== true) delete out.cardioSkip;
   return out;
 }
 // A draft made safe to save: seven days, tidy names, no empty rows.
@@ -7291,6 +7358,16 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             <label className="block w-16"><span className={label}>RIR</span><RirInput rpe={ex.rpe} onChange={(v) => set((r) => { r.rpe = v; })} className={`${field} mono text-center`} /></label>
                           </div>}
 
+                          {cardioIsWalk(ex) && (() => {
+                            const g = cardioFromText(ex);
+                            return (
+                              <div data-plan-ex-cardio>
+                                <div className="grid grid-cols-3 gap-2">{[['mins', 'Minutes'], ['mph', 'Speed mph'], ['grade', 'Incline %']].map(([k, l]) => (
+                                  <label key={k} className="block"><span className={label}>{l}</span><input type="number" inputMode="decimal" value={ex[k] ?? (ex.cardioSkip ? '' : g[k] ?? '')} onChange={(e) => { const v = e.target.value; set((r) => { for (const q of ['mins', 'mph', 'grade']) if (r[q] == null && g[q] != null) r[q] = g[q]; r[k] = v; delete r.cardioSkip; }); }} data-plan-ex-cardio-field={k} className={`${field} mono`} /></label>))}</div>
+                                <div className="text-[11px] text-stone-500 leading-snug mt-1">{ex.cardioSkip ? 'Not tracked as cardio. Enter numbers to track it.' : cardioKnown(ex) ? 'The Steps card uses these on the days this is scheduled.' : 'Read from your text. Confirm them on the Steps card, or change one here.'}</div>
+                              </div>
+                            );
+                          })()}
                           {ei < b.exercises.length - 1 && (
                             <button onClick={() => set((r) => { if (r.ssNext) delete r.ssNext; else r.ssNext = true; })} role="checkbox" aria-checked={linked} data-plan-ex-superset
                               className="w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
@@ -8038,12 +8115,17 @@ function StretchCard({ dayType, date }) {
 // Fuel: steps walked today, and what they do to today's targets.
 // "Cardio without your phone": the treadmill walk your phone didn't count.
 // Remembers the last numbers you used, so most days it's one tap.
-function OffPhoneCardio({ e, set, calc, field }) {
-  const off = e.offPhone || {};
+// On a day with a scheduled walk the plan's numbers are filled in, and count for nothing until you tap or edit.
+function OffPhoneCardio({ e, set: setRaw, calc, field, plan = null }) {
+  const set = (patch) => setRaw({ ...patch, cardio: undefined, cardioOff: undefined });
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const pre = plan ? { mins: r2(plan.mins), mph: r2(plan.mph), grade: r2(plan.grade) } : null;
+  const waiting = !!plan && !e.offPhone?.on && !e.cardio;
+  const off = waiting ? { ...pre, on: false } : e.offPhone || {};
   const toggle = async () => {
     if (off.on) { set({ offPhone: { ...off, on: false } }); return; }
     let last = null; try { last = (await storage.get('steps:offphone-last')) || null; } catch { /* none yet */ }
-    set({ offPhone: { mins: off.mins ?? last?.mins ?? '', mph: off.mph ?? last?.mph ?? '', grade: off.grade ?? last?.grade ?? '', on: true } });
+    set({ offPhone: { mins: off.mins ?? pre?.mins ?? last?.mins ?? '', mph: off.mph ?? pre?.mph ?? last?.mph ?? '', grade: off.grade ?? pre?.grade ?? last?.grade ?? '', on: true } });
   };
   const change = (k, v) => {
     const next = { ...off, [k]: v, on: true }; set({ offPhone: next });
@@ -8055,8 +8137,8 @@ function OffPhoneCardio({ e, set, calc, field }) {
         <span className={`mt-0.5 w-5 h-5 shrink-0 rounded border flex items-center justify-center ${off.on ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
         <span>Cardio without your phone<span className="block text-[11px] text-stone-500">A treadmill walk where you put the phone down, so those steps aren't in the number above.</span></span>
       </button>
-      {off.on && (
-        <div className="mt-2" data-steps-off-fields>
+      {(off.on || waiting) && (
+        <div className={`mt-2 ${waiting ? 'opacity-70' : ''}`} data-steps-off-fields>
           <div className="grid grid-cols-3 gap-2">
             <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Minutes</span>
               <input type="number" inputMode="numeric" value={off.mins ?? ''} onChange={(ev) => change('mins', ev.target.value)} placeholder="45" data-steps-off-mins className={`${field} w-full`} /></label>
@@ -8066,9 +8148,9 @@ function OffPhoneCardio({ e, set, calc, field }) {
               <input type="number" inputMode="decimal" value={off.grade ?? ''} onChange={(ev) => change('grade', ev.target.value)} placeholder="0" data-steps-off-grade className={`${field} w-full`} /></label>
           </div>
           <div className="text-[11px] text-stone-500 mt-1.5" data-steps-off-result>
-            {calc?.offKcal > 0 ? `About ${calc.offMiles} mi and ${calc.offKcal} kcal, added to your steps.` : 'Enter minutes and speed.'}
+            {waiting ? 'From your plan. Nothing counts until you tap Did it as planned or change a number.' : calc?.offKcal > 0 ? `About ${calc.offMiles} mi and ${calc.offKcal} kcal, added to your steps.` : 'Enter minutes and speed.'}
             {Number(off.mph) > OFF_PHONE.maxMph && ' Counted as 4.5 mph: the walking formula stops there.'}
-            {' '}Leave this off if your phone or watch was on you.
+            {!waiting && ' Leave this off if your phone or watch was on you.'}
           </div>
         </div>
       )}
@@ -8095,7 +8177,83 @@ function StepsQuick({ date, entry, pad = 76 }) {
     </div>
   );
 }
-function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, avg, bmr, nudge = false }) {
+// Two one-time questions about cardio in your plan: are these numbers right, and do your targets include it.
+function StepsCardioSetup({ included, onIncluded, hasPlan }) {
+  const sched = useSchedule();
+  const ask = useMemo(() => stepsCardioAsk(SCHEDULE_RAW || SCHEDULE), [sched]);
+  const any = useMemo(() => Object.values(SCHEDULE_RAW || SCHEDULE || {}).some((d) => stepsCardioPlan(d)), [sched]);
+  const [vals, setVals] = useState({});
+  const box = 'mt-3 rounded-lg border border-sky-400/40 bg-sky-400/5 px-3 py-2.5';
+  const num = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm mono text-stone-100';
+  if (ask.length) {
+    const row = (a) => ({ on: a.mph != null && a.mins != null, mins: a.mins ?? '', mph: a.mph ?? '', grade: a.grade ?? '', ...(vals[a.key] || {}) });
+    const put = (k, patch) => setVals((v) => ({ ...v, [k]: { ...(v[k] || {}), ...patch } }));
+    const bad = ask.some((a) => { const r = row(a); return r.on && !(Number(r.mins) > 0 && Number(r.mph) > 0); });
+    const save = () => editPlanExercises((e) => {
+      const a = cardioIsWalk(e) && !cardioKnown(e) && ask.find((x) => x.key === `${e.name}|${e.reps ?? ''}|${e.note ?? ''}`); if (!a) return;
+      const r = row(a);
+      if (r.on) { e.mins = Number(r.mins); e.mph = Number(r.mph); e.grade = Number(r.grade) || 0; } else e.cardioSkip = true;
+    });
+    return (
+      <div className={box} data-cardio-confirm>
+        <div className="text-[13px] font-semibold text-stone-100">Are these your scheduled walks?</div>
+        <div className="text-[11px] text-stone-400 leading-snug mt-0.5">Read from your plan, using the middle of each range. Untick a stroll you don't want tracked as cardio.</div>
+        {ask.map((a) => { const r = row(a); return (
+          <div key={a.key} className="mt-2.5" data-cardio-confirm-row={a.name}>
+            <button role="checkbox" aria-checked={r.on} onClick={() => put(a.key, { on: !r.on })} className="flex items-start gap-2 text-left w-full">
+              <span className={`mt-0.5 w-5 h-5 shrink-0 rounded border flex items-center justify-center ${r.on ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+              <span className="min-w-0"><span className="block text-[13px] text-stone-200">{a.name}</span><span className="block text-[11px] text-stone-500">{a.text}</span></span></button>
+            {r.on && <div className="grid grid-cols-3 gap-2 mt-1.5">{[['mins', 'Minutes'], ['mph', 'Speed mph'], ['grade', 'Incline %']].map(([k, l]) => (
+              <label key={k} className="block"><span className="block text-[10px] text-stone-500 mb-0.5">{l}</span><input type="number" inputMode="decimal" value={r[k]} onChange={(ev) => put(a.key, { [k]: ev.target.value })} data-cardio-confirm-field={k} className={num} /></label>))}</div>}
+          </div>); })}
+        <button onClick={save} disabled={bad} data-cardio-confirm-save className="mt-3 w-full bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[13px] disabled:opacity-40">{bad ? 'Add minutes and speed' : 'Save'}</button>
+      </div>
+    );
+  }
+  if (included === null && (any || hasPlan)) return (
+    <div className={box} data-cardio-included-ask>
+      <div className="text-[13px] font-semibold text-stone-100 leading-snug">Do your calorie targets already include your scheduled cardio?</div>
+      <div className="text-[11px] text-stone-400 leading-snug mt-0.5">Yes if they came from an activity level that counts it, or from your weight trend. Change it later in Settings, Body and goals.</div>
+      <div className="flex gap-2 mt-2">{[[true, 'Yes'], [false, 'No']].map(([v, t]) => <button key={t} onClick={() => onIncluded(v)} data-cardio-included={v ? 'yes' : 'no'} className="flex-1 border border-stone-700 text-stone-100 rounded-md py-2 text-[13px]">{t}</button>)}</div>
+    </div>
+  );
+  return null;
+}
+// Today's scheduled walk: what it is, whether it happened, and what it does to today's calories.
+function ScheduledCardio({ e, set, plan, lb, calc, included }) {
+  const kcal = Math.round(stepsOffKcal(plan, lb)), r1 = (v) => Math.round(v * 10) / 10;
+  const state = e.offPhone?.on && stepsOffPhone(e.offPhone) ? 'done' : e.cardio === 'phone' ? 'phone' : e.cardio === 'missed' ? 'missed' : 'pending';
+  const btn = 'rounded-md py-2 px-2 text-[12px] border border-stone-700 text-stone-200';
+  const extra = calc?.ready ? calc.extra : null;
+  const clear = { offPhone: { ...(e.offPhone || {}), on: false } };
+  return (
+    <div className="mt-3 rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2.5" data-cardio-sched={state}>
+      <div className="text-[13px] text-stone-100 leading-snug" data-cardio-line>
+        Scheduled walk: {kcal > 0 ? <span className="mono">{kcal} kcal</span> : 'log a weight to see calories'}{kcal > 0 ? (included ? ', already in your target.' : ', not in your target.') : '.'}{' '}
+        {state === 'pending' ? <span className="text-sky-300">Not logged yet.</span> : state === 'missed' ? 'Skipped.' : included && extra != null ? <>{extra >= 0 ? 'Extra' : 'Short'} today: <span className="mono">{Math.abs(extra)} kcal</span>.</> : ''}
+      </div>
+      <div className="text-[11px] text-stone-500 mt-0.5">{plan.names.join(' + ')} · {r1(plan.mins)} min · {Math.round(plan.mph * 100) / 100} mph · {r1(plan.grade)}% incline</div>
+      {state === 'pending' ? (
+        <div className="mt-2 space-y-1.5">
+          <button onClick={() => set({ offPhone: { mins: Math.round(plan.mins * 100) / 100, mph: Math.round(plan.mph * 100) / 100, grade: Math.round(plan.grade * 100) / 100, on: true }, cardio: undefined, cardioOff: undefined })} data-cardio-did className="w-full bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[13px]">Did it as planned</button>
+          <div className="flex gap-1.5">
+            <button onClick={() => set({ ...clear, cardio: 'phone', cardioOff: undefined })} data-cardio-phone className={`flex-1 ${btn}`}>My phone counted it</button>
+            <button onClick={() => set({ ...clear, cardio: 'missed', cardioOff: undefined })} data-cardio-missed className={`flex-1 ${btn}`}>Skipped it</button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-1.5 text-[12px] text-stone-400 leading-snug">
+          {state === 'phone' && <div>Your phone counted it, so only your steps are added.{Number(e.steps) > 0 && !e.incline && plan.grade > 0 ? ' Tick "Some were on an incline" so the hill counts.' : Number(e.steps) > 0 ? '' : ' Enter your steps above.'}</div>}
+          {state === 'missed' && included && kcal > 0 && (e.cardioOff
+            ? <div data-cardio-taken>{kcal} kcal is off today's sum. <button onClick={() => set({ cardioOff: undefined })} data-cardio-keep className="underline underline-offset-2 text-stone-300">Put it back</button></div>
+            : <div>Your target hasn't changed. <button onClick={() => set({ cardioOff: true })} data-cardio-off className="underline underline-offset-2 text-stone-300">Take {kcal} kcal off today</button></div>)}
+          <button onClick={() => set({ ...clear, cardio: undefined, cardioOff: undefined })} data-cardio-undo className="mt-1 underline underline-offset-2 text-stone-500">Undo</button>
+        </div>
+      )}
+    </div>
+  );
+}
+function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, avg, bmr, lb, plan = null, included = null, onIncluded, nudge = false }) {
   const [open, setOpen] = useState(false);
   const [editBase, setEditBase] = useState(false);
   const e = entry || {};
@@ -8130,7 +8288,9 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
             <input type="number" inputMode="numeric" value={e.inclineSteps ?? ''} onChange={(ev) => set({ inclineSteps: ev.target.value })} placeholder={e.steps ? `all ${e.steps}` : 'all'} data-steps-incline-steps className={`${field} w-full`} /></label>
         </div>
       )}
-      <OffPhoneCardio e={e} set={set} calc={calc} field={field} />
+      <StepsCardioSetup included={included} onIncluded={onIncluded} hasPlan={!!plan} />
+      {plan && <ScheduledCardio e={e} set={set} plan={plan} lb={lb} calc={calc} included={included === true} />}
+      <OffPhoneCardio e={e} set={set} calc={calc} field={field} plan={plan} />
       {calc && !calc.ready && <div className="text-[12px] text-amber-300 mt-3">Log a weight on the Progress tab and the steps will be turned into calories.</div>}
       {calc?.ready && (
         <div className="mt-3 pt-3 border-t border-stone-800" data-steps-result>
@@ -8162,7 +8322,7 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
       )}
       {stepsAverageDiffers(avg, baseline) && (
         <div className="mt-3 pt-3 border-t border-stone-800 flex items-center justify-between gap-3" data-steps-avg>
-          <div className="text-[12px] text-stone-300 leading-snug">You average {avg.steps.toLocaleString('en-US')} steps a day. Your baseline is {(Number(baseline) || 0).toLocaleString('en-US')}.<span className="block text-[11px] text-stone-500">From {avg.days} logged days in the last 3 weeks, with incline and treadmill walks counted as flat steps.</span></div>
+          <div className="text-[12px] text-stone-300 leading-snug">You average {avg.steps.toLocaleString('en-US')} steps a day. Your baseline is {(Number(baseline) || 0).toLocaleString('en-US')}.<span className="block text-[11px] text-stone-500">From {avg.days} logged days in the last 3 weeks, with hills and extra walks as flat steps. Scheduled cardio is left out.</span></div>
           <button onClick={() => onBaseline(avg.steps)} data-steps-avg-use className="shrink-0 text-[12px] text-sky-300 border border-sky-400/40 rounded-md px-2.5 py-2">Use my average</button>
         </div>
       )}
@@ -8171,19 +8331,19 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
         <div className="text-[11px] text-stone-500 mt-1.5 leading-relaxed" data-steps-how-text>
           {calc?.ready && (
             <div className="mb-2 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2 mono text-[12px] text-stone-300 space-y-0.5" data-steps-sum>
-              {[['Phone', calc.phoneKcal, `${calc.steps.toLocaleString('en-US')} steps`], ['+ Treadmill', calc.offKcal, calc.offMiles ? `${calc.offMiles} mi` : 'none'], ['− Baseline', calc.sumBase, `${(Number(baseline) || 0).toLocaleString('en-US')} steps`]].map(([a, v, b]) => (
+              {[['Phone', calc.phoneKcal, `${calc.steps.toLocaleString('en-US')} steps`], ['+ Treadmill', calc.offKcal, calc.offMiles ? `${calc.offMiles} mi` : 'none'], ['− Everyday steps', calc.sumBase, calc.sumBase || !included ? (Number(baseline) || 0).toLocaleString('en-US') : 'steps not in yet'], ...(calc.sumSched > 0 ? [['− Scheduled walk', calc.sumSched, 'in your target']] : [])].map(([a, v, b]) => (
                 <div key={a} className="flex justify-between gap-2"><span>{a} <span className="text-stone-500">{b}</span></span><span className="tabular">{v} kcal</span></div>
               ))}
               <div className="flex justify-between gap-2 border-t border-stone-800 pt-1 font-semibold"><span>= {extra < 0 ? 'Short by' : 'Extra'}</span><span className="tabular">{Math.abs(extra)} kcal</span></div>
             </div>
           )}
-          <div className="mb-1.5">BMR is what you burn lying still all day{bmr ? ` (yours is about ${bmr.toLocaleString('en-US')} kcal)` : ''}. TDEE is BMR plus everything else: food digestion, training and your normal walking. Your targets are set against TDEE, so the baseline steps are already in them and only the extra is new.</div>
+          <div className="mb-1.5">BMR is what you burn lying still all day{bmr ? ` (yours is about ${bmr.toLocaleString('en-US')} kcal)` : ''}. TDEE is BMR plus everything else: food digestion, training and your normal walking. Your targets are set against TDEE, so your everyday steps{included ? ' and your scheduled cardio' : ''} are already in them and only the extra is new.</div>
           Your stride is estimated from your height and the calories from your latest weight, using the standard ACSM walking equation (net of what you burn sitting still). Incline steps cost more: about 1.8 times the grade on top of flat walking. It's an estimate, typically within about 10–20%.
-          <div className="mt-1.5 flex items-center gap-2 flex-wrap">Your targets already allow for
+          <div className="mt-1.5 flex items-center gap-2 flex-wrap">Everyday steps your targets already allow for{plan || included ? ', without scheduled cardio' : ''}:
             {editBase
               ? <input type="number" inputMode="numeric" autoFocus value={baseline} onChange={(ev) => onBaseline(ev.target.value)} onBlur={() => setEditBase(false)} data-steps-baseline className={`${field} w-24 py-1`} />
               : <button onClick={() => setEditBase(true)} className="mono text-stone-300 underline underline-offset-2" data-steps-baseline-edit>{Number(baseline).toLocaleString()}</button>}
-            steps a day. Change it if your targets were set for a more or less active day.</div>
+            a day. Change it if your targets were set for a more or less active day.</div>
         </div>
       )}
     </div>
@@ -20811,11 +20971,11 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   useEffect(() => {
     let on = true;
     const load = async () => {
-      const [e, mt, st, sp, ss] = await Promise.all([storage.get(`nutrition:${date}`), storage.get(`mealtree:${date}`), storage.get('mealtree:settings'), storage.get(`steps:${date}`), storage.get('steps:settings')]);
-      if (on) setFuel({ entries: Array.isArray(e) ? e : [], mt: mt && typeof mt === 'object' ? { done: {}, ...mt } : { done: {} }, stall: !!st?.stall, steps: sp, base: Number(ss?.baseline) >= 0 && ss?.baseline !== '' && ss?.baseline != null ? Number(ss.baseline) : STEPS.baseline });
+      const [e, mt, st, sp, ss] = await Promise.all([storage.get(`nutrition:${date}`), storage.get(`mealtree:${date}`), storage.get('mealtree:settings'), storage.get(`steps:${date}`), loadStepsPlan(date)]);
+      if (on) setFuel({ entries: Array.isArray(e) ? e : [], mt: mt && typeof mt === 'object' ? { done: {}, ...mt } : { done: {} }, stall: !!st?.stall, steps: sp, base: ss.base, cardio: ss.cardio });
     };
     load();
-    const keys = new Set([`nutrition:${date}`, `mealtree:${date}`, 'mealtree:settings', `steps:${date}`, 'steps:settings']);
+    const keys = new Set([`nutrition:${date}`, `mealtree:${date}`, 'mealtree:settings', `steps:${date}`, 'steps:settings', 'cycle:anchor', 'schedule:active']);
     const h = (ev) => { if (keys.has(ev.detail)) load(); };
     window.addEventListener('sft:write', h);
     return () => { on = false; window.removeEventListener('sft:write', h); };
@@ -20914,7 +21074,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     if (!fuel) return null;
     try {
       const base = mealTargetsFromGoals(bodyGoals?.macros) || MEAL_TARGETS;
-      const sc = fuel.steps && (fuel.steps.use || 'eat') === 'eat' ? stepsDayCalc(fuel.steps, bodyDay?.weight, cmDay, fuel.base) : null;
+      const sc = fuel.steps && (fuel.steps.use || 'eat') === 'eat' ? stepsDayCalc(fuel.steps, bodyDay?.weight, cmDay, fuel.base, fuel.cardio) : null;
       const [tg] = mealTargetsShift(base, dayType, sc?.ready ? Math.round(sc.extra * stepsShare(fuel.steps, sc.extra)) : 0);
       const mt = fuel.mt;
       const slotList = mealSlotList(mt.extraSnacks ?? prefsDay.extraSnacks);
@@ -31259,8 +31419,8 @@ function MealTreeView({ day, activeDate }) {
   const heightCmTree = useHeightCm();
   const [stepsTree, setStepsTree] = useState(null);
   const [stepsRev, setStepsRev] = useState(0); // bumps when steps change on the same page (Food)
-  useEffect(() => { let on = true; Promise.all([storage.get(`steps:${date}`), storage.get('steps:settings')]).then(([e, st]) => { if (on) setStepsTree({ e, base: Number(st?.baseline) >= 0 && st?.baseline !== '' ? Number(st.baseline) : STEPS.baseline }); }); return () => { on = false; }; }, [date, stepsRev]);
-  const stepsCalcTree = stepsTree?.e && (stepsTree.e.use || 'eat') === 'eat' ? stepsDayCalc(stepsTree.e, bodyCompTree?.weight, heightCmTree, stepsTree.base) : null;
+  useEffect(() => { let on = true; Promise.all([storage.get(`steps:${date}`), loadStepsPlan(date)]).then(([e, st]) => { if (on) setStepsTree({ e, ...st }); }); return () => { on = false; }; }, [date, stepsRev]);
+  const stepsCalcTree = stepsTree?.e && (stepsTree.e.use || 'eat') === 'eat' ? stepsDayCalc(stepsTree.e, bodyCompTree?.weight, heightCmTree, stepsTree.base, stepsTree.cardio) : null;
   const baseTreeTargets = usingGoals ? goalTargets : MEAL_TARGETS;
   const [flow, setFlow] = useState(0);       // bumps on every log so the tree re-animates
   const nodeRefs = useRef({});
@@ -31269,7 +31429,7 @@ function MealTreeView({ day, activeDate }) {
       const k = e.detail;
       if (k === `nutrition:${date}`) { const v = await storage.get(k); setEntries(Array.isArray(v) ? v : []); }
       else if (k === `mealtree:${date}`) { const v = await storage.get(k); if (v && typeof v === 'object') setMt({ done: {}, ...v }); }
-      else if (k === `steps:${date}` || k === 'steps:settings') setStepsRev((v) => v + 1);
+      else if (k === `steps:${date}` || k === 'steps:settings' || k === 'cycle:anchor' || k === 'schedule:active' || k.startsWith('schedule:saved:')) setStepsRev((v) => v + 1);
     };
     window.addEventListener('sft:write', h);
     return () => window.removeEventListener('sft:write', h);
@@ -32355,14 +32515,17 @@ async function loadActiveProgram() {
   }
   return { id: DEFAULT_SCHEDULE_ID, name: DEFAULT_SCHEDULE_NAME, data: DEFAULT_SCHEDULE };
 }
-// Whether the empty sled, arm or bar counts in a plate-loaded lift's weight. Saved on the
-// exercise everywhere it appears in the plan. The built-in plan is copied first, as the plan editor does.
-async function setExerciseSled(name, on, slot) {
+// Settings and the scheduled walk for a date, picked the way Food picks its targets.
+async function loadStepsPlan(date) {
+  const st = stepsSettingsClean(await storage.get('steps:settings'));
+  return { base: st.baseline, cardio: { included: st.included, plan: stepsCardioPlan(SCHEDULE[await resolveScheduleDay(date)]) } };
+}
+async function saveStepsSettings(patch) { await storage.set('steps:settings', { ...((await storage.get('steps:settings')) || {}), ...patch }); }
+// Change exercises in the active plan. fn(exercise) edits it in place. The built-in plan is copied first.
+async function editPlanExercises(fn) {
   const { id, data: cur } = await loadActiveProgram();
   const data = JSON.parse(JSON.stringify(cur));
-  for (const d of Object.values(data)) for (const b of d?.blocks || []) for (const e of b.exercises || []) {
-    if (slot ? e?.name === slot : e?.name === name) { if (slot) e.vset = { ...(e.vset || {}), [name]: { ...(e.vset?.[name] || {}), sled: on } }; else e.sled = on; }
-  }
+  for (const d of Object.values(data)) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e) fn(e);
   if (id === DEFAULT_SCHEDULE_ID) {
     const nid = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     await storage.set(`schedule:saved:${nid}`, { id: nid, name: 'My plan (edited)', createdAt: Date.now(), data });
@@ -32372,6 +32535,14 @@ async function setExerciseSled(name, on, slot) {
     await storage.set(`schedule:saved:${id}`, { ...entry, data });
   }
   setActiveSchedule(data);
+}
+// Whether the empty sled, arm or bar counts in a plate-loaded lift's weight. Saved on the
+// exercise everywhere it appears in the plan, or on the slot for one of its other versions.
+async function setExerciseSled(name, on, slot) {
+  await editPlanExercises((e) => {
+    if (slot ? e.name !== slot : e.name !== name) return;
+    if (slot) e.vset = { ...(e.vset || {}), [name]: { ...(e.vset?.[name] || {}), sled: on } }; else e.sled = on;
+  });
 }
 // Lifts whose estimated max is flat but which computeProgression says have
 // earned more weight. Those are not stalls.
@@ -37519,12 +37690,13 @@ async function loadCalorieCheck() {
 }
 // Your average steps from the last 3 weeks of logged days.
 function useStepsAverage(cm, entry) {
+  const sched = useSchedule();
   const [avg, setAvg] = useState(null);
   useEffect(() => { let on = true; (async () => {
-    const t = today(), by = {};
-    await Promise.all(Array.from({ length: STEPS_AVG.window }, (_, i) => skipIsoAdd(t, -(i + 1))).map(async (d) => { by[d] = await storage.get(`steps:${d}`); }));
-    if (on) setAvg(stepsAverage(by, t, cm));
-  })().catch(() => {}); return () => { on = false; }; }, [cm, entry]);
+    const t = today(), by = {}, plans = {};
+    await Promise.all(Array.from({ length: STEPS_AVG.window }, (_, i) => skipIsoAdd(t, -(i + 1))).map(async (d) => { by[d] = await storage.get(`steps:${d}`); if (by[d]) plans[d] = stepsCardioPlan(SCHEDULE[await resolveScheduleDay(d)]); }));
+    if (on) setAvg(stepsAverage(by, t, cm, plans));
+  })().catch(() => {}); return () => { on = false; }; }, [cm, entry, sched]);
   return avg;
 }
 // After an accepted calorie check: the new calories came from your real weight trend, walking
@@ -37641,14 +37813,17 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const [stepsEntry, setStepsEntry] = useState(null);
   const [stepsBase, setStepsBase] = useState(STEPS.baseline);
   useEffect(() => { let on = true; setStepsEntry(null); storage.get(`steps:${dateForKey}`).then((v) => { if (on) setStepsEntry(v && typeof v === 'object' ? v : null); }); return () => { on = false; }; }, [dateForKey]);
-  useEffect(() => { storage.get('steps:settings').then((v) => { if (Number(v?.baseline) >= 0 && v?.baseline !== '') setStepsBase(Number(v.baseline)); }); }, []);
+  const [cardioIncl, setCardioIncl] = useState(undefined); // undefined while loading, null when never answered
+  useEffect(() => { storage.get('steps:settings').then((v) => { const c = stepsSettingsClean(v); setStepsBase(c.baseline); setCardioIncl(c.included); }); }, []);
+  const saveCardioIncl = (v) => { setCardioIncl(v); saveStepsSettings({ cardioIncluded: v }); };
+  const cardioPlan = useMemo(() => stepsCardioPlan(session), [session]);
   const saveSteps = (raw) => { const next = stepsStamp(stepsEntry, raw); setStepsEntry(next); storage.set(`steps:${dateForKey}`, next); };
-  const saveStepsBase = (v) => { setStepsBase(v); const n = Math.round(Number(v)); if (v !== '' && Number.isFinite(n) && n >= 0) storage.set('steps:settings', { baseline: n }); };
+  const saveStepsBase = (v) => { setStepsBase(v); const n = Math.round(Number(v)); if (v !== '' && Number.isFinite(n) && n >= 0) saveStepsSettings({ baseline: n }); };
   const stepsAvg = useStepsAverage(heightCmNow, stepsEntry);
   const [baseAsk, setBaseAsk] = useState(null); // a calorie check change was accepted: the baseline may need to follow
   useEffect(() => { storage.get('steps:baseline-ask').then((v) => setBaseAsk(v || null)); }, []);
   const saveBaseAsk = (v) => { setBaseAsk(v); if (v) storage.set('steps:baseline-ask', v); else storage.delete('steps:baseline-ask'); };
-  const stepsCalc = stepsDayCalc(stepsEntry, bodyCompNow?.weight, heightCmNow, Number(stepsBase) || 0);
+  const stepsCalc = stepsDayCalc(stepsEntry, bodyCompNow?.weight, heightCmNow, Number(stepsBase) || 0, { plan: cardioPlan, included: cardioIncl });
   const targets = stepsApply(baseTargets, stepsCalc, stepsEntry?.use || 'eat', stepsShare(stepsEntry, stepsCalc?.extra));
   const goalsNow = useGoals();
   const bmrFloor = bodyCompNow?.bmr ? Math.round(bodyCompNow.bmr) : null; // unknown until there's a weight + body-fat reading
@@ -38328,7 +38503,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         </div>
       )}
 
-      {isToday && <CalorieCheckCard bmr={bmrFloor} onAccepted={() => saveBaseAsk({ at: today() })} />}
+      {isToday && <CalorieCheckCard bmr={bmrFloor} onAccepted={() => { saveBaseAsk({ at: today() }); if (cardioIncl === false) saveCardioIncl(null); }} />}
       {isToday && <StepsBaselineAsk ask={baseAsk} avg={stepsAvg} baseline={Number(stepsBase) || 0} onUse={(n) => { saveStepsBase(n); saveBaseAsk(null); }} onKeep={() => saveBaseAsk(null)} onLater={() => saveBaseAsk({ ...baseAsk, quiet: true })} />}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3" data-tour="food-totals">
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
@@ -38380,7 +38555,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           }}
         />
       )}
-      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} avg={stepsAvg} bmr={bmrFloor} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
+      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} avg={stepsAvg} bmr={bmrFloor} lb={bodyCompNow?.weight} plan={cardioPlan} included={cardioIncl} onIncluded={saveCardioIncl} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
 
 
       {!addOpen && addTo && addTo !== 'none' && (
