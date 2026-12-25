@@ -23608,7 +23608,7 @@ const TOUR_CHAPTERS = [
     { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open it and change its items. In a long routine, items fold under headings so it stays short.' },
     { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-week]', title: 'Your week', text: 'Which routine each day uses. With more than one routine, tap a day to change it.' },
     { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="rules"]'], target: '[data-day-rules]', title: 'Rules', text: 'Rules change Today on their own. For example: if the workout moves later, show a snack before it. Each has an on/off switch.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="settings"]'], target: '[data-day-reminders]', title: 'Reminders', text: 'Turn on notifications before each item. The badge says whether they are on. Below are how Today looks and your own item types.' },
+    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="settings"]'], target: '[data-day-reminders]', title: 'Notifications', text: 'Turn them on here, then choose which of the eight kinds you want and when. The badge says whether they are on. Below are how Today looks and your own item types.' },
   ] },
   { id: 'workout', title: 'Workout', about: 'Logging a session and what the notes mean', steps: [
     { tab: 'today', target: '[data-tour="wk-date"]', title: 'Which date', text: 'The arrows move between dates. Past days keep what you logged, so you can look back or fill one in.' },
