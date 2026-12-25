@@ -396,14 +396,18 @@ function stepsDayCalc(entry, lb, cm, baseline = STEPS.baseline) {
   return { ready: true, steps, inclineSteps: inc, grade, kcal: Math.round(kcal), baseKcal: Math.round(base), extra: Math.round(kcal - base),
     inclineExtra: Math.round(stepsKcal(inc, lb, cm, grade) - stepsKcal(inc, lb, cm, 0)),
     offKcal: Math.round(offKcal), offMiles: off ? Math.round(off.metres / 1609.34 * 10) / 10 : 0,
+    // The parts, split so that phone + treadmill − baseline always adds up to extra on screen.
+    phoneKcal: Math.round(kcal) - Math.round(offKcal), phoneMiles: Math.round(steps * stepsStrideM(cm) / 1609.34 * 10) / 10, sumBase: Math.round(kcal) - Math.round(kcal - base),
     miles: Math.round(((steps * stepsStrideM(cm)) + (off ? off.metres : 0)) / 1609.34 * 10) / 10 };
 }
 // How much of the steps difference goes on today's target, 0 to 1. Saved as
 // entry.pct (0-100) beside entry.use; 'bank' is none, and an old entry without pct is all.
 const STEPS_SHARES = [0, 25, 50, 75, 100];
-function stepsShare(entry) {
+// A day first logged since the 50% default carries entry.auto: until you pick a share, half
+// of a positive difference is eaten back. Days logged before that keep what they had.
+function stepsShare(entry, extra = 0) {
   if (!entry || (entry.use || 'eat') !== 'eat') return 0;
-  const p = entry.pct === '' || entry.pct == null ? 100 : Number(entry.pct);
+  const p = entry.pct === '' || entry.pct == null ? (Number(entry.auto) > 0 && extra > 0 ? Number(entry.auto) : 100) : Number(entry.pct);
   return Number.isFinite(p) ? Math.min(100, Math.max(0, p)) / 100 : 1;
 }
 // The day's targets with the steps difference (or `share` of it) added to (or taken from) carbs.
@@ -415,6 +419,37 @@ function stepsApply(targets, calc, use, share = 1) {
   const carbs = Math.max(0, Math.round((Number(targets.carbs) || 0) + extra / 4));
   const change = (carbs - (Number(targets.carbs) || 0)) * 4;
   return { ...targets, carbs, cal: Math.round((Number(targets.cal) || 0) + change), fromSteps: Math.round(change) };
+}
+const STEPS_AUTO = 50;
+// The entry to save: a day with nothing logged before gets the default share marked on it.
+function stepsStamp(prev, next) {
+  const fresh = !prev || (!(Number(prev.steps) > 0) && !prev.offPhone && prev.use == null && prev.pct == null && prev.auto == null);
+  return fresh ? { auto: STEPS_AUTO, ...next } : next;
+}
+// A whole day's walking as flat steps burning the same calories: incline steps count for
+// more, and a treadmill walk without the phone is turned into steps. Weight cancels out.
+function stepsFlatEq(entry, cm) {
+  const c = stepsDayCalc(entry, 1, cm, 0);
+  if (!c?.ready) return 0;
+  const off = entry.offPhone?.on ? stepsOffKcal(entry.offPhone, 1) : 0;
+  return (stepsKcal(c.steps - c.inclineSteps, 1, cm, 0) + stepsKcal(c.inclineSteps, 1, cm, c.grade) + off) / stepsKcal(1, 1, cm, 0);
+}
+// Your own average over the logged days among the 21 before today, to the nearest 50 steps.
+const STEPS_AVG = { window: 21, need: 10 };
+function stepsAverage(byDate, todayStr, cm) {
+  let n = 0, sum = 0;
+  for (let i = 1; i <= STEPS_AVG.window; i++) { const v = stepsFlatEq(byDate?.[skipIsoAdd(todayStr, -i)], cm); if (v > 0) { n++; sum += v; } }
+  return { days: n, need: STEPS_AVG.need, ready: n >= STEPS_AVG.need, steps: n ? Math.round(sum / n / 50) * 50 : 0 };
+}
+// Worth offering: enough days, and at least 250 steps away from the baseline in use.
+function stepsAverageDiffers(avg, baseline) { return !!avg?.ready && Math.abs(avg.steps - (Number(baseline) || 0)) >= 250; }
+// The line under the calorie ring. A day that isn't over is never a warning.
+function bmrFloorStatus(cal, bmr, finished) {
+  const c = Math.round(Number(cal) || 0);
+  if (!(bmr > 0)) return null;
+  if (c <= 0) return { kind: 'none', text: 'Nothing logged yet' };
+  if (c >= bmr) return { kind: 'above', text: '✓ ABOVE' };
+  return finished ? { kind: 'below', text: '⚠ BELOW BMR' } : { kind: 'togo', text: `${(Math.round(bmr) - c).toLocaleString('en-US')} kcal to go` };
 }
 // Supplements: [{ id, name, dose }]. done: { id: true } for one day.
 function suppClean(list) {
@@ -7934,7 +7969,7 @@ function StepsQuick({ date, entry, pad = 76 }) {
   const save = async () => {
     if (!(n > 0)) return;
     const cur = (await storage.get(`steps:${date}`)) || {};
-    await storage.set(`steps:${date}`, { ...cur, steps: n });
+    await storage.set(`steps:${date}`, stepsStamp(cur, { ...cur, steps: n }));
     setSaved(true); setTimeout(() => setSaved(false), 1500);
   };
   return (
@@ -7945,14 +7980,14 @@ function StepsQuick({ date, entry, pad = 76 }) {
     </div>
   );
 }
-function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, nudge = false }) {
+function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, avg, bmr, nudge = false }) {
   const [open, setOpen] = useState(false);
   const [editBase, setEditBase] = useState(false);
   const e = entry || {};
   const field = 'bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm mono text-stone-100 focus:border-amber-400 focus:outline-none';
   const set = (patch) => onChange({ ...e, ...patch });
   const extra = calc?.ready ? calc.extra : 0;
-  const pct = Math.round(stepsShare(e) * 100);
+  const pct = Math.round(stepsShare(e, extra) * 100);
   // What the chosen share really changes, after carbs are rounded to whole grams.
   const eatBack = calc?.ready && baseTargets ? stepsApply(baseTargets, calc, 'eat', pct / 100) : null;
   const moved = eatBack?.fromSteps || 0, movedCarbs = eatBack ? eatBack.carbs - baseTargets.carbs : 0;
@@ -7966,7 +8001,7 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
           <input type="number" inputMode="numeric" value={e.steps ?? ''} onChange={(ev) => set({ steps: ev.target.value })} placeholder="How many steps today?" aria-label="Steps" data-steps-input
             className="w-full bg-transparent border-0 focus:outline-none display text-xl font-semibold text-stone-50 placeholder-stone-600 p-0" />
         </div>
-        {calc?.ready && <div className="text-right shrink-0"><div className="mono text-[11px] text-stone-500">{calc.miles} mi</div><div className="mono text-[12px] text-stone-300">{calc.kcal} kcal</div></div>}
+        {calc?.ready && <div className="text-right shrink-0"><div className="mono text-[12px] text-stone-300">{calc.kcal} kcal</div>{calc.steps > 0 && <div className="mono text-[11px] text-stone-500" data-steps-phone-mi>{calc.phoneMiles} mi phone</div>}{calc.offMiles > 0 && <div className="mono text-[11px] text-stone-500" data-steps-off-mi>{calc.offMiles} mi treadmill</div>}</div>}
       </div>
       {Number(e.steps) > 0 && <button onClick={() => set({ incline: !e.incline })} role="checkbox" aria-checked={!!e.incline} data-steps-incline className="mt-3 flex items-center gap-2 text-[13px] text-stone-200">
         <span className={`w-5 h-5 rounded border flex items-center justify-center ${e.incline ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
@@ -8010,9 +8045,24 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
           )}
         </div>
       )}
+      {stepsAverageDiffers(avg, baseline) && (
+        <div className="mt-3 pt-3 border-t border-stone-800 flex items-center justify-between gap-3" data-steps-avg>
+          <div className="text-[12px] text-stone-300 leading-snug">You average {avg.steps.toLocaleString('en-US')} steps a day. Your baseline is {(Number(baseline) || 0).toLocaleString('en-US')}.<span className="block text-[11px] text-stone-500">From {avg.days} logged days in the last 3 weeks, with incline and treadmill walks counted as flat steps.</span></div>
+          <button onClick={() => onBaseline(avg.steps)} data-steps-avg-use className="shrink-0 text-[12px] text-sky-300 border border-sky-400/40 rounded-md px-2.5 py-2">Use my average</button>
+        </div>
+      )}
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-3 text-[11px] text-stone-500 underline underline-offset-2" data-steps-how>{open ? 'Hide how this works' : 'How this is worked out'}</button>
       {open && (
         <div className="text-[11px] text-stone-500 mt-1.5 leading-relaxed" data-steps-how-text>
+          {calc?.ready && (
+            <div className="mb-2 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2 mono text-[12px] text-stone-300 space-y-0.5" data-steps-sum>
+              {[['Phone', calc.phoneKcal, `${calc.steps.toLocaleString('en-US')} steps`], ['+ Treadmill', calc.offKcal, calc.offMiles ? `${calc.offMiles} mi` : 'none'], ['− Baseline', calc.sumBase, `${(Number(baseline) || 0).toLocaleString('en-US')} steps`]].map(([a, v, b]) => (
+                <div key={a} className="flex justify-between gap-2"><span>{a} <span className="text-stone-500">{b}</span></span><span className="tabular">{v} kcal</span></div>
+              ))}
+              <div className="flex justify-between gap-2 border-t border-stone-800 pt-1 font-semibold"><span>= {extra < 0 ? 'Short by' : 'Extra'}</span><span className="tabular">{Math.abs(extra)} kcal</span></div>
+            </div>
+          )}
+          <div className="mb-1.5">BMR is what you burn lying still all day{bmr ? ` (yours is about ${bmr.toLocaleString('en-US')} kcal)` : ''}. TDEE is BMR plus everything else: food digestion, training and your normal walking. Your targets are set against TDEE, so the baseline steps are already in them and only the extra is new.</div>
           Your stride is estimated from your height and the calories from your latest weight, using the standard ACSM walking equation (net of what you burn sitting still). Incline steps cost more: about 1.8 times the grade on top of flat walking. It's an estimate, typically within about 10–20%.
           <div className="mt-1.5 flex items-center gap-2 flex-wrap">Your targets already allow for
             {editBase
@@ -20750,7 +20800,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     try {
       const base = mealTargetsFromGoals(bodyGoals?.macros) || MEAL_TARGETS;
       const sc = fuel.steps && (fuel.steps.use || 'eat') === 'eat' ? stepsDayCalc(fuel.steps, bodyDay?.weight, cmDay, fuel.base) : null;
-      const [tg] = mealTargetsShift(base, dayType, sc?.ready ? Math.round(sc.extra * stepsShare(fuel.steps)) : 0);
+      const [tg] = mealTargetsShift(base, dayType, sc?.ready ? Math.round(sc.extra * stepsShare(fuel.steps, sc.extra)) : 0);
       const mt = fuel.mt;
       const slotList = mealSlotList(mt.extraSnacks ?? prefsDay.extraSnacks);
       const eaten = mealZero(), logged = {};
@@ -31107,7 +31157,7 @@ function MealTreeView({ day, activeDate }) {
   }, [date]);
 
   const dayType = scheduleType; // from the workout schedule; not changed here
-  const [targets, stepsKcalTree] = useMemo(() => mealTargetsShift(baseTreeTargets, dayType, stepsCalcTree?.ready ? Math.round(stepsCalcTree.extra * stepsShare(stepsTree?.e)) : 0), [baseTreeTargets, dayType, stepsCalcTree?.extra, stepsCalcTree?.ready, stepsTree?.e?.pct]);
+  const [targets, stepsKcalTree] = useMemo(() => mealTargetsShift(baseTreeTargets, dayType, stepsCalcTree?.ready ? Math.round(stepsCalcTree.extra * stepsShare(stepsTree?.e, stepsCalcTree.extra)) : 0), [baseTreeTargets, dayType, stepsCalcTree?.extra, stepsCalcTree?.ready, stepsTree?.e?.pct, stepsTree?.e?.auto]);
   const eaten = useMemo(() => {
     const t = mealZero();
     for (const e of entries) { t.kcal += parseFloat(e.cal) || 0; t.protein += parseFloat(e.protein) || 0; t.carbs += parseFloat(e.carbs) || 0; t.fat += parseFloat(e.fat) || 0; }
@@ -37250,7 +37300,41 @@ async function loadCalorieCheck() {
   const [phase, seen, bmrCalc] = await Promise.all([storage.get('training:phase'), storage.get('cal:check'), loadCalcBmr()]);
   return { todayStr, weights: Object.entries(byDate).map(([date, weight]) => ({ date, weight })), intake, phase: phase || 'recomp', seen, bmr: bmrCalc?.kcal || null };
 }
-function CalorieCheckCard({ bmr }) {
+// Your average steps from the last 3 weeks of logged days.
+function useStepsAverage(cm, entry) {
+  const [avg, setAvg] = useState(null);
+  useEffect(() => { let on = true; (async () => {
+    const t = today(), by = {};
+    await Promise.all(Array.from({ length: STEPS_AVG.window }, (_, i) => skipIsoAdd(t, -(i + 1))).map(async (d) => { by[d] = await storage.get(`steps:${d}`); }));
+    if (on) setAvg(stepsAverage(by, t, cm));
+  })().catch(() => {}); return () => { on = false; }; }, [cm, entry]);
+  return avg;
+}
+// After an accepted calorie check: the new calories came from your real weight trend, walking
+// included, so a baseline below your usual steps would count that walking twice.
+function StepsBaselineAsk({ ask, avg, baseline, onUse, onKeep, onLater }) {
+  // Already close to your average: nothing to ask, so the reminder is dropped.
+  const settled = !!ask && !!avg?.ready && !stepsAverageDiffers(avg, baseline);
+  useEffect(() => { if (settled) onKeep(); }, [settled]);
+  if (!ask || !avg) return null;
+  if (avg.ready ? !stepsAverageDiffers(avg, baseline) : ask.quiet) return null;
+  const n = (v) => Math.round(v).toLocaleString('en-US');
+  return (
+    <div className="bg-stone-900 border border-sky-400/40 rounded-xl p-4 mb-3" data-steps-base-ask={avg.ready ? 'ready' : 'wait'}>
+      <div className="text-[14px] text-stone-100 font-semibold leading-snug">Update your step baseline too?</div>
+      <div className="text-[12px] text-stone-400 mt-1 leading-snug">Your new calories come from your real weight trend, which already includes your walking. {avg.ready
+        ? <>Your baseline is {n(baseline)} steps, but you average {n(avg.steps)} over {avg.days} logged days. {avg.steps > baseline ? 'Leaving it would count the difference twice.' : 'Leaving it would take off calories you never had.'}</>
+        : <>The average needs {avg.need} logged days in the last 3 weeks and you have {avg.days}, so this will ask again once you do.</>}</div>
+      <div className="flex gap-2 mt-3">
+        {avg.ready ? <>
+          <button onClick={onKeep} data-steps-base-keep className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Keep {n(baseline)}</button>
+          <button onClick={() => onUse(avg.steps)} data-steps-base-use className="flex-[2] bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[12px]">Use {n(avg.steps)}</button>
+        </> : <button onClick={onLater} data-steps-base-later className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Got it</button>}
+      </div>
+    </div>
+  );
+}
+function CalorieCheckCard({ bmr, onAccepted }) {
   const goals = useGoals();
   const [input, setInput] = useState(null);
   const [open, setOpen] = useState(false);
@@ -37270,6 +37354,7 @@ function CalorieCheckCard({ bmr }) {
       const g = { ...GOALS, macros: s.macros };
       await storage.set('goals:active', g);
       setActiveGoals(g);
+      onAccepted?.();
     }
     const seen = { week, action: accept && s ? 'accepted' : 'dismissed', delta: s ? s.delta : 0, at: input.todayStr };
     await storage.set('cal:check', seen);
@@ -37340,10 +37425,14 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const [stepsBase, setStepsBase] = useState(STEPS.baseline);
   useEffect(() => { let on = true; setStepsEntry(null); storage.get(`steps:${dateForKey}`).then((v) => { if (on) setStepsEntry(v && typeof v === 'object' ? v : null); }); return () => { on = false; }; }, [dateForKey]);
   useEffect(() => { storage.get('steps:settings').then((v) => { if (Number(v?.baseline) >= 0 && v?.baseline !== '') setStepsBase(Number(v.baseline)); }); }, []);
-  const saveSteps = (next) => { setStepsEntry(next); storage.set(`steps:${dateForKey}`, next); };
-  const saveStepsBase = (v) => { setStepsBase(v); const n = Math.round(Number(v)); if (Number.isFinite(n) && n >= 0) storage.set('steps:settings', { baseline: n }); };
+  const saveSteps = (raw) => { const next = stepsStamp(stepsEntry, raw); setStepsEntry(next); storage.set(`steps:${dateForKey}`, next); };
+  const saveStepsBase = (v) => { setStepsBase(v); const n = Math.round(Number(v)); if (v !== '' && Number.isFinite(n) && n >= 0) storage.set('steps:settings', { baseline: n }); };
+  const stepsAvg = useStepsAverage(heightCmNow, stepsEntry);
+  const [baseAsk, setBaseAsk] = useState(null); // a calorie check change was accepted: the baseline may need to follow
+  useEffect(() => { storage.get('steps:baseline-ask').then((v) => setBaseAsk(v || null)); }, []);
+  const saveBaseAsk = (v) => { setBaseAsk(v); if (v) storage.set('steps:baseline-ask', v); else storage.delete('steps:baseline-ask'); };
   const stepsCalc = stepsDayCalc(stepsEntry, bodyCompNow?.weight, heightCmNow, Number(stepsBase) || 0);
-  const targets = stepsApply(baseTargets, stepsCalc, stepsEntry?.use || 'eat', stepsShare(stepsEntry));
+  const targets = stepsApply(baseTargets, stepsCalc, stepsEntry?.use || 'eat', stepsShare(stepsEntry, stepsCalc?.extra));
   const goalsNow = useGoals();
   const bmrFloor = bodyCompNow?.bmr ? Math.round(bodyCompNow.bmr) : null; // unknown until there's a weight + body-fat reading
   const [entries, setEntries] = useState([]);
@@ -38022,7 +38111,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         </div>
       )}
 
-      {isToday && <CalorieCheckCard bmr={bmrFloor} />}
+      {isToday && <CalorieCheckCard bmr={bmrFloor} onAccepted={() => saveBaseAsk({ at: today() })} />}
+      {isToday && <StepsBaselineAsk ask={baseAsk} avg={stepsAvg} baseline={Number(stepsBase) || 0} onUse={(n) => { saveStepsBase(n); saveBaseAsk(null); }} onKeep={() => saveBaseAsk(null)} onLater={() => saveBaseAsk({ ...baseAsk, quiet: true })} />}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3" data-tour="food-totals">
         <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
           {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
@@ -38048,9 +38138,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           {bmrFloor ? (
             <>
               <span>FLOOR: {bmrFloor.toLocaleString()} KCAL (BMR)</span>
-              <span className={totals.cal > 0 && totals.cal < bmrFloor ? 'text-rose-400' : 'text-stone-500'}>
-                {totals.cal < bmrFloor && totals.cal > 0 ? '⚠ BELOW BMR' : '✓ ABOVE'}
-              </span>
+              {(() => { const f = bmrFloorStatus(totals.cal, bmrFloor, dateForKey < today()); return <span className={f.kind === 'below' ? 'text-rose-400' : 'text-stone-500'} data-bmr-floor={f.kind}>{f.text}</span>; })()}
             </>
           ) : (
             <span>BMR floor shows once you log a weight with body fat %</span>
@@ -38075,7 +38163,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           }}
         />
       )}
-      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
+      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} avg={stepsAvg} bmr={bmrFloor} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
 
 
       {!addOpen && addTo && addTo !== 'none' && (

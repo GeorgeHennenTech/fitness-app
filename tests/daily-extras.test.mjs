@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAILY EXTRAS'), b = src.indexOf('// <<< DAILY EXTRAS');
 assert.ok(a >= 0 && b > a, 'could not find the DAILY EXTRAS block');
-const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed };`)();
+const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, stepsStamp, stepsFlatEq, stepsAverage, stepsAverageDiffers, bmrFloorStatus, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed, skipIsoAdd };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -109,4 +109,40 @@ test("can't train today and missed workouts: where the session goes", () => {
   assert.equal(D.SKIP.lookBack, 7);
 });
 
+test('BMR floor: nothing logged, still going, finished under, above', () => {
+  assert.equal(D.bmrFloorStatus(0, 2100, false).text, 'Nothing logged yet');
+  assert.equal(D.bmrFloorStatus(0, 2100, true).kind, 'none');
+  assert.deepEqual(D.bmrFloorStatus(900, 2100, false), { kind: 'togo', text: '1,200 kcal to go' });
+  assert.equal(D.bmrFloorStatus(900, 2100, true).kind, 'below');
+  assert.equal(D.bmrFloorStatus(2100, 2100, false).kind, 'above');
+  assert.equal(D.bmrFloorStatus(900, null, true), null);
+});
+test('new days eat back half of a positive difference; saved choices stay', () => {
+  const day = D.stepsStamp(null, { steps: '12000' });
+  assert.equal(D.stepsShare(day, 187), 0.5); assert.equal(D.stepsShare(day, -146), 1);
+  assert.equal(D.stepsShare({ ...day, pct: 100, use: 'eat' }, 187), 1); assert.equal(D.stepsShare({ ...day, pct: 0, use: 'bank' }, 187), 0);
+  assert.equal(D.stepsShare(D.stepsStamp({ steps: 9000 }, { steps: 9500 }), 187), 1); // a day logged before the change
+  assert.equal(D.stepsStamp(day, { ...day, steps: '' }).auto, 50);
+});
+test('the parts on screen always add up, and miles are split', () => {
+  const off = { on: true, mins: 45, mph: 3.2, grade: 12 };
+  for (const steps of [0, 1, 3333, 9000, 12345]) for (const base of [0, 7500, 9999]) {
+    const c = D.stepsDayCalc({ steps, offPhone: off }, 227, CM, base);
+    assert.equal(c.phoneKcal + c.offKcal - c.sumBase, c.extra);
+  }
+  const c = D.stepsDayCalc({ steps: 9000, offPhone: off }, 227, CM, 7500);
+  assert.equal(c.offMiles, 2.4); near(c.phoneMiles, 9000 * 0.81 / 1609.34, 0.06, 'phone miles');
+});
+test('baseline average: 10+ of the last 21 days, incline and treadmill as flat steps', () => {
+  const days = (n, e) => Object.fromEntries(Array.from({ length: n }, (_, i) => [D.skipIsoAdd('2026-12-25', -(i + 1)), e]));
+  assert.equal(D.stepsAverage(days(9, { steps: 10000 }), '2026-12-25', CM).ready, false);
+  assert.deepEqual(D.stepsAverage(days(10, { steps: 10000 }), '2026-12-25', CM), { days: 10, need: 10, ready: true, steps: 10000 });
+  assert.equal(D.stepsAverage({ ...days(10, { steps: 10000 }), '2026-12-25': { steps: 90000 } }, '2026-12-25', CM).steps, 10000); // today isn't over
+  assert.equal(D.stepsAverage(days(30, { steps: 10000 }), '2026-12-25', CM).days, 21);
+  near(D.stepsFlatEq({ steps: 10000, incline: true, grade: 10, inclineSteps: 5000 }, CM), 5000 + 5000 * 2.8, 1, 'incline');
+  const off = { on: true, mins: 45, mph: 3.2, grade: 12 };
+  near(D.stepsFlatEq({ steps: 1000, offPhone: off }, CM), 1000 + D.stepsOffKcal(off, 227) / D.stepsKcal(1, 227, CM), 1, 'treadmill');
+  assert.equal(D.stepsAverageDiffers({ ready: true, steps: 7600 }, 7500), false); assert.equal(D.stepsAverageDiffers({ ready: true, steps: 9000 }, 7500), true);
+  assert.equal(D.stepsAverageDiffers({ ready: false, steps: 9000 }, 7500), false);
+});
 console.log(`\n${n} daily extras tests passed`);
