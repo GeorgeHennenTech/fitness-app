@@ -498,8 +498,8 @@ function bmrFloorStatus(cal, bmr, finished) {
   const c = Math.round(Number(cal) || 0);
   if (!(bmr > 0)) return null;
   if (c <= 0) return { kind: 'none', text: 'Nothing logged yet' };
-  if (c >= bmr) return { kind: 'above', text: 'Above' };
-  return finished ? { kind: 'below', text: 'Below BMR' } : { kind: 'togo', text: `${(Math.round(bmr) - c).toLocaleString('en-US')} kcal to go` };
+  if (c >= bmr) return { kind: 'above', text: '✓ ABOVE' };
+  return finished ? { kind: 'below', text: '⚠ BELOW BMR' } : { kind: 'togo', text: `${(Math.round(bmr) - c).toLocaleString('en-US')} kcal to go` };
 }
 // Supplements: [{ id, name, dose }]. done: { id: true } for one day.
 function suppClean(list) {
@@ -8189,20 +8189,20 @@ function OffPhoneCardio({ e, set: setRaw, calc, field, plan = null }) {
   return (
     <div className="mt-3" data-steps-off>
       <button onClick={toggle} role="checkbox" aria-checked={!!off.on} data-steps-off-toggle className="flex items-start gap-2 text-left text-[13px] text-stone-200">
-        <span className={`mt-0.5 w-5 h-5 shrink-0 rounded border flex items-center justify-center ${off.on ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
-        <span>Cardio without your phone<span className="block text-[12px] text-stone-500">A treadmill walk where you put the phone down, so those steps aren't in the number above.</span></span>
+        <span className={`mt-0.5 w-5 h-5 shrink-0 rounded border flex items-center justify-center ${off.on ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+        <span>Cardio without your phone<span className="block text-[11px] text-stone-500">A treadmill walk where you put the phone down, so those steps aren't in the number above.</span></span>
       </button>
       {(off.on || waiting) && (
         <div className={`mt-2 ${waiting ? 'opacity-70' : ''}`} data-steps-off-fields>
           <div className="grid grid-cols-3 gap-2">
-            <label className="block"><span className="block text-[12px] text-stone-500 mono mb-1">Minutes</span>
+            <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Minutes</span>
               <input type="number" inputMode="numeric" value={off.mins ?? ''} onChange={(ev) => change('mins', ev.target.value)} placeholder="45" data-steps-off-mins className={`${field} w-full`} /></label>
-            <label className="block"><span className="block text-[12px] text-stone-500 mono mb-1">Speed mph</span>
+            <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Speed mph</span>
               <input type="number" inputMode="decimal" value={off.mph ?? ''} onChange={(ev) => change('mph', ev.target.value)} placeholder="3.2" data-steps-off-mph className={`${field} w-full`} /></label>
-            <label className="block"><span className="block text-[12px] text-stone-500 mono mb-1">Incline %</span>
+            <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Incline %</span>
               <input type="number" inputMode="decimal" value={off.grade ?? ''} onChange={(ev) => change('grade', ev.target.value)} placeholder="0" data-steps-off-grade className={`${field} w-full`} /></label>
           </div>
-          <div className="text-[12px] text-stone-500 mt-1.5" data-steps-off-result>
+          <div className="text-[11px] text-stone-500 mt-1.5" data-steps-off-result>
             {waiting ? 'From your plan. Nothing counts until you tap Did it as planned or change a number.' : calc?.offKcal > 0 ? `About ${calc.offMiles} mi and ${calc.offKcal} kcal, added to your steps.` : 'Enter minutes and speed.'}
             {Number(off.mph) > OFF_PHONE.maxMph && ' Counted as 4.5 mph: the walking formula stops there.'}
             {!waiting && ' Leave this off if your phone or watch was on you.'}
@@ -8238,7 +8238,7 @@ function StepsCardioSetup({ included, onIncluded, hasPlan }) {
   const ask = useMemo(() => stepsCardioAsk(SCHEDULE_RAW || SCHEDULE), [sched]);
   const any = useMemo(() => Object.values(SCHEDULE_RAW || SCHEDULE || {}).some((d) => stepsCardioPlan(d)), [sched]);
   const [vals, setVals] = useState({});
-  const box = 'mt-3 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2.5';
+  const box = 'mt-3 rounded-lg border border-sky-400/40 bg-sky-400/5 px-3 py-2.5';
   const num = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm mono text-stone-100';
   if (ask.length) {
     const row = (a) => ({ on: a.mph != null && a.mins != null, mins: a.mins ?? '', mph: a.mph ?? '', grade: a.grade ?? '', ...(vals[a.key] || {}) });
@@ -8252,23 +8252,23 @@ function StepsCardioSetup({ included, onIncluded, hasPlan }) {
     return (
       <div className={box} data-cardio-confirm>
         <div className="text-[13px] font-semibold text-stone-100">Are these your scheduled walks?</div>
-        <div className="text-[12px] text-stone-400 leading-snug mt-0.5">Read from your plan, using the middle of each range. Untick a stroll you don't want tracked as cardio.</div>
+        <div className="text-[11px] text-stone-400 leading-snug mt-0.5">Read from your plan, using the middle of each range. Untick a stroll you don't want tracked as cardio.</div>
         {ask.map((a) => { const r = row(a); return (
           <div key={a.key} className="mt-2.5" data-cardio-confirm-row={a.name}>
             <button role="checkbox" aria-checked={r.on} onClick={() => put(a.key, { on: !r.on })} className="flex items-start gap-2 text-left w-full">
-              <span className={`mt-0.5 w-5 h-5 shrink-0 rounded border flex items-center justify-center ${r.on ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
-              <span className="min-w-0"><span className="block text-[13px] text-stone-200">{a.name}</span><span className="block text-[12px] text-stone-500">{a.text}</span></span></button>
+              <span className={`mt-0.5 w-5 h-5 shrink-0 rounded border flex items-center justify-center ${r.on ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+              <span className="min-w-0"><span className="block text-[13px] text-stone-200">{a.name}</span><span className="block text-[11px] text-stone-500">{a.text}</span></span></button>
             {r.on && <div className="grid grid-cols-3 gap-2 mt-1.5">{[['mins', 'Minutes'], ['mph', 'Speed mph'], ['grade', 'Incline %']].map(([k, l]) => (
-              <label key={k} className="block"><span className="block text-[12px] text-stone-500 mb-0.5">{l}</span><input type="number" inputMode="decimal" value={r[k]} onChange={(ev) => put(a.key, { [k]: ev.target.value })} data-cardio-confirm-field={k} className={num} /></label>))}</div>}
+              <label key={k} className="block"><span className="block text-[10px] text-stone-500 mb-0.5">{l}</span><input type="number" inputMode="decimal" value={r[k]} onChange={(ev) => put(a.key, { [k]: ev.target.value })} data-cardio-confirm-field={k} className={num} /></label>))}</div>}
           </div>); })}
-        <button onClick={save} disabled={bad} data-cardio-confirm-save className="mt-3 w-full bg-amber-400 text-stone-950 font-semibold rounded-md py-2 text-[13px] disabled:opacity-40">{bad ? 'Add minutes and speed' : 'Save'}</button>
+        <button onClick={save} disabled={bad} data-cardio-confirm-save className="mt-3 w-full bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[13px] disabled:opacity-40">{bad ? 'Add minutes and speed' : 'Save'}</button>
       </div>
     );
   }
   if (included === null && (any || hasPlan)) return (
     <div className={box} data-cardio-included-ask>
       <div className="text-[13px] font-semibold text-stone-100 leading-snug">Do your calorie targets already include your scheduled cardio?</div>
-      <div className="text-[12px] text-stone-400 leading-snug mt-0.5">Yes if they came from an activity level that counts it, or from your weight trend. Change it later in Settings, Body and goals.</div>
+      <div className="text-[11px] text-stone-400 leading-snug mt-0.5">Yes if they came from an activity level that counts it, or from your weight trend. Change it later in Settings, Body and goals.</div>
       <div className="flex gap-2 mt-2">{[[true, 'Yes'], [false, 'No']].map(([v, t]) => <button key={t} onClick={() => onIncluded(v)} data-cardio-included={v ? 'yes' : 'no'} className="flex-1 border border-stone-700 text-stone-100 rounded-md py-2 text-[13px]">{t}</button>)}</div>
     </div>
   );
@@ -8285,12 +8285,12 @@ function ScheduledCardio({ e, set, plan, lb, calc, included }) {
     <div className="mt-3 rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2.5" data-cardio-sched={state}>
       <div className="text-[13px] text-stone-100 leading-snug" data-cardio-line>
         Scheduled walk: {kcal > 0 ? <span className="mono">{kcal} kcal</span> : 'log a weight to see calories'}{kcal > 0 ? (included ? ', already in your target.' : ', not in your target.') : '.'}{' '}
-        {state === 'pending' ? <span className="text-stone-300">Not logged yet.</span> : state === 'missed' ? 'Skipped.' : included && extra != null ? <>{extra >= 0 ? 'Extra' : 'Short'} today: <span className="mono">{Math.abs(extra)} kcal</span>.</> : ''}
+        {state === 'pending' ? <span className="text-sky-300">Not logged yet.</span> : state === 'missed' ? 'Skipped.' : included && extra != null ? <>{extra >= 0 ? 'Extra' : 'Short'} today: <span className="mono">{Math.abs(extra)} kcal</span>.</> : ''}
       </div>
-      <div className="text-[12px] text-stone-500 mt-0.5">{plan.names.join(' + ')} · {r1(plan.mins)} min · {Math.round(plan.mph * 100) / 100} mph · {r1(plan.grade)}% incline</div>
+      <div className="text-[11px] text-stone-500 mt-0.5">{plan.names.join(' + ')} · {r1(plan.mins)} min · {Math.round(plan.mph * 100) / 100} mph · {r1(plan.grade)}% incline</div>
       {state === 'pending' ? (
         <div className="mt-2 space-y-1.5">
-          <button onClick={() => set({ offPhone: { mins: Math.round(plan.mins * 100) / 100, mph: Math.round(plan.mph * 100) / 100, grade: Math.round(plan.grade * 100) / 100, on: true }, cardio: undefined, cardioOff: undefined })} data-cardio-did className="w-full bg-amber-400 text-stone-950 font-semibold rounded-md py-2 text-[13px]">Did it as planned</button>
+          <button onClick={() => set({ offPhone: { mins: Math.round(plan.mins * 100) / 100, mph: Math.round(plan.mph * 100) / 100, grade: Math.round(plan.grade * 100) / 100, on: true }, cardio: undefined, cardioOff: undefined })} data-cardio-did className="w-full bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[13px]">Did it as planned</button>
           <div className="flex gap-1.5">
             <button onClick={() => set({ ...clear, cardio: 'phone', cardioOff: undefined })} data-cardio-phone className={`flex-1 ${btn}`}>My phone counted it</button>
             <button onClick={() => set({ ...clear, cardio: 'missed', cardioOff: undefined })} data-cardio-missed className={`flex-1 ${btn}`}>Skipped it</button>
@@ -8309,11 +8309,6 @@ function ScheduledCardio({ e, set, plan, lb, calc, included }) {
   );
 }
 function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTargets, avg, bmr, lb, plan = null, included = null, onIncluded, nudge = false }) {
-  // Folded to one line. It opens by itself while it needs an answer, or in the evening with no steps in yet.
-  const sched = useSchedule();
-  const asks = useMemo(() => stepsCardioAsk(SCHEDULE_RAW || SCHEDULE).length > 0 || (included === null && (!!plan || Object.values(SCHEDULE_RAW || SCHEDULE || {}).some((d) => stepsCardioPlan(d)))), [sched, included, plan]);
-  const [fold, setFold] = useState(null);
-  const shown = fold ?? (asks || nudge);
   const [open, setOpen] = useState(false);
   const [editBase, setEditBase] = useState(false);
   const e = entry || {};
@@ -8326,27 +8321,25 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
   const moved = eatBack?.fromSteps || 0, movedCarbs = eatBack ? eatBack.carbs - baseTargets.carbs : 0;
   const pick = (p) => set({ use: p > 0 ? 'eat' : 'bank', pct: p });
   return (
-    <div className="bg-stone-900 border border-stone-800 rounded-xl mb-3" data-steps-card data-steps-nudge={nudge ? 'on' : undefined}>
-      <button onClick={() => setFold(!shown)} aria-expanded={shown} data-steps-fold={shown ? 'open' : 'closed'} className="w-full min-h-12 px-4 flex items-center gap-3 text-left">
-        <span className="flex-1 text-[15px] text-stone-100">Steps</span>
-        <span className="text-[13px] text-stone-400 tabular truncate" data-steps-line>{Number(e.steps) > 0 ? `${Number(e.steps).toLocaleString('en-US')} logged` : e.offPhone?.on ? 'Walk logged' : 'Not logged yet'}{moved && pct ? `, ${moved > 0 ? '+' : '−'}${Math.abs(moved)} kcal` : ''}</span>
-        <ChevronDown size={16} strokeWidth={1.75} className={`shrink-0 text-stone-500 transition-transform ${shown ? 'rotate-180' : ''}`} />
-      </button>
-      {shown && <div className="px-4 pb-4">
+    <div className={`bg-stone-900 border rounded-xl p-4 mb-5 ${nudge ? 'border-sky-400/60' : 'border-stone-800'}`} data-steps-card data-steps-nudge={nudge ? 'on' : undefined}>
       <div className="flex items-center gap-3">
-        <input type="number" inputMode="numeric" value={e.steps ?? ''} onChange={(ev) => set({ steps: ev.target.value })} placeholder="How many steps today?" aria-label="Steps" data-steps-input
-          className={`${field} flex-1 min-w-0 text-[17px] py-2.5`} />
-        {calc?.ready && <div className="text-right shrink-0 text-[13px] text-stone-400 tabular"><div className="text-stone-100">{calc.kcal} kcal</div>{calc.steps > 0 && <div data-steps-phone-mi>{calc.phoneMiles} mi phone</div>}{calc.offMiles > 0 && <div data-steps-off-mi>{calc.offMiles} mi treadmill</div>}</div>}
+        <Footprints size={18} className="text-sky-300 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className={`text-[11px] uppercase tracking-wider mono ${nudge ? 'text-sky-300' : 'text-stone-500'}`}>{nudge ? "Today's steps · not logged yet" : 'Steps'}</div>
+          <input type="number" inputMode="numeric" value={e.steps ?? ''} onChange={(ev) => set({ steps: ev.target.value })} placeholder="How many steps today?" aria-label="Steps" data-steps-input
+            className="w-full bg-transparent border-0 focus:outline-none display text-xl font-semibold text-stone-50 placeholder-stone-600 p-0" />
+        </div>
+        {calc?.ready && <div className="text-right shrink-0"><div className="mono text-[12px] text-stone-300">{calc.kcal} kcal</div>{calc.steps > 0 && <div className="mono text-[11px] text-stone-500" data-steps-phone-mi>{calc.phoneMiles} mi phone</div>}{calc.offMiles > 0 && <div className="mono text-[11px] text-stone-500" data-steps-off-mi>{calc.offMiles} mi treadmill</div>}</div>}
       </div>
       {Number(e.steps) > 0 && <button onClick={() => set({ incline: !e.incline })} role="checkbox" aria-checked={!!e.incline} data-steps-incline className="mt-3 flex items-center gap-2 text-[13px] text-stone-200">
-        <span className={`w-5 h-5 rounded-full border flex items-center justify-center ${e.incline ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+        <span className={`w-5 h-5 rounded border flex items-center justify-center ${e.incline ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
         Some were on an incline
       </button>}
       {e.incline && (
         <div className="grid grid-cols-2 gap-2 mt-2" data-steps-incline-fields>
-          <label className="block"><span className="block text-[12px] text-stone-500 mono mb-1">Incline %</span>
+          <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Incline %</span>
             <input type="number" inputMode="decimal" value={e.grade ?? ''} onChange={(ev) => set({ grade: ev.target.value })} placeholder="12" data-steps-grade className={`${field} w-full`} /></label>
-          <label className="block"><span className="block text-[12px] text-stone-500 mono mb-1">Steps on incline</span>
+          <label className="block"><span className="block text-[10px] uppercase tracking-wider text-stone-500 mono mb-1">Steps on incline</span>
             <input type="number" inputMode="numeric" value={e.inclineSteps ?? ''} onChange={(ev) => set({ inclineSteps: ev.target.value })} placeholder={e.steps ? `all ${e.steps}` : 'all'} data-steps-incline-steps className={`${field} w-full`} /></label>
         </div>
       )}
@@ -8360,16 +8353,16 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
             {extra > 0 ? <>About <span className="mono font-semibold text-emerald-300">{extra} kcal</span> more than your targets allow for.</>
               : extra < 0 ? <>About <span className="mono font-semibold text-amber-300">{-extra} kcal</span> less than your targets allow for.</>
                 : 'About what your targets already allow for.'}
-            {calc.inclineExtra > 0 && <span className="block text-[12px] text-stone-500 mt-0.5">The incline added about {calc.inclineExtra} kcal.</span>}
-            {calc.offKcal > 0 && <span className="block text-[12px] text-stone-500 mt-0.5" data-steps-off-note>Cardio without your phone added about {calc.offKcal} kcal ({calc.offMiles} mi).</span>}
+            {calc.inclineExtra > 0 && <span className="block text-[11px] text-stone-500 mt-0.5">The incline added about {calc.inclineExtra} kcal.</span>}
+            {calc.offKcal > 0 && <span className="block text-[11px] text-stone-500 mt-0.5" data-steps-off-note>Cardio without your phone added about {calc.offKcal} kcal ({calc.offMiles} mi).</span>}
           </div>
           {extra !== 0 && (
             <div className="mt-2.5" data-steps-share>
-              <div className="text-[12px] text-stone-400 mb-1.5">{extra > 0 ? 'How much to eat back' : 'How much to take off today'}</div>
+              <div className="text-[11px] text-stone-400 mb-1.5">{extra > 0 ? 'How much to eat back' : 'How much to take off today'}</div>
               <div className="ios-seg" role="radiogroup" aria-label={extra > 0 ? 'How much to eat back' : 'How much to take off today'}>
                 {STEPS_SHARES.map((p) => (
                   <button key={p} role="radio" aria-checked={pct === p} onClick={() => pick(p)} data-steps-pct={p}
-                    className={`ios-seg-item text-[12px] ${pct === p ? 'ios-seg-on text-stone-50' : 'text-stone-400'}`}>{p === 0 ? 'None' : p === 100 ? 'All' : `${p}%`}</button>
+                    className={`ios-seg-item text-[12px] ${pct === p ? 'bg-amber-400 text-stone-950 font-semibold shadow' : 'text-stone-400'}`}>{p === 0 ? 'None' : p === 100 ? 'All' : `${p}%`}</button>
                 ))}
               </div>
               <div className="text-[12px] text-stone-300 mt-2 leading-snug" data-steps-applied>
@@ -8377,20 +8370,20 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
                   ? (extra > 0 ? `Target stays at ${Math.round(baseTargets?.cal || 0)} kcal; today's deficit grows by about ${extra} kcal.` : `Target stays at ${Math.round(baseTargets?.cal || 0)} kcal.`)
                   : <>Today's target: <span className="mono font-semibold">{eatBack.cal} kcal</span> ({moved > 0 ? '+' : '−'}{Math.abs(moved)}, {movedCarbs > 0 ? '+' : '−'}{Math.abs(movedCarbs)} g carbs).{extra > 0 && pct < 100 ? ` The other ${Math.round(extra - moved)} kcal adds to today's deficit.` : ''}</>}
               </div>
-              <div className="text-[12px] text-stone-500 mt-0.5">Protein and fat stay the same; the change goes to carbs.</div>
+              <div className="text-[11px] text-stone-500 mt-0.5">Protein and fat stay the same; the change goes to carbs.</div>
             </div>
           )}
         </div>
       )}
       {stepsAverageDiffers(avg, baseline) && (
         <div className="mt-3 pt-3 border-t border-stone-800 flex items-center justify-between gap-3" data-steps-avg>
-          <div className="text-[12px] text-stone-300 leading-snug">You average {avg.steps.toLocaleString('en-US')} steps a day. Your baseline is {(Number(baseline) || 0).toLocaleString('en-US')}.<span className="block text-[12px] text-stone-500">From {avg.days} logged days in the last 3 weeks, with hills and extra walks as flat steps. Scheduled cardio is left out.</span></div>
-          <button onClick={() => onBaseline(avg.steps)} data-steps-avg-use className="shrink-0 text-[12px] text-stone-300 border border-stone-600 rounded-md px-2.5 py-2">Use my average</button>
+          <div className="text-[12px] text-stone-300 leading-snug">You average {avg.steps.toLocaleString('en-US')} steps a day. Your baseline is {(Number(baseline) || 0).toLocaleString('en-US')}.<span className="block text-[11px] text-stone-500">From {avg.days} logged days in the last 3 weeks, with hills and extra walks as flat steps. Scheduled cardio is left out.</span></div>
+          <button onClick={() => onBaseline(avg.steps)} data-steps-avg-use className="shrink-0 text-[12px] text-sky-300 border border-sky-400/40 rounded-md px-2.5 py-2">Use my average</button>
         </div>
       )}
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-3 text-[12px] text-stone-500 underline underline-offset-2" data-steps-how>{open ? 'Hide how this works' : 'How this is worked out'}</button>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-3 text-[11px] text-stone-500 underline underline-offset-2" data-steps-how>{open ? 'Hide how this works' : 'How this is worked out'}</button>
       {open && (
-        <div className="text-[12px] text-stone-500 mt-1.5 leading-relaxed" data-steps-how-text>
+        <div className="text-[11px] text-stone-500 mt-1.5 leading-relaxed" data-steps-how-text>
           {calc?.ready && (
             <div className="mb-2 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2 mono text-[12px] text-stone-300 space-y-0.5" data-steps-sum>
               {[['Phone', calc.phoneKcal, `${calc.steps.toLocaleString('en-US')} steps`], ['+ Treadmill', calc.offKcal, calc.offMiles ? `${calc.offMiles} mi` : 'none'], ['− Everyday steps', calc.sumBase, calc.sumBase || !included ? (Number(baseline) || 0).toLocaleString('en-US') : 'steps not in yet'], ...(calc.sumSched > 0 ? [['− Scheduled walk', calc.sumSched, 'in your target']] : [])].map(([a, v, b]) => (
@@ -8408,7 +8401,6 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
             a day. Change it if your targets were set for a more or less active day.</div>
         </div>
       )}
-      </div>}
     </div>
   );
 }
@@ -23622,17 +23614,17 @@ const TOUR_CHAPTERS = [
     { tab: 'today', target: '[data-tour="wk-extras"]', title: 'Further down', text: 'Below the session: how your lifts rank, a map of the muscles you have trained, and the program coach.' },
   ] },
   { id: 'food', title: 'Food', about: 'Logging meals and reading your targets', steps: [
-    { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'The big number is the calories you have left. In the bar, solid is eaten, faded is planned, and the line is where you are. Targets come from Settings and change with the kind of day.' },
+    { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Calories, protein, carbs and fat so far, against today\'s targets. The targets come from Settings and change with the kind of day (lift, cardio or rest).' },
     { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
-    { tab: 'food', go: ['[data-steps-fold="closed"]'], target: '[data-steps-card]', title: 'Steps', text: 'One line until you tap it. Enter the day\'s step count here. It works out the distance and calories from it.' },
+    { tab: 'food', target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
     { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'The meal tree: the rest of today\'s meals, each sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods.' },
     { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Vitamins, minerals and other micronutrients from what you logged. The ones you are lowest on show first.' },
   ] },
   { id: 'meals', title: 'Meal tree', about: 'How the day\'s meals are planned and sized', steps: [
     { tab: 'food', title: 'What the meal tree is', text: 'The meal plan on Food is a tree. It lays out the rest of today\'s meals and sizes each one so the day lands inside your calories and macros. Eat something different and the meals still to come re-size to make up for it.' },
-    { tab: 'food', go: ['[data-food-details="closed"]'], target: '[data-meal-budget]', title: 'Where the day lands', text: 'Tap the top card for the finer numbers: the allowed range for each, where the planned meals take you, your BMR floor and what the food costs. If the plan lands outside a range, the card says so without a tap.' },
-    { tab: 'food', go: ['[data-meal-filter="closed"]'], target: '[data-meal-mains]', title: 'Narrow it down', text: 'Tap Show, then pick a protein to see only meals built on it. In my kitchen shows meals you can make from your pantry, allowing one missing item. It needs a pantry first, which a scanned receipt in Spend fills.' },
+    { tab: 'food', target: '[data-meal-budget]', title: 'Where the day lands', text: 'A bar each for calories, protein, carbs and fat. The green band is the allowed range, the white tick is the aim, and grey is where the tree takes you by the end of the day. The line under the bars says if you are on track.' },
+    { tab: 'food', target: '[data-meal-mains]', title: 'Narrow it down', text: 'Pick a protein to see only meals built on it. In my kitchen shows meals you can make from your pantry, allowing one missing item. It needs a pantry first, which a scanned receipt in Spend fills.' },
     { tab: 'food', target: '[data-tour="meal-next"]', title: 'Down the line', text: 'Meals run top to bottom. Eaten ones are ticked. The one marked Next is open, and beside its name is what it aims for. Later meals show their planned pick. Tap one to open it early.', miss: 'Every meal for this day is already ticked, so none is marked Next.' },
     { tab: 'food', target: '[data-meal-log]', title: 'I ate this', text: 'Logs the meal to the food log further down and ticks it off. The meals still to come then re-size around what you have eaten. Undo on a ticked meal takes its food back out.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Food logged elsewhere', text: 'Food you log with Add food counts too. If it is about the size of a meal you have not eaten yet, it stands in for that meal and ticks it. If it picked the wrong meal, tap Not this meal on it.' },
@@ -31706,99 +31698,27 @@ async function mealParseFreeText(text) {
 const MEAL_FROM_LABEL = { saved: 'saved food', log: 'your log', 'built-in': 'built-in list', estimate: 'AI estimate', published: 'restaurant numbers' };
 const mealFmt = (n) => Math.round(n).toLocaleString();
 
-// >>> FOOD BAR
-// Today's calories as one strip: a block per meal eaten, then a block per meal still planned.
-// Everything is a share of the target, or of where the day is heading when that is more.
-function foodBarBlocks(entries, planned, target) {
-  const eaten = [];
-  for (const e of entries || []) {
-    const k = parseFloat(e.cal) || 0; if (!(k > 0)) continue;
-    const key = e.mealSlot || 'other'; const hit = eaten.find((x) => x.key === key);
-    if (hit) hit.kcal += k; else eaten.push({ key, kcal: k, eaten: true });
-  }
-  const plan = Object.entries(planned || {}).filter(([, m]) => m?.kcal > 0).map(([key, m]) => ({ key, kcal: m.kcal, eaten: false }));
-  const sum = (l) => l.reduce((t, x) => t + x.kcal, 0);
-  const done = sum(eaten), all = Math.max(target || 0, done + sum(plan));
-  if (!(all > 0)) return { blocks: [], now: 0, target: 100 };
-  let at = 0;
-  const blocks = [...eaten, ...plan].map((x) => { const b = { ...x, left: (at / all) * 100, width: (x.kcal / all) * 100 }; at += x.kcal; return b; });
-  return { blocks, now: (done / all) * 100, target: target > 0 ? (target / all) * 100 : 100 };
-}
-// <<< FOOD BAR
-const mealShortSlot = (slot) => (slot === 'other' ? 'Other food' : (MEAL_SLOT_LABELS[slot] || '').split(' / ')[0]);
-// One macro: solid is eaten, faded is where the planned meals take it, the tick is the target when either goes past it.
-function MacroLine({ label, eaten, planned = 0, target }) {
-  const heading = eaten + planned, all = Math.max(target || 0, heading, 1), left = Math.round((target || 0) - eaten);
-  const w = (v) => `${Math.min(100, (v / all) * 100)}%`;
-  return (
-    <div data-macro-line={label}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[15px] text-stone-100">{label}</span>
-        <span className="text-[13px] text-stone-400 tabular"><span className={left < 0 ? 'text-rose-300' : 'text-stone-100'}>{left < 0 ? `${-left} g over` : `${left} g left`}</span> of {Math.round(target || 0)}</span>
-      </div>
-      <div className="relative h-1.5 mt-1.5 rounded-full bg-stone-800 overflow-hidden">
-        <span className="absolute inset-y-0 left-0 rounded-full mt-fill" style={{ width: w(heading), background: `rgb(${FOOD_TONE} / 0.3)` }} />
-        <span className="absolute inset-y-0 left-0 rounded-full mt-fill" style={{ width: w(eaten), background: `rgb(${FOOD_TONE})` }} />
-        {all > target && target > 0 && <span className="absolute inset-y-0 w-0.5 text-stone-50" style={{ left: w(target), background: 'currentColor' }} />}
-      </div>
-    </div>
-  );
-}
-const FOOD_TONE = '20 184 166'; // the meal colour on Day
 const WORK_TONE = '249 115 22'; // the workout colour on Day
-// Food's top card: what is left, the day as a bar, the macros, and the finer numbers behind a tap.
-function FoodTotals({ totals, targets, entries, tree, bmr, finished }) {
-  const [open, setOpen] = useState(false);
-  const d = tree?.day || null;
-  const planned = d?.planned || {};
-  const sum = (m) => Object.values(planned).reduce((t, x) => t + (x[m] || 0), 0);
-  const bar = foodBarBlocks(entries, planned, targets.cal);
-  const left = Math.round((targets.cal || 0) - totals.cal);
-  const eatenNames = bar.blocks.filter((b) => b.eaten).map((b) => mealShortSlot(b.key));
-  const toGo = Object.keys(planned).length;
-  const floor = bmr ? bmrFloorStatus(totals.cal, bmr, finished) : null;
-  const off = d && !d.onTrack && !finished;
+function MealBar({ label, unit, eaten, projected, range }) {
+  const max = range.max * 1.18;
+  const pct = (v) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
+  const state = eaten > range.max ? 'over' : eaten >= range.min ? 'ok' : 'under';
   return (
-    <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3" data-tour="food-totals">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} data-food-details={open ? 'open' : 'closed'} className="block w-full text-left">
-        <span className="flex items-center justify-between gap-3 text-[13px] text-stone-400">
-          <span>{left < 0 ? 'Over target' : finished ? 'Left that day' : 'Left today'}</span>
-          <span className="flex items-center gap-1 tabular" data-food-eaten>{Math.round(totals.cal).toLocaleString('en-US')} of {Math.round(targets.cal || 0).toLocaleString('en-US')} kcal<ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${open ? 'rotate-180' : ''}`} /></span>
+    <div data-meal-bar={label}>
+      <div className="flex items-baseline justify-between text-[12px] mb-1">
+        <span className="mono uppercase tracking-wider text-stone-400">{label}</span>
+        <span className="mono tabular">
+          <span className={state === 'over' ? 'text-rose-400' : state === 'ok' ? 'text-emerald-400' : 'text-stone-100'}>{mealFmt(eaten)}</span>
+          <span className="text-stone-500"> / {mealFmt(range.aim)}{unit}</span>
+          <span className="text-stone-600"> · {mealFmt(Math.max(0, range.aim - eaten))} left</span>
         </span>
-        <span className={`block text-[40px] leading-[46px] font-medium tabular ${left < 0 ? 'text-rose-300' : 'text-stone-50'}`} data-food-left>{Math.abs(left).toLocaleString('en-US')}</span>
-        <span className="block relative h-5 mt-3" role="img" aria-label={`${Math.round(totals.cal)} of ${Math.round(targets.cal || 0)} calories eaten${toGo ? `, ${toGo} meals planned` : ''}`} data-food-bar>
-          <span className="absolute inset-0 rounded bg-stone-800/70" />
-          {bar.blocks.map((b) => <span key={`${b.key}${b.eaten ? 'e' : 'p'}`} className="absolute top-0 bottom-0 rounded-[3px]" data-food-bar-block={b.eaten ? 'eaten' : 'planned'} style={{ left: `${b.left}%`, width: `max(2px, calc(${b.width}% - 2px))`, background: `rgb(${FOOD_TONE}${b.eaten ? '' : ' / 0.3'})` }} />)}
-          {bar.target < 99.5 && <span className="absolute top-0 bottom-0 w-0.5 text-stone-50" style={{ left: `${bar.target}%`, background: 'currentColor' }} data-food-bar-target />}
-          {!finished && <span className="absolute w-[3px] -top-1 -bottom-1 rounded-full ring-2 ring-stone-900" style={{ left: `clamp(0px, calc(${bar.now}% - 2.5px), calc(100% - 3px))`, background: 'rgb(var(--accent))' }} />}
-        </span>
-        <span className="flex justify-between gap-3 mt-2 text-[12px] text-stone-500"><span className="truncate">{eatenNames.length ? eatenNames.map((n, i) => (i ? n.toLowerCase() : n)).join(', ') : 'Nothing logged yet'}</span>{toGo > 0 && <span className="shrink-0">{toGo} {toGo === 1 ? 'meal' : 'meals'} to go</span>}</span>
-      </button>
-      <div className="space-y-3 mt-4">
-        <MacroLine label="Protein" eaten={totals.protein} planned={sum('protein')} target={targets.protein} />
-        <MacroLine label="Carbs" eaten={totals.carbs} planned={sum('carbs')} target={targets.carbs} />
-        <MacroLine label="Fat" eaten={totals.fat} planned={sum('fat')} target={targets.fat} />
       </div>
-      {off && <div className="mt-3 text-[13px] text-amber-300 leading-snug" data-meal-verdict="off">{d.verdict}</div>}
-      {floor?.kind === 'below' && <div className="mt-3 text-[13px] text-rose-300" data-bmr-floor="below">Ended under your BMR floor of {bmr.toLocaleString('en-US')} kcal</div>}
-      {open && (
-        <div className="mt-4 pt-3 border-t border-stone-800 space-y-3 text-[13px] text-stone-400" data-meal-budget>
-          {d && (
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-stone-500"><span>Allowed range</span><span>Heading for</span></div>
-              {[['kcal', 'Calories', ''], ['protein', 'Protein', ' g'], ['carbs', 'Carbs', ' g'], ['fat', 'Fat', ' g']].map(([m, name, u]) => (
-                <div key={m} className="flex justify-between gap-3 tabular" data-meal-bar={name}><span>{name} <span className="text-stone-200">{mealFmt(d.range[m].min)} to {mealFmt(d.range[m].max)}{u}</span></span><span className={d.state[m] === 'ok' ? 'text-stone-200' : 'text-amber-300'}>{mealFmt(d.projected[m])}{u}</span></div>
-              ))}
-              {d.onTrack && <div className="text-stone-300" data-meal-verdict="ok">{d.verdict}</div>}
-            </div>
-          )}
-          <div className="flex justify-between gap-3">
-            {bmr ? <><span>BMR floor <span className="text-stone-200 tabular">{bmr.toLocaleString('en-US')} kcal</span></span><span data-bmr-floor={floor.kind}>{floor.kind === 'below' ? 'Below' : floor.text.toLowerCase()}</span></> : <span>The BMR floor shows once you log a weight with body fat %</span>}
-          </div>
-          {d && <div data-meal-daycost>{!d.priced ? 'No food prices yet. Scan a receipt, or add prices in Settings, Ingredient Prices.' : <>Food cost <span className="text-stone-200 tabular">{fmtMoney(d.spent)}</span> logged{toGo > 0 && <>, about <span className="text-stone-200 tabular">{fmtMoney(d.toCome.total)}</span> still to come</>}{d.toCome.missing > 0 && `. ${d.toCome.missing} ${d.toCome.missing === 1 ? 'food has' : 'foods have'} no price`}</>}</div>}
-          {d && <div data-meal-targets={d.usingGoals ? 'goals' : 'plan'}>{d.usingGoals ? 'Meals are sized to your macros from Settings, Body Goals.' : <span className="text-amber-300">Set your macros in Settings, Body Goals. Until then the meals use a starter plan.</span>}</div>}
-        </div>
-      )}
+      <div className="h-2 bg-stone-800 rounded-full relative overflow-hidden">
+        <div className="absolute h-full bg-emerald-400/20" style={{ left: pct(range.min), width: `calc(${pct(range.max)} - ${pct(range.min)})` }} />
+        <div className="absolute h-full bg-stone-500/50 mt-fill" style={{ width: pct(projected) }} />
+        <div className={`absolute h-full mt-fill ${state === 'over' ? 'bg-rose-400' : 'bg-amber-400'}`} style={{ width: pct(eaten) }} />
+        <div className="absolute top-0 h-full w-0.5 bg-stone-100" style={{ left: pct(range.aim) }} />
+      </div>
     </div>
   );
 }
@@ -31832,7 +31752,6 @@ function MealTreeView({ day, activeDate }) {
   const [weights, setWeights] = useState([]);
   const [phase, setPhase] = useState('recomp');     // cut | recomp | bulk, from Settings; the stall rule only suits gaining
   const [howOpen, setHowOpen] = useState(false);   // the Recipe tab of the open meal
-  const [filtOpen, setFiltOpen] = useState(false); // the protein and kitchen filters
   const [mainF, setMainF] = useState(null);       // 'chicken', 'ground beef'… or null for every meal
   const [kitchenF, setKitchenF] = useState(false); // only meals you can make from the pantry
   const [edits, setEdits] = useState({});    // `${slot}:${optionId}` -> items after swaps
@@ -31958,6 +31877,12 @@ function MealTreeView({ day, activeDate }) {
     [plainTree, effVariant],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
+  const treeNowKey = JSON.stringify([date, current, slotList, mt.done, tree.open.map((s) => tree.slots[s].want)]);
+  useEffect(() => {
+    if (!loaded) return;
+    treeNowSet({ date, next: current, slots: slotList, done: mt.done || {}, open: tree.open, wants: Object.fromEntries(tree.open.map((s) => [s, tree.slots[s].want])) });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeNowKey, loaded]);
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
   const effortOf = (slot) => (MEAL_EFFORT_SLOTS.includes(slot) ? effort[slot] || 'mid' : null);
   // The pantry item behind each table food, and how many of each recipe's foods are in the kitchen.
@@ -32013,20 +31938,6 @@ function MealTreeView({ day, activeDate }) {
   })();
   const verdict = mealInRange(tree.target, projected);
   const onTrack = MEAL_MACROS.every((m) => verdict[m] === 'ok');
-  // Food's top card and Add food read the tree from here.
-  const planned = Object.fromEntries(tree.open.map((s) => [s, mealMixedMacros(itemsFor(s), MEAL_IX)]));
-  const offList = MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${verdict[m]} on ${m === 'kcal' ? 'calories' : m}`).join(', ');
-  const dayNow = {
-    planned, projected, range: tree.target, state: verdict, onTrack, spent, toCome, priced: Object.keys(prices).length > 0, usingGoals,
-    verdict: tree.open.length === 0 ? (onTrack ? 'Day done, inside every range.' : `Day done, ${offList}.`)
-      : onTrack ? 'Follow the meals below and you land inside every range.' : `As picked, the day lands ${offList}. The portions are already at their limits.`,
-  };
-  const treeNowKey = JSON.stringify([date, current, slotList, mt.done, tree.open.map((s) => tree.slots[s].want), dayNow]);
-  useEffect(() => {
-    if (!loaded) return;
-    treeNowSet({ date, next: current, slots: slotList, done: mt.done || {}, open: tree.open, wants: Object.fromEntries(tree.open.map((s) => [s, tree.slots[s].want])), day: dayNow });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [treeNowKey, loaded]);
 
   const saveMt = async (next) => { setMt(next); await storage.set(`mealtree:${date}`, next); };
   const saveSettings = async (patch) => { const cur = (await storage.get('mealtree:settings')) || {}; await storage.set('mealtree:settings', { ...cur, ...patch }); };
@@ -32093,8 +32004,6 @@ function MealTreeView({ day, activeDate }) {
     const nextSlot = slotList.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
-  // The suggestion showing for a meal, logged as it stands.
-  const logPick = (slot) => { const opt = optFor(slot); return logItems(slot, opt.extras?.length ? `${opt.label} + ${opt.extras.map((x) => (x.per ? x.food : mealShortName(x.food)).toLowerCase()).join(', ')}`.slice(0, 80) : opt.label, itemsFor(slot), opt.id); };
   // Skip: the meal is ticked off with no food, so what it was aiming for moves to the meals still open.
   const skipSlot = async (slot) => {
     await saveMt({ ...mt, done: { ...mt.done, [slot]: { label: 'Skipped', at: Date.now(), skipped: true, from: 'skip' } } });
@@ -32203,62 +32112,81 @@ function MealTreeView({ day, activeDate }) {
         const kitCount = haveCount ? tree.open.reduce((t, sl) => { const r = mealFilterByKitchen(tree.slots[sl].options, have); return t + (r.none ? 0 : r.list.length); }, 0) : 0;
         const label = MEAL_MAINS.find((m) => m[0] === mainF)?.[1];
         return (
-          <div className="mt-5 mb-1" data-meal-mains>
-            <div className="flex items-center justify-between gap-3 min-h-8">
-              <span className="text-[17px] font-medium text-stone-50">Meals</span>
-              <button onClick={() => setFiltOpen(!filtOpen)} aria-expanded={filtOpen} data-meal-filter={filtOpen ? 'open' : 'closed'} className="py-1 flex items-center gap-1 text-[13px] text-stone-400 min-w-0">
-                <span className="truncate">Show: {[label ? label.toLowerCase() : null, kitOn ? 'in my kitchen' : null].filter(Boolean).join(', ') || 'anything'}</span><ChevronDown size={14} strokeWidth={1.75} className={`shrink-0 transition-transform ${filtOpen ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
-            {filtOpen && <>
-            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+          <div className="mb-3" data-meal-mains>
+            <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1.5">Only show meals with</div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
               <button onClick={() => chooseKitchen(!kitchenF)} aria-pressed={kitchenF} disabled={!haveCount} data-meal-kitchen
-                className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border disabled:opacity-40 ${kitchenF && haveCount ? 'bg-emerald-400 border-emerald-400 text-stone-950 font-semibold' : 'bg-stone-900 border-emerald-400/40 text-emerald-300'}`}>In my kitchen{kitOn ? <span className="mono text-[12px] text-stone-800"> {kitCount}</span> : ''}</button>
+                className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border disabled:opacity-40 ${kitchenF && haveCount ? 'bg-emerald-400 border-emerald-400 text-stone-950 font-semibold' : 'bg-stone-900 border-emerald-400/40 text-emerald-300'}`}>In my kitchen{kitOn ? <span className="mono text-[10px] text-stone-800"> {kitCount}</span> : ''}</button>
               <span className="w-px bg-stone-800 shrink-0 mx-0.5" />
               <button onClick={() => chooseMain(null)} aria-pressed={!mainF} data-meal-main="any" className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${!mainF ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>Anything</button>
               {counts.map((c) => (
                 <button key={c.id} onClick={() => chooseMain(mainF === c.id ? null : c.id)} aria-pressed={mainF === c.id} data-meal-main={c.id}
-                  className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${mainF === c.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>{c.label} <span className={`mono text-[12px] ${mainF === c.id ? 'text-stone-800' : 'text-stone-500'}`}>{c.n}</span></button>
+                  className={`shrink-0 text-[12px] px-3 py-1.5 rounded-full border ${mainF === c.id ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'bg-stone-900 border-stone-800 text-stone-300'}`}>{c.label} <span className={`mono text-[10px] ${mainF === c.id ? 'text-stone-800' : 'text-stone-500'}`}>{c.n}</span></button>
               ))}
             </div>
-            {!haveCount && <div className="text-[12px] text-stone-500 mt-1 leading-snug" data-meal-kitchen-note>"In my kitchen" needs a pantry. Scan a receipt in Spend, or add items in Library, and it turns on.</div>}
+            {!haveCount && <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-kitchen-note>"In my kitchen" needs a pantry. Scan a receipt in Spend, or add items in Library, and it turns on.</div>}
             {kitOn && (
-              <div className="text-[12px] text-stone-500 mt-1 leading-snug" data-meal-kitchen-note>
+              <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-kitchen-note>
                 Showing meals you can make from the {haveCount} foods the app matched in your pantry, allowing one missing item. Ingredients you lack were swapped for ones you have where a recipe allowed it.
                 {kitEmpty.length > 0 && ` Nothing fits ${kitEmpty.map((sl) => MEAL_SLOT_LABELS[sl].toLowerCase()).join(', ')}, so ${kitEmpty.length === 1 ? 'that meal shows' : 'those show'} everything.`}
               </div>
             )}
             {mainF && (
-              <div className="text-[12px] text-stone-500 mt-1 leading-snug" data-meal-main-note>
+              <div className="text-[11px] text-stone-500 mt-1 leading-snug" data-meal-main-note>
                 Showing {label.toLowerCase()} meals. Where a recipe allowed it, its protein was swapped for {label.toLowerCase()} and the amounts re-sized.
                 {empty.length > 0 && ` Nothing with ${label.toLowerCase()} fits ${empty.map((sl) => MEAL_SLOT_LABELS[sl].toLowerCase()).join(', ')}, so ${empty.length === 1 ? 'that meal shows' : 'those show'} everything.`}
               </div>
             )}
-            </>}
           </div>
         );
       })()}
 
-      {stepsKcalTree !== 0 && <div className="text-[13px] text-stone-400 mb-2" data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it under Steps on Food.</div>}
-      {mt.sizes && Object.keys(mt.sizes).some((k) => mt.sizes[k] !== 1) && <div className="text-[12px] -mt-1 mb-3 text-stone-300" data-meal-day-sizes>Your Day rules resized today: {Object.entries(mt.sizes).filter(([, f]) => f !== 1).map(([k, f]) => `${MEAL_SLOT_LABELS[k] || k} ${f > 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%`).join(', ')}. The day's total stays the same.</div>}
+      {stepsKcalTree !== 0 && <div className={`text-[11px] -mt-1 mb-3 ${stepsKcalTree > 0 ? 'text-emerald-300' : 'text-amber-300'}`} data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it under Steps on Food.</div>}
+      {mt.sizes && Object.keys(mt.sizes).some((k) => mt.sizes[k] !== 1) && <div className="text-[11px] -mt-1 mb-3 text-sky-300" data-meal-day-sizes>Your Day rules resized today: {Object.entries(mt.sizes).filter(([, f]) => f !== 1).map(([k, f]) => `${MEAL_SLOT_LABELS[k] || k} ${f > 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%`).join(', ')}. The day's total stays the same.</div>}
+
+      {/* Budget */}
+      <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4 space-y-3" data-meal-budget>
+        <MealBar label="Kcal" unit="" eaten={eaten.kcal} projected={projected.kcal} range={tree.target.kcal} />
+        <MealBar label="Protein" unit=" g" eaten={eaten.protein} projected={projected.protein} range={tree.target.protein} />
+        <MealBar label="Carbs" unit=" g" eaten={eaten.carbs} projected={projected.carbs} range={tree.target.carbs} />
+        <MealBar label="Fat" unit=" g" eaten={eaten.fat} projected={projected.fat} range={tree.target.fat} />
+        <div className={`text-[12px] leading-relaxed ${onTrack ? 'text-emerald-400' : 'text-amber-300'}`} data-meal-verdict={onTrack ? 'ok' : 'off'}>
+          {tree.open.length === 0
+            ? (onTrack ? 'Day done, inside every range.' : `Day done. ${MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${m} ${verdict[m]}`).join(', ')}.`)
+            : onTrack
+              ? `Follow the tree and you land at ${mealFmt(projected.kcal)} kcal · ${mealFmt(projected.protein)} P · ${mealFmt(projected.carbs)} C · ${mealFmt(projected.fat)} F, inside every range.`
+              : `As picked you land ${MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${verdict[m]} on ${m}`).join(', ')}. The portions are already at their limits.`}
+        </div>
+        <div className="text-[11px] text-stone-600">Green band = allowed range. White tick = aim. Grey = where the tree takes you.</div>
+        <div className="text-[11px] text-stone-400 pt-2 border-t border-stone-800" data-meal-daycost>
+          {Object.keys(prices).length === 0
+            ? <span className="text-stone-600">No food prices yet. Scan a receipt, or add prices in Settings → Ingredient Prices.</span>
+            : <>Food cost: <span className="mono text-stone-200">{fmtMoney(spent)}</span> logged{tree.open.length > 0 && <> · about <span className="mono text-stone-200">{fmtMoney(toCome.total)}</span> still to come</>}
+              {toCome.missing > 0 && <span className="text-stone-600"> · {toCome.missing} {toCome.missing === 1 ? 'food has' : 'foods have'} no price</span>}</>}
+        </div>
+        <div className="pt-2 border-t border-stone-800 text-[11px] text-stone-400" data-meal-targets={usingGoals ? 'goals' : 'plan'}>
+          {usingGoals ? 'Sized to your macros from Settings → Body Goals.' : <span className="text-amber-300">Set your macros in Settings → Body Goals; until then this uses a starter plan.</span>}
+        </div>
+      </div>
 
       {usedUp.length > 0 && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4 mt-node" data-meal-usedup>
           <div className="flex items-baseline justify-between gap-2 mb-2">
             <span className="text-[13px] text-stone-200">Did that finish any of these?</span>
-            <button onClick={() => setUsedUp([])} data-meal-usedup-none className="text-[12px] mono text-stone-500 underline underline-offset-2 shrink-0">Still have them</button>
+            <button onClick={() => setUsedUp([])} data-meal-usedup-none className="text-[11px] mono text-stone-500 underline underline-offset-2 shrink-0">Still have them</button>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {usedUp.map((x) => (
               <button key={x.id} onClick={() => finishPantryItem(x.id)} data-meal-usedup-item={x.name} className="px-2.5 py-1.5 rounded-full border border-stone-700 text-[12px] text-stone-200 flex items-center gap-1"><Check size={12} className="text-amber-400" /> {x.name}</button>
             ))}
           </div>
-          <div className="text-[12px] text-stone-500 mt-2">Tap what is gone and it leaves your pantry.</div>
+          <div className="text-[11px] text-stone-600 mt-2">Tap what is gone and it leaves your pantry.</div>
         </div>
       )}
 
       {/* The tree */}
-      <div className="mb-2" key={flow} data-meal-rows>
+      <div className="relative pl-7" key={flow}>
+        <div className="absolute left-[9px] top-2 bottom-2 w-0.5 bg-stone-800 mt-spine" />
         {slotList.map((slot, i) => {
           const done = mt.done?.[slot];
           const isCurrent = slot === current;
@@ -32266,14 +32194,20 @@ function MealTreeView({ day, activeDate }) {
             const m = mealZero();
             for (const e of entries) if (e.mealSlot === slot) { m.kcal += parseFloat(e.cal) || 0; m.protein += parseFloat(e.protein) || 0; m.carbs += parseFloat(e.carbs) || 0; m.fat += parseFloat(e.fat) || 0; }
             return (
-              <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className={`flex items-center gap-3 pl-3 min-h-14 mt-node ${i ? 'border-t border-stone-800/70' : ''}`} style={{ '--i': i }} data-meal-node={slot} data-meal-state="done">
-                <div className="flex-1 min-w-0 py-2" data-meal-skipped={done.skipped ? slot : undefined}>
-                  <div className="text-[16px] leading-5 text-stone-500 truncate">{MEAL_SLOT_LABELS[slot]}</div>
-                  <div className="text-[13px] text-stone-500 mt-0.5 truncate">{done.skipped ? 'Skipped. Its share moved to the meals left' : `${done.label}`}</div>
-                  {!done.skipped && <div className="text-[13px] text-stone-500 tabular truncate">{mealFmt(m.kcal)} kcal, {mealFmt(m.protein)} g protein</div>}
+              <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-4 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state="done">
+                <div className="absolute -left-7 top-0 bottom-[-16px] w-5 flex justify-center"><div className="w-0.5 h-full bg-amber-400" /></div>
+                {done.skipped
+                  ? <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-stone-600 flex items-center justify-center mt-dot-done"><X size={12} className="text-stone-950" strokeWidth={3} /></div>
+                  : <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-amber-400 flex items-center justify-center mt-dot-done"><Check size={12} className="text-stone-950" strokeWidth={3} /></div>}
+                <div className="flex items-center justify-between" data-meal-skipped={done.skipped ? slot : undefined}>
+                  <div>
+                    <div className="text-sm text-stone-300">{MEAL_SLOT_LABELS[slot]} · <span className="text-stone-100">{done.label}</span></div>
+                    {done.skipped
+                      ? <div className="text-[11px] text-stone-500">Its share moved to the meals still to come.</div>
+                      : <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Food' : ''}</div>}
+                  </div>
+                  <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="text-[11px] mono text-stone-500 underline underline-offset-2">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
                 </div>
-                <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="shrink-0 text-[13px] text-stone-400 underline underline-offset-2 py-2">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
-                <span className="w-11 -ml-3 -mr-2.5 shrink-0 flex justify-center" aria-hidden="true">{done.skipped ? <span className="w-6 h-6 rounded-full bg-stone-700 text-stone-300 flex items-center justify-center"><X size={14} strokeWidth={2.5} /></span> : <DayTick on />}</span>
               </div>
             );
           }
@@ -32285,37 +32219,35 @@ function MealTreeView({ day, activeDate }) {
           const items = itemsFor(slot);
           const im = mealMixedMacros(items, MEAL_IX);
           return (
-            <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className={`relative mt-node ${i ? 'border-t border-stone-800/70' : ''} ${isCurrent ? 'pb-4' : ''}`} style={{ '--i': i }} data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
-              {isCurrent && <span className="absolute left-0 top-2 h-10 w-[3px] rounded-full" style={{ background: 'rgb(var(--accent))' }} aria-hidden="true" />}
-              <div className="flex items-center gap-3 pl-3 min-h-14">
-                <button onClick={() => setOpenSlot(slot)} data-tour={isCurrent ? 'meal-next' : undefined} className="flex-1 min-w-0 text-left py-2">
-                  <span className={`block text-[16px] leading-5 truncate ${isCurrent ? 'text-stone-50 font-medium' : 'text-stone-100'}`}>{MEAL_SLOT_LABELS[slot]}{isCurrent ? ', next' : ''}</span>
-                  {isCurrent
-                    ? <span className="block text-[13px] text-stone-400 mt-0.5 tabular truncate">Aim for {mealFmt(node.want.kcal)} kcal, {mealFmt(node.want.protein)} g protein</span>
-                    : <><span className="block text-[13px] text-stone-400 mt-0.5 truncate">{opt.label}</span><span className="block text-[13px] text-stone-500 tabular truncate">{mealFmt(im.kcal)} kcal, {mealFmt(im.protein)} g protein</span></>}
-                </button>
-                <button onClick={() => logPick(slot)} role="checkbox" aria-checked={false} aria-label={`I ate ${opt.label}`} data-meal-tick={slot} className="w-11 h-11 -mr-2.5 shrink-0 flex items-center justify-center"><DayTick now={isCurrent} /></button>
-              </div>
-              {!isCurrent ? null : (
+            <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-5 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
+              {isCurrent && doneSlots.length > 0 && <div className="absolute -left-[18px] -top-10 h-10"><div className="mt-flow bg-amber-400" /></div>}
+              <div className={`absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full border-2 ${isCurrent ? 'border-amber-400 bg-stone-950' : 'border-stone-700 bg-stone-950'}`} />
+              <button onClick={() => setOpenSlot(slot)} data-tour={isCurrent ? 'meal-next' : undefined} className="w-full text-left flex flex-wrap items-baseline justify-between gap-x-2">
+                <span className={`whitespace-nowrap text-base font-semibold ${isCurrent ? 'text-stone-100' : 'text-stone-400'}`}>{isCurrent ? `Next: ${MEAL_SLOT_LABELS[slot]}` : MEAL_SLOT_LABELS[slot]}</span>
+                <span className="mono text-[11px] text-stone-500">about {mealFmt(node.want.kcal)} kcal · {mealFmt(node.want.protein)} P · {mealFmt(node.want.carbs)} C · {mealFmt(node.want.fat)} F</span>
+              </button>
+              {!isCurrent ? (
+                <button onClick={() => setOpenSlot(slot)} className="mt-1 block w-full text-left text-[12px] text-stone-500">{opt.label}</button>
+              ) : (
                 <>
                   {free ? (
                     <div className="mt-2 bg-stone-900 border border-stone-800 rounded-xl p-3 mt-node" data-meal-free>
                       <div className="flex items-baseline justify-between mb-2">
                         <div className="text-sm font-semibold text-stone-100">What did you eat?</div>
-                        <button onClick={() => setFree(null)} data-meal-free-close className="text-[12px] mono text-stone-500 underline underline-offset-2">Back to the suggestion</button>
+                        <button onClick={() => setFree(null)} data-meal-free-close className="text-[11px] mono text-stone-500 underline underline-offset-2">Back to the suggestion</button>
                       </div>
                       <textarea rows={2} value={free.text} onChange={(e) => setFree({ ...free, text: e.target.value })} placeholder="2 eggs and 3 slices of toast" data-meal-free-text
                         className="w-full bg-stone-950 border border-stone-800 rounded-md p-2 text-sm text-stone-100 placeholder-stone-600" />
                       <button onClick={readFree} disabled={free.busy || !free.text.trim()} data-meal-free-read className="mt-2 w-full bg-stone-800 text-stone-100 text-sm font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
-                        {free.busy ? <Loader2 size={14} className="animate-spin" /> : null} Read it
+                        {free.busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Read it
                       </button>
-                      <button onClick={readFreeRestaurant} disabled={free.busy || !free.text.trim()} data-meal-free-restaurant className="mt-2 w-full bg-stone-900 border border-stone-600 text-stone-300 text-[13px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
+                      <button onClick={readFreeRestaurant} disabled={free.busy || !free.text.trim()} data-meal-free-restaurant className="mt-2 w-full bg-stone-900 border border-sky-400/40 text-sky-200 text-[13px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-2">
                         <Search size={14} /> It's from a restaurant: look up its numbers
                       </button>
-                      <div className="text-[12px] text-stone-500 mt-1 leading-snug">Name the place and what you ordered, with sizes, e.g. "Chipotle chicken burrito bowl, white rice, black beans, cheese". Takes about 20 seconds.</div>
+                      <div className="text-[10px] text-stone-500 mt-1 leading-snug">Name the place and what you ordered, with sizes, e.g. "Chipotle chicken burrito bowl, white rice, black beans, cheese". Takes about 20 seconds.</div>
                       {(free.lookupNote || free.sources?.length > 0) && (
-                        <div className="text-[12px] text-stone-400 leading-snug mt-2" data-meal-free-sources>
-                          {free.lookupNote}{free.sources?.length > 0 && <> Numbers from: {free.sources.map((x, i) => <React.Fragment key={x.url}>{i > 0 && ', '}<a href={x.url} target="_blank" rel="noopener noreferrer" className="text-stone-300 underline underline-offset-2">{x.host || 'source'}</a></React.Fragment>)}</>}
+                        <div className="text-[11px] text-stone-400 leading-snug mt-2" data-meal-free-sources>
+                          {free.lookupNote}{free.sources?.length > 0 && <> Numbers from: {free.sources.map((x, i) => <React.Fragment key={x.url}>{i > 0 && ', '}<a href={x.url} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline underline-offset-2">{x.host || 'source'}</a></React.Fragment>)}</>}
                         </div>
                       )}
                       <input ref={freeCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-meal-free-camera-input
@@ -32326,46 +32258,46 @@ function MealTreeView({ day, activeDate }) {
                         <button onClick={() => freeCameraRef.current?.click()} disabled={free.busy} data-meal-free-camera className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-1.5"><Camera size={14} /> Take photo</button>
                         <button onClick={() => freeLibraryRef.current?.click()} disabled={free.busy} data-meal-free-library className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex items-center justify-center gap-1.5"><Images size={14} /> Camera roll</button>
                       </div>
-                      <div className="text-[12px] text-stone-500 mt-1">Or use a photo. Anything typed above is sent with it as a caption.</div>
-                      <div className="text-[12px] text-stone-500 mono mt-3 mb-1">More ways</div>
+                      <div className="text-[11px] text-stone-500 mt-1">Or use a photo. Anything typed above is sent with it as a caption.</div>
+                      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mt-3 mb-1">More ways</div>
                       <div className="grid grid-cols-3 gap-2" data-meal-free-more>
                         <button onClick={() => addVia(slot, 'saved')} disabled={free.busy} data-meal-free-search className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex flex-col items-center gap-1"><Search size={14} /> Search foods</button>
                         <button onClick={() => addVia(slot, 'barcode')} disabled={free.busy} data-meal-free-barcode className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex flex-col items-center gap-1"><ScanBarcode size={14} /> Barcode</button>
                         <button onClick={() => addVia(slot, 'custom')} disabled={free.busy} data-meal-free-manual className="bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md py-2 disabled:opacity-40 flex flex-col items-center gap-1"><Pencil size={14} /> Enter it</button>
                       </div>
-                      <div className="text-[12px] text-stone-500 mt-1">Your saved foods and meals, any food online, a barcode, or the numbers yourself. Whatever you log next counts as {MEAL_SLOT_LABELS[slot].toLowerCase()}.</div>
+                      <div className="text-[11px] text-stone-500 mt-1">Your saved foods and meals, any food online, a barcode, or the numbers yourself. Whatever you log next counts as {MEAL_SLOT_LABELS[slot].toLowerCase()}.</div>
                       {free.error && <div className="text-xs text-amber-300 mt-2">{free.error}</div>}
                       {free.items && (
                         <div className="mt-3" data-meal-free-confirm>
-                          <div className="text-[12px] text-stone-500 mono mb-1">Check before it is logged</div>
+                          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1">Check before it is logged</div>
                           {free.items.length === 0 && <div className="text-xs text-amber-300">Could not put numbers on any of that. Try naming the foods more plainly.</div>}
                           {free.items.map((it, k) => (
                             <div key={k} className="flex items-center gap-2 py-1" data-meal-free-item={it.per ? it.from : 'table'}>
                               {it.per ? (
                                 <span className="flex-1 min-w-0 text-[13px] text-stone-200">
                                   {it.food}
-                                  <span className={`ml-1 mono text-[12px] rounded px-1 border ${it.from === 'estimate' ? 'text-amber-400 border-amber-400/40' : 'text-stone-400 border-stone-700'}`}>{MEAL_FROM_LABEL[it.from]}</span>
-                                  <span className="block mono text-[12px] text-stone-500">{mealFmt(it.per.cal)} kcal · {mealFmt(it.per.protein)} P · {mealFmt(it.per.carbs)} C · {mealFmt(it.per.fat)} F each{it.serving ? ` (${it.serving})` : ''}</span>
+                                  <span className={`ml-1 mono text-[10px] rounded px-1 border ${it.from === 'estimate' ? 'text-amber-400 border-amber-400/40' : 'text-stone-400 border-stone-700'}`}>{MEAL_FROM_LABEL[it.from]}</span>
+                                  <span className="block mono text-[11px] text-stone-500">{mealFmt(it.per.cal)} kcal · {mealFmt(it.per.protein)} P · {mealFmt(it.per.carbs)} C · {mealFmt(it.per.fat)} F each{it.serving ? ` (${it.serving})` : ''}</span>
                                 </span>
                               ) : (
-                                <span className="flex-1 text-[13px] text-stone-200">{it.food}{flagged(it.food) && <span className="ml-1 mono text-[12px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}</span>
+                                <span className="flex-1 text-[13px] text-stone-200">{it.food}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}</span>
                               )}
                               <input type="number" inputMode="decimal" value={it.per ? it.servings : it.grams} aria-label={it.per ? 'Servings' : 'Grams'}
                                 onChange={(e) => setFree({ ...free, items: free.items.map((x, j) => (j === k ? { ...x, [it.per ? 'servings' : 'grams']: e.target.value } : x)) })}
                                 className="w-20 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-sm mono text-right" />
-                              <span className="text-[12px] text-stone-500 w-3">{it.per ? '×' : 'g'}</span>
+                              <span className="text-[11px] text-stone-500 w-3">{it.per ? '×' : 'g'}</span>
                               <button onClick={() => setFree({ ...free, items: free.items.filter((_, j) => j !== k) })} className="text-stone-500" aria-label="Remove"><X size={14} /></button>
                             </div>
                           ))}
-                          {free.items.some((x) => x.from === 'estimate') && <div className="text-[12px] text-stone-500 mt-1">An AI estimate is a guess at the label. Check it before you log.</div>}
+                          {free.items.some((x) => x.from === 'estimate') && <div className="text-[11px] text-stone-500 mt-1">An AI estimate is a guess at the label. Check it before you log.</div>}
                           {free.unknown?.length > 0 && <div className="text-xs text-amber-300 mt-1">Could not put numbers on, so not counted: {free.unknown.join(', ')}.</div>}
                           {free.items.length > 0 && (() => {
                             const clean = free.items.map((x) => (x.per ? { ...x, servings: parseFloat(x.servings) || 0 } : { food: x.food, grams: parseFloat(x.grams) || 0 })).filter((x) => (x.per ? x.servings : x.grams) > 0);
                             const fm = mealMixedMacros(clean, MEAL_IX);
                             return (
                               <>
-                                <div className="mono text-[12px] text-stone-400 mt-2">{mealFmt(fm.kcal)} kcal · {mealFmt(fm.protein)} P · {mealFmt(fm.carbs)} C · {mealFmt(fm.fat)} F</div>
-                                <button onClick={() => logItems(slot, free.text.trim().slice(0, 40) || free.label || 'Something else', clean)} disabled={clean.length === 0} data-meal-free-log className="mt-2 w-full bg-amber-400 text-stone-950 text-sm font-semibold rounded-md py-2.5 disabled:opacity-40">That's right, log it</button>
+                                <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(fm.kcal)} kcal · {mealFmt(fm.protein)} P · {mealFmt(fm.carbs)} C · {mealFmt(fm.fat)} F</div>
+                                <button onClick={() => logItems(slot, free.text.trim().slice(0, 40) || free.label || 'Something else', clean)} disabled={clean.length === 0} data-meal-free-log className="mt-2 w-full bg-amber-500 text-stone-950 text-sm font-semibold rounded-md py-2.5 disabled:opacity-40">That's right, log it</button>
                               </>
                             );
                           })()}
@@ -32373,53 +32305,53 @@ function MealTreeView({ day, activeDate }) {
                       )}
                     </div>
                   ) : (
-                    <div className="mt-2 bg-stone-900 border border-stone-800 rounded-xl p-4 mt-node" key={`${opt.id}:${opt.variantLabel || ''}`} data-meal-detail={opt.id}>
+                    <div className="mt-2 bg-stone-900 border border-amber-400/50 rounded-xl p-3 mt-node" key={`${opt.id}:${opt.variantLabel || ''}`} data-meal-detail={opt.id}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="text-[15px] font-semibold text-stone-100 leading-snug" data-meal-title>{opt.label}</div>
-                          <div className="mono text-[12px] text-stone-500 mt-0.5">
+                          <div className="mono text-[11px] text-stone-500 mt-0.5">
                             {[recipe.build ? 'build your own' : null, recipe.lib ? 'from your Library' : null, recipe.fixed ? 'kept whole' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
                               pantry.length && recipe.parts.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
                           </div>
                           {kitchenF && haveCount > 0 && !recipe.fixed && (() => {
                             const miss = mealMissing(opt.items, have);
-                            return <div className={`text-[12px] mt-1 ${miss.length ? 'text-amber-300' : 'text-emerald-300'}`} data-meal-missing={miss.length}>{miss.length ? `You need to buy: ${miss.map((f) => mealShortName(f).toLowerCase()).join(', ')}.` : 'You have everything for this.'}</div>;
+                            return <div className={`text-[11px] mt-1 ${miss.length ? 'text-amber-300' : 'text-emerald-300'}`} data-meal-missing={miss.length}>{miss.length ? `You need to buy: ${miss.map((f) => mealShortName(f).toLowerCase()).join(', ')}.` : 'You have everything for this.'}</div>;
                           })()}
                           {(() => {
                             const u = urgencyOf(slot, opt);
                             const old = items.map((x) => x.food).filter((f) => stock[f]?.status === 'expired');
                             return (
                               <>
-                                {u.uses.length > 0 && <div className="text-[12px] text-amber-300 mt-1" data-meal-useup="uses">Uses up {u.uses.map((f) => `${mealShortName(f).toLowerCase()} (${mealDaysText(urgent[f])})`).join(', ')}.</div>}
-                                {u.uses.length === 0 && u.can.length > 0 && <div className="text-[12px] text-amber-300 mt-1" data-meal-useup="can">{mealShortName(u.can[0].food)} has {mealDaysText(urgent[u.can[0].food])}. Tap {recipe.slotName[u.can[0].from]} to use it, or shuffle.</div>}
-                                {old.length > 0 && <div className="text-[12px] text-rose-400 mt-1" data-meal-useup="expired">Past its date in your pantry: {old.map((f) => stock[f].name).join(', ')}.</div>}
+                                {u.uses.length > 0 && <div className="text-[11px] text-amber-300 mt-1" data-meal-useup="uses">Uses up {u.uses.map((f) => `${mealShortName(f).toLowerCase()} (${mealDaysText(urgent[f])})`).join(', ')}.</div>}
+                                {u.uses.length === 0 && u.can.length > 0 && <div className="text-[11px] text-amber-300 mt-1" data-meal-useup="can">{mealShortName(u.can[0].food)} has {mealDaysText(urgent[u.can[0].food])}. Tap {recipe.slotName[u.can[0].from]} to use it, or shuffle.</div>}
+                                {old.length > 0 && <div className="text-[11px] text-rose-400 mt-1" data-meal-useup="expired">Past its date in your pantry: {old.map((f) => stock[f].name).join(', ')}.</div>}
                               </>
                             );
                           })()}
                         </div>
                         <button onClick={() => toggleFav(opt.id)} data-meal-fav={favs.includes(opt.id) ? 'on' : 'off'} aria-label={favs.includes(opt.id) ? 'Remove from favourites' : 'Add to favourites'} className="p-1 -m-1 shrink-0">
-                          <Star size={18} className={favs.includes(opt.id) ? 'text-amber-400 fill-amber-400' : 'text-stone-500'} />
+                          <Star size={18} className={favs.includes(opt.id) ? 'text-amber-400 fill-amber-400' : 'text-stone-600'} />
                         </button>
                       </div>
                       <div className="ios-seg mt-2.5" role="tablist" aria-label="Meal view" data-meal-tabs>
-                        <button role="tab" aria-selected={!howOpen} onClick={() => setHowOpen(false)} data-meal-tab="amounts" className={`ios-seg-item ${!howOpen ? 'ios-seg-on shadow text-stone-50' : 'text-stone-400'}`}>Amounts</button>
-                        <button role="tab" aria-selected={howOpen} onClick={() => { setHowOpen(true); setSwapFor(null); }} data-meal-tab="recipe" className={`ios-seg-item ${howOpen ? 'ios-seg-on shadow text-stone-50' : 'text-stone-400'}`}>Recipe</button>
+                        <button role="tab" aria-selected={!howOpen} onClick={() => setHowOpen(false)} data-meal-tab="amounts" className={`ios-seg-item ${!howOpen ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>Amounts</button>
+                        <button role="tab" aria-selected={howOpen} onClick={() => { setHowOpen(true); setSwapFor(null); }} data-meal-tab="recipe" className={`ios-seg-item ${howOpen ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>Recipe</button>
                       </div>
                       {howOpen && (
                         <div className="mt-2.5 mt-node" data-meal-how>
-                          <div className="mono text-[12px] text-stone-500 mb-1">What goes in today{opt.mins ? ` · about ${opt.mins} min` : ''}</div>
+                          <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mb-1">What goes in today{opt.mins ? ` · about ${opt.mins} min` : ''}</div>
                           <ul className="space-y-1">
                             {opt.items.map((it) => { const unit = mealUnitText(it.food, it.grams); return (
                               <li key={it.food} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{unit ? `${unit} (${Math.round(it.grams)} g)` : `${mealRoundGrams(it.grams)} g`}</span>{unit ? '' : ` ${mealShortName(it.food).toLowerCase()}`}</li>
                             ); })}
                             {(opt.extras || []).map((x, k) => <li key={`x${k}`} className="text-[13px] text-stone-200 leading-snug"><span className="mono text-stone-100">{x.per ? `× ${x.servings}` : `${mealRoundGrams(x.grams)} g`}</span> {(x.per ? x.food : mealShortName(x.food)).toLowerCase()}</li>)}
                           </ul>
-                          <div className="mono text-[12px] text-stone-500 mt-3 mb-1">Method</div>
+                          <div className="mono text-[10px] uppercase tracking-wider text-stone-500 mt-3 mb-1">Method</div>
                           {recipe?.how?.length > 0
                             ? <ol className="space-y-1.5 list-decimal pl-4 text-[13px] text-stone-200 leading-relaxed" data-meal-steps>{recipe.how.map((h, k) => <li key={k}>{h}</li>)}</ol>
                             : <div className="text-[13px] text-stone-400 leading-relaxed" data-meal-steps="none">{recipe.build ? 'This one is a build: cook or reheat the protein and the starch, add the vegetables, then the sauce or topping. Season to taste.' : recipe.lib ? 'This recipe was saved without written steps. Open it in Library to add them.' : 'No written method for this one.'}</div>}
-                          {opt.variantLabel && !recipe.build && recipe?.how?.length > 0 && <div className="text-[12px] text-stone-500 mt-2">Written for {opt.baseLabel.toLowerCase()}. With {opt.variantLabel.toLowerCase()} it cooks the same way.</div>}
-                          <div className="text-[12px] text-stone-500 mt-2">Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.</div>
+                          {opt.variantLabel && !recipe.build && recipe?.how?.length > 0 && <div className="text-[11px] text-stone-500 mt-2">Written for {opt.baseLabel.toLowerCase()}. With {opt.variantLabel.toLowerCase()} it cooks the same way.</div>}
+                          <div className="text-[11px] text-stone-600 mt-2">Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.</div>
                         </div>
                       )}
                       <div className="mt-2" style={howOpen ? { display: 'none' } : undefined}>
@@ -32432,35 +32364,35 @@ function MealTreeView({ day, activeDate }) {
                           return (
                             <div key={from} className="py-1.5 border-b border-stone-800/70 last:border-0">
                               <button onClick={() => setSwapFor(swapFor === key ? null : key)} className="w-full flex items-center justify-between text-left gap-2" data-meal-item={it.food}>
-                                <span className="text-[13px] text-stone-200 min-w-0">{mealShortName(it.food)}{flagged(it.food) && <span className="ml-1 mono text-[12px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
-                                  {recipe.build ? <span className="block mono text-[12px] text-stone-500">{recipe.slotName[from]}</span>
-                                    : from !== it.food && <span className="block text-[12px] text-stone-500">instead of {mealShortName(from).toLowerCase()}</span>}
+                                <span className="text-[13px] text-stone-200 min-w-0">{mealShortName(it.food)}{flagged(it.food) && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
+                                  {recipe.build ? <span className="block mono text-[10px] uppercase tracking-wider text-stone-500">{recipe.slotName[from]}</span>
+                                    : from !== it.food && <span className="block text-[10px] text-stone-500">instead of {mealShortName(from).toLowerCase()}</span>}
                                 </span>
                                 <span className="flex items-center gap-2 shrink-0"><span className="mono text-sm text-stone-100 tabular">{unit ? `${unit} · ${Math.round(it.grams)} g` : `${mealRoundGrams(it.grams)} g`}</span><RefreshCw size={12} className={swapFor === key ? 'text-amber-400' : 'text-stone-500'} /></span>
                               </button>
                               {eye && (
                                 <div data-meal-eye>
                                   <button onClick={() => setEyeOpen((o) => ({ ...o, [key]: !o[key] }))} aria-expanded={!!eyeOpen[key]} aria-label={`${eyeOpen[key] ? 'Hide' : 'Show'} how much ${mealShortName(it.food).toLowerCase()} is by eye`} data-meal-eye-toggle
-                                    className="flex items-center gap-0.5 -ml-0.5 mt-0.5 p-0.5 text-stone-500 hover:text-stone-400">
+                                    className="flex items-center gap-0.5 -ml-0.5 mt-0.5 p-0.5 text-stone-600 hover:text-stone-400">
                                     <Eye size={11} /><ChevronDown size={10} className={`transition-transform ${eyeOpen[key] ? 'rotate-180' : ''}`} />
                                   </button>
-                                  {eyeOpen[key] && <div className="text-[12px] text-stone-400 leading-snug pl-0.5 pb-0.5" data-meal-eye-text>No scale: {eye.text}. <span className="text-stone-500">{eye.cue}</span></div>}
+                                  {eyeOpen[key] && <div className="text-[11px] text-stone-400 leading-snug pl-0.5 pb-0.5" data-meal-eye-text>No scale: {eye.text}. <span className="text-stone-500">{eye.cue}</span></div>}
                                 </div>
                               )}
                               {choices && (
                                 <div className="mt-1 mb-1 pl-2 border-l border-stone-700 mt-node" data-meal-swaps={from}>
-                                  <div className="mono text-[12px] text-stone-500 pt-1">{recipe.build ? `${recipe.slotName[from]}: pick one` : `Instead of ${mealShortName(from).toLowerCase()}`}</div>
+                                  <div className="mono text-[10px] uppercase tracking-wider text-stone-500 pt-1">{recipe.build ? `${recipe.slotName[from]}: pick one` : `Instead of ${mealShortName(from).toLowerCase()}`}</div>
                                   {from !== it.food && (
                                     <button onClick={() => chooseVariant(slot, opt.id, from, null)} data-meal-swap-back className="w-full text-left py-1 text-[12px] text-amber-300">Back to {mealShortName(from).toLowerCase()}</button>
                                   )}
-                                  {choices.length === 0 && <div className="text-[12px] text-stone-500 py-1">{recipe.build ? (recipe.pools[from].length ? 'Nothing else for this part fits without throwing the meal off.' : 'This part stays as it is.') : 'Nothing else in your food table fits here without throwing the meal off.'}</div>}
+                                  {choices.length === 0 && <div className="text-[11px] text-stone-500 py-1">{recipe.build ? (recipe.pools[from].length ? 'Nothing else for this part fits without throwing the meal off.' : 'This part stays as it is.') : 'Nothing else in your food table fits here without throwing the meal off.'}</div>}
                                   {choices.filter((c) => c.food !== it.food).map((c) => {
                                     const cost = mealCostText(c.delta);
                                     return (
                                       <button key={c.food} onClick={() => chooseVariant(slot, opt.id, from, c.food)} data-meal-swap={c.food} data-meal-tier={c.tier} className="w-full flex items-center justify-between text-left py-1 gap-2">
-                                        <span className="text-[12px] text-stone-200 min-w-0">{c.label}{c.flagged && <span className="ml-1 mono text-[12px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
-                                          <span className="block text-[12px] text-stone-500">{MEAL_TIER_LABEL[c.tier]} · {cost ? `meal ${cost}` : 'meal stays the same'}{prices[c.food] ? ` · ${fmtMoney(prices[c.food].perGram * c.grams)}` : ''}</span>
-                                          {c.daysLeft != null && <span className="block text-[12px] text-amber-300" data-meal-swap-useup>In your pantry, {mealDaysText(c.daysLeft)}</span>}
+                                        <span className="text-[12px] text-stone-200 min-w-0">{c.label}{c.flagged && <span className="ml-1 mono text-[10px] text-amber-400 border border-amber-400/40 rounded px-1">check</span>}
+                                          <span className="block text-[10px] text-stone-500">{MEAL_TIER_LABEL[c.tier]} · {cost ? `meal ${cost}` : 'meal stays the same'}{prices[c.food] ? ` · ${fmtMoney(prices[c.food].perGram * c.grams)}` : ''}</span>
+                                          {c.daysLeft != null && <span className="block text-[10px] text-amber-300" data-meal-swap-useup>In your pantry, {mealDaysText(c.daysLeft)}</span>}
                                         </span>
                                         <span className="mono text-[12px] text-stone-300 tabular shrink-0">{MEAL_UNITS[c.food] ? mealUnitText(c.food, c.grams) : `${mealRoundGrams(c.grams)} g`}</span>
                                       </button>
@@ -32479,16 +32411,16 @@ function MealTreeView({ day, activeDate }) {
                             {(opt.extras || []).filter((x) => x.rest || x.whole).map((x) => (
                               <div key={x.food} className="flex items-center justify-between gap-2 py-1.5 border-t border-stone-800/70 first:border-0" data-meal-libpart={x.whole ? 'whole' : 'rest'}>
                                 <span className="text-[13px] text-stone-200 min-w-0">{x.whole ? x.food : 'Sauce, seasoning and the rest'}
-                                  <span className="block text-[12px] text-stone-500">{x.whole ? `${mealFmt(x.per.cal)} kcal · ${mealFmt(x.per.protein)} P · ${mealFmt(x.per.carbs)} C · ${mealFmt(x.per.fat)} F a serving` : `not in your food table, so not re-sized · ${mealFmt(x.per.cal)} kcal`}</span>
+                                  <span className="block text-[10px] text-stone-500">{x.whole ? `${mealFmt(x.per.cal)} kcal · ${mealFmt(x.per.protein)} P · ${mealFmt(x.per.carbs)} C · ${mealFmt(x.per.fat)} F a serving` : `not in your food table, so not re-sized · ${mealFmt(x.per.cal)} kcal`}</span>
                                 </span>
                                 <span className="mono text-sm text-stone-100 tabular shrink-0">{x.whole ? `${x.servings} ${x.servings === 1 ? 'serving' : 'servings'}` : 'as written'}</span>
                               </div>
                             ))}
-                            {recipe.fixed && <div className="text-[12px] text-stone-500 py-1" data-meal-libwhy={recipe.why}>{MEAL_LIB_WHY[recipe.why]}</div>}
+                            {recipe.fixed && <div className="text-[11px] text-stone-500 py-1" data-meal-libwhy={recipe.why}>{MEAL_LIB_WHY[recipe.why]}</div>}
                             {mine.map((x, k) => (
                               <div key={k} className="flex items-center justify-between gap-2 py-1.5 border-t border-stone-800/70" data-meal-extra={x.food}>
                                 <span className="text-[13px] text-stone-200 min-w-0">{x.per ? x.food : mealShortName(x.food)}
-                                  <span className="block mono text-[12px] text-stone-500">Added by you{x.from === 'estimate' ? ' · AI estimate' : ''}</span>
+                                  <span className="block mono text-[10px] uppercase tracking-wider text-stone-500">added by you{x.from === 'estimate' ? ' · AI estimate' : ''}</span>
                                 </span>
                                 <span className="flex items-center gap-2 shrink-0">
                                   <span className="mono text-sm text-stone-100 tabular">{x.per ? `× ${x.servings}` : `${mealRoundGrams(x.grams)} g`}</span>
@@ -32497,18 +32429,18 @@ function MealTreeView({ day, activeDate }) {
                               </div>
                             ))}
                             {!open ? (
-                              <button onClick={() => { setAdding({ key: ek, text: '' }); setSwapFor(null); }} data-meal-add-open className="mt-2 text-[13px] text-stone-200 flex items-center gap-1"><Plus size={12} /> Add an ingredient</button>
+                              <button onClick={() => { setAdding({ key: ek, text: '' }); setSwapFor(null); }} data-meal-add-open className="mt-1.5 text-[12px] text-amber-300 flex items-center gap-1"><Plus size={12} /> Add an ingredient</button>
                             ) : (
                               <div className="mt-2 p-2 rounded-lg border border-stone-700 mt-node" data-meal-add>
                                 <div className="flex items-baseline justify-between mb-1.5">
                                   <span className="text-[12px] font-semibold text-stone-100">Add to this recipe</span>
-                                  <button onClick={() => setAdding(null)} data-meal-add-close className="text-[12px] mono text-stone-500 underline underline-offset-2">Cancel</button>
+                                  <button onClick={() => setAdding(null)} data-meal-add-close className="text-[11px] mono text-stone-500 underline underline-offset-2">Cancel</button>
                                 </div>
                                 <div className="flex gap-2">
                                   <input type="text" value={adding.text} onChange={(e) => setAdding({ ...adding, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && adding.text.trim() && !adding.busy) readAdd(); }} placeholder="banana peppers, 30 g" data-meal-add-text
                                     className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-md px-2 py-1.5 text-sm text-stone-100 placeholder-stone-600" />
                                   <button onClick={readAdd} disabled={adding.busy || !adding.text.trim()} data-meal-add-read className="shrink-0 bg-stone-800 text-stone-100 text-[12px] font-semibold rounded-md px-3 disabled:opacity-40 flex items-center gap-1.5">
-                                    {adding.busy ? <Loader2 size={12} className="animate-spin" /> : null} Find it
+                                    {adding.busy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Find it
                                   </button>
                                 </div>
                                 {adding.error && <div className="text-xs text-amber-300 mt-1.5">{adding.error}</div>}
@@ -32518,52 +32450,52 @@ function MealTreeView({ day, activeDate }) {
                                     {adding.items.map((it, k) => (
                                       <div key={k} className="flex items-center gap-2 py-1" data-meal-add-item={it.per ? it.from : 'table'}>
                                         <span className="flex-1 min-w-0 text-[13px] text-stone-200">{it.per ? it.food : mealShortName(it.food)}
-                                          {it.per && <span className={`ml-1 mono text-[12px] rounded px-1 border ${it.from === 'estimate' ? 'text-amber-400 border-amber-400/40' : 'text-stone-400 border-stone-700'}`}>{MEAL_FROM_LABEL[it.from]}</span>}
-                                          {it.per && <span className="block mono text-[12px] text-stone-500">{mealFmt(it.per.cal)} kcal · {mealFmt(it.per.protein)} P · {mealFmt(it.per.carbs)} C · {mealFmt(it.per.fat)} F each</span>}
+                                          {it.per && <span className={`ml-1 mono text-[10px] rounded px-1 border ${it.from === 'estimate' ? 'text-amber-400 border-amber-400/40' : 'text-stone-400 border-stone-700'}`}>{MEAL_FROM_LABEL[it.from]}</span>}
+                                          {it.per && <span className="block mono text-[11px] text-stone-500">{mealFmt(it.per.cal)} kcal · {mealFmt(it.per.protein)} P · {mealFmt(it.per.carbs)} C · {mealFmt(it.per.fat)} F each</span>}
                                         </span>
                                         <input type="number" inputMode="decimal" value={it.per ? it.servings : it.grams} aria-label={it.per ? 'Servings' : 'Grams'}
                                           onChange={(e) => setAdding({ ...adding, items: adding.items.map((x, j) => (j === k ? { ...x, [it.per ? 'servings' : 'grams']: e.target.value } : x)) })}
                                           className="w-20 bg-stone-950 border border-stone-800 rounded px-2 py-1 text-sm mono text-right" />
-                                        <span className="text-[12px] text-stone-500 w-3">{it.per ? '×' : 'g'}</span>
+                                        <span className="text-[11px] text-stone-500 w-3">{it.per ? '×' : 'g'}</span>
                                       </div>
                                     ))}
                                     {adding.unknown?.length > 0 && <div className="text-xs text-amber-300 mt-1">Could not put numbers on: {adding.unknown.join(', ')}.</div>}
-                                    {adding.items.length > 0 && <button onClick={confirmAdd} data-meal-add-confirm-btn className="mt-2 w-full bg-amber-400 text-stone-950 text-[13px] font-semibold rounded-md py-2">Add to this recipe</button>}
+                                    {adding.items.length > 0 && <button onClick={confirmAdd} data-meal-add-confirm-btn className="mt-2 w-full bg-amber-500 text-stone-950 text-[13px] font-semibold rounded-md py-2">Add to this recipe</button>}
                                   </div>
                                 )}
-                                <div className="text-[12px] text-stone-500 mt-1.5 leading-relaxed">It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.</div>
+                                <div className="text-[10px] text-stone-600 mt-1.5 leading-relaxed">It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.</div>
                               </div>
                             )}
                           </div>
                         );
                       })()}
-                      <div className="mono text-[12px] text-stone-400 mt-2">{mealFmt(im.kcal)} kcal · {mealFmt(im.protein)} P · {mealFmt(im.carbs)} C · {mealFmt(im.fat)} F</div>
+                      <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(im.kcal)} kcal · {mealFmt(im.protein)} P · {mealFmt(im.carbs)} C · {mealFmt(im.fat)} F</div>
                       {(() => {
                         const c = mealCost(items, prices); const ck = `${slot}:${opt.id}`;
                         if (!Object.keys(prices).length) return null;
                         const how = { receipt: 'receipt', manual: 'your price', estimate: 'estimate' };
                         return (
                           <div className="mt-1" data-meal-cost={c.priced ? c.total.toFixed(2) : ''}>
-                            <button onClick={() => setCostOpen(costOpen === ck ? null : ck)} data-meal-cost-toggle className="mono text-[12px] text-stone-400 underline underline-offset-2 decoration-stone-700 text-left">
+                            <button onClick={() => setCostOpen(costOpen === ck ? null : ck)} data-meal-cost-toggle className="mono text-[11px] text-stone-400 underline underline-offset-2 decoration-stone-700 text-left">
                               {c.priced ? `about ${fmtMoney(c.total)}${c.est ? ', part estimated' : ''}` : 'no price for these foods'}{c.priced > 0 && c.missing.length > 0 ? ` · ${c.missing.length} not priced` : ''}
                             </button>
                             {costOpen === ck && (
                               <div className="mt-1 pl-2 border-l border-stone-700 mt-node" data-meal-cost-lines>
                                 {c.lines.map((l) => (
                                   <div key={l.food} className="flex items-baseline justify-between gap-2 py-0.5">
-                                    <span className="text-[12px] text-stone-300 min-w-0">{mealShortName(l.food)}
-                                      <span className="block text-[12px] text-stone-500 truncate">{l.cost == null ? 'no price' : l.source === 'receipt' ? `receipt${l.date ? ` ${fmtDate(l.date)}` : ''}: ${l.line}` : `${how[l.source]}${l.source === 'estimate' && l.stamp ? `, ${l.stamp}` : ''}`}</span>
+                                    <span className="text-[11px] text-stone-300 min-w-0">{mealShortName(l.food)}
+                                      <span className="block text-[10px] text-stone-500 truncate">{l.cost == null ? 'no price' : l.source === 'receipt' ? `receipt${l.date ? ` ${fmtDate(l.date)}` : ''}: ${l.line}` : `${how[l.source]}${l.source === 'estimate' && l.stamp ? `, ${l.stamp}` : ''}`}</span>
                                     </span>
-                                    <span className={`mono text-[12px] tabular shrink-0 ${l.cost == null ? 'text-stone-500' : 'text-stone-200'}`}>{l.cost == null ? '—' : fmtMoney(l.cost)}</span>
+                                    <span className={`mono text-[11px] tabular shrink-0 ${l.cost == null ? 'text-stone-600' : 'text-stone-200'}`}>{l.cost == null ? '—' : fmtMoney(l.cost)}</span>
                                   </div>
                                 ))}
-                                <div className="text-[12px] text-stone-500 mt-1 leading-relaxed">Cooked meat, rice, pasta and oats are priced at the raw or dry weight you buy, using rough conversions. Wrong match or price? Fix it in Settings → Ingredient Prices.</div>
+                                <div className="text-[10px] text-stone-600 mt-1 leading-relaxed">Cooked meat, rice, pasta and oats are priced at the raw or dry weight you buy, using rough conversions. Wrong match or price? Fix it in Settings → Ingredient Prices.</div>
                               </div>
                             )}
                           </div>
                         );
                       })()}
-                      <button onClick={() => logPick(slot)} data-meal-log className="mt-3 w-full bg-amber-400 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
+                      <button onClick={() => logItems(slot, opt.extras?.length ? `${opt.label} + ${opt.extras.map((x) => (x.per ? x.food : mealShortName(x.food)).toLowerCase()).join(', ')}`.slice(0, 80) : opt.label, items, opt.id)} data-meal-log className="mt-3 w-full bg-amber-500 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
                       {recipe.build && (
                         <button onClick={() => shuffleBuild(slot, recipe, opt, opt.want || node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
                       )}
@@ -32573,7 +32505,7 @@ function MealTreeView({ day, activeDate }) {
                         <button onClick={() => { setFree({ slot, text: '' }); setBrowse(null); }} data-meal-free-open className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Ate other</button>
                       </div>
                       <button onClick={() => skipSlot(slot)} data-meal-skip className="mt-2 w-full text-[12px] text-stone-400 underline underline-offset-2 py-1">Skip this meal: move its share to the meals left</button>
-                      <div className="text-[12px] text-stone-500 mt-2">{recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
+                      <div className="text-[11px] text-stone-600 mt-2">{recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
                     </div>
                   )}
                   {browse === slot && !free && (
@@ -32582,7 +32514,7 @@ function MealTreeView({ day, activeDate }) {
                         <div className="ios-seg" role="tablist" aria-label="How much effort">
                           {MEAL_EFFORTS.map(([id, label]) => (
                             <button key={id} role="tab" aria-selected={slotEffort === id} data-meal-effort={id} onClick={() => chooseEffort(slot, id)}
-                              className={`ios-seg-item ${slotEffort === id ? 'ios-seg-on text-stone-50' : 'text-stone-400'}`}>{label}</button>
+                              className={`ios-seg-item ${slotEffort === id ? 'ios-seg-on shadow font-semibold text-amber-400' : 'text-stone-400'}`}>{label}</button>
                           ))}
                         </div>
                       )}
@@ -32594,8 +32526,8 @@ function MealTreeView({ day, activeDate }) {
                             {folders.map((f) => (
                               <div key={f.id} className="rounded-xl border border-stone-800 bg-stone-900/60" data-meal-folder={f.id} data-open={f.id === openId ? '1' : '0'}>
                                 <button onClick={() => setFolder({ ...folder, [slot]: f.id === openId ? '__none__' : f.id })} data-meal-folder-toggle className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
-                                  <span className="text-[13px] font-semibold text-stone-100">{f.label}{f.options.some((o) => o.id === opt.id) && <span className="ml-1.5 mono text-[12px] text-amber-400">showing</span>}</span>
-                                  <span className="flex items-center gap-1.5 mono text-[12px] text-stone-500">{f.options.length}<ChevronDown size={14} className={`transition-transform ${f.id === openId ? 'rotate-180 text-amber-400' : ''}`} /></span>
+                                  <span className="text-[13px] font-semibold text-stone-100">{f.label}{f.options.some((o) => o.id === opt.id) && <span className="ml-1.5 mono text-[10px] text-amber-400">showing</span>}</span>
+                                  <span className="flex items-center gap-1.5 mono text-[11px] text-stone-500">{f.options.length}<ChevronDown size={14} className={`transition-transform ${f.id === openId ? 'rotate-180 text-amber-400' : ''}`} /></span>
                                 </button>
                                 {f.id === openId && (
                                   <div className="flex gap-2 overflow-x-auto snap-x px-2 pb-2 mt-node">
@@ -32603,16 +32535,16 @@ function MealTreeView({ day, activeDate }) {
                                       <button key={o.id} onClick={() => { setPick({ ...pick, [slot]: o.id }); setSwapFor(null); setHowOpen(false); setAdding(null); }} data-meal-option={o.id}
                                         className={`mt-opt snap-start shrink-0 w-[62%] text-left rounded-xl border p-3 ${o.id === opt.id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900'}`} style={{ '--i': oi }}>
                                         <div className="text-sm font-semibold text-stone-100 leading-snug">{favs.includes(o.id) && <Star size={11} className="inline -mt-0.5 mr-1 text-amber-400 fill-amber-400" />}{o.label}</div>
-                                        <div className="mono text-[12px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.lib ? 'yours · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
-                                        <div className="mono text-[12px] text-stone-500">{mealFmt(o.macros.protein)} P · {mealFmt(o.macros.carbs)} C · {mealFmt(o.macros.fat)} F{recent.includes(o.id) ? ' · had recently' : ''}</div>
+                                        <div className="mono text-[11px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.lib ? 'yours · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
+                                        <div className="mono text-[11px] text-stone-500">{mealFmt(o.macros.protein)} P · {mealFmt(o.macros.carbs)} C · {mealFmt(o.macros.fat)} F{recent.includes(o.id) ? ' · had recently' : ''}</div>
                                         {(() => {
                                           const c = mealCost(o.items, prices); const u = urgencyOf(slot, o);
                                           return (
                                             <>
-                                              {o.lib && !o.fits && <div className="text-[12px] text-amber-300" data-meal-option-off>does not fit this meal well</div>}
-                                              {o.fixed && <div className="mono text-[12px] text-stone-500">kept whole · {o.extras[0].servings} {o.extras[0].servings === 1 ? 'serving' : 'servings'}</div>}
-                                              {c.priced > 0 && <div className="mono text-[12px] text-stone-500">about {fmtMoney(c.total)}{c.missing.length ? ` + ${c.missing.length} not priced` : ''}</div>}
-                                              {u.score > 0 && <div className="text-[12px] text-amber-300 mt-0.5" data-meal-option-useup>{u.score === 2 ? 'Uses up' : 'Can use up'} {mealShortName(u.score === 2 ? u.uses[0] : u.can[0].food).toLowerCase()}</div>}
+                                              {o.lib && !o.fits && <div className="text-[10px] text-amber-300" data-meal-option-off>does not fit this meal well</div>}
+                                              {o.fixed && <div className="mono text-[11px] text-stone-500">kept whole · {o.extras[0].servings} {o.extras[0].servings === 1 ? 'serving' : 'servings'}</div>}
+                                              {c.priced > 0 && <div className="mono text-[11px] text-stone-500">about {fmtMoney(c.total)}{c.missing.length ? ` + ${c.missing.length} not priced` : ''}</div>}
+                                              {u.score > 0 && <div className="text-[10px] text-amber-300 mt-0.5" data-meal-option-useup>{u.score === 2 ? 'Uses up' : 'Can use up'} {mealShortName(u.score === 2 ? u.uses[0] : u.can[0].food).toLowerCase()}</div>}
                                             </>
                                           );
                                         })()}
@@ -32629,8 +32561,8 @@ function MealTreeView({ day, activeDate }) {
                                 ) : (
                                   <>
                                     <div className="text-[12px] text-stone-300">{libPending.length} of your Library {libPending.length === 1 ? 'recipe is' : 'recipes are'} kept whole for now.</div>
-                                    <button onClick={convertLibrary} data-meal-lib-convert-go className="mt-2 w-full bg-stone-800 text-amber-300 text-[12px] font-semibold rounded-md py-2 flex items-center justify-center gap-1.5">Make {libPending.length === 1 ? 'it' : 'them'} adjustable</button>
-                                    <div className="text-[12px] text-stone-500 mt-1.5 leading-relaxed">Uses one AI request per recipe to match its ingredients to your food table. Baked and one-pot dishes stay whole.{libBusy?.failed ? ` ${libBusy.failed} could not be read; tap to try again.` : ''}</div>
+                                    <button onClick={convertLibrary} data-meal-lib-convert-go className="mt-2 w-full bg-stone-800 text-amber-300 text-[12px] font-semibold rounded-md py-2 flex items-center justify-center gap-1.5"><Sparkles size={12} /> Make {libPending.length === 1 ? 'it' : 'them'} adjustable</button>
+                                    <div className="text-[10px] text-stone-600 mt-1.5 leading-relaxed">Uses one AI request per recipe to match its ingredients to your food table. Baked and one-pot dishes stay whole.{libBusy?.failed ? ` ${libBusy.failed} could not be read; tap to try again.` : ''}</div>
                                   </>
                                 )}
                               </div>
@@ -32650,10 +32582,10 @@ function MealTreeView({ day, activeDate }) {
       {(() => {
         const n = slotList.length - MEAL_SLOTS.length; const last = slotList[slotList.length - 1];
         return (
-          <div className="flex items-center gap-3 pl-3 pt-3 mb-4 border-t border-stone-800/70" data-meal-extra-snacks={n}>
-            {n < MEAL_EXTRA_SLOTS.length && <button onClick={() => setExtraSnacks(n + 1)} data-meal-snack-add className="text-[14px] text-stone-200 flex items-center gap-1"><Plus size={12} /> Add a snack</button>}
+          <div className="flex items-center gap-3 pl-7 mb-4" data-meal-extra-snacks={n}>
+            {n < MEAL_EXTRA_SLOTS.length && <button onClick={() => setExtraSnacks(n + 1)} data-meal-snack-add className="text-[12px] text-amber-300 flex items-center gap-1"><Plus size={12} /> Add a snack</button>}
             {n > 0 && !mt.done?.[last] && <button onClick={() => setExtraSnacks(n - 1)} data-meal-snack-remove className="text-[12px] text-stone-400 underline underline-offset-2">Remove {MEAL_SLOT_LABELS[last].toLowerCase()}</button>}
-            {n > 0 && <span className="text-[12px] text-stone-500">The other meals shrink to make room.</span>}
+            {n > 0 && <span className="text-[11px] text-stone-600">The other meals shrink to make room.</span>}
           </div>
         );
       })()}
@@ -32662,22 +32594,22 @@ function MealTreeView({ day, activeDate }) {
         <input type="checkbox" className="mt-1" checked={stall} data-meal-stall onChange={async (e) => { setStall(e.target.checked); await saveSettings({ stall: e.target.checked }); setEdits({}); }} />
         <span>
           <span className="block text-sm text-stone-200">Stall rule: +150 kcal from carbs</span>
-          <span className="block text-[12px] text-stone-500">Turn on if the scale trend has not moved for 2 weeks. Applies to every day type.</span>
+          <span className="block text-[11px] text-stone-500">Turn on if the scale trend has not moved for 2 weeks. Applies to every day type.</span>
           {(() => {
             const c = mealStallCheck(weights, date);
-            if (!c.ready) return <span className="block text-[12px] text-stone-500 mt-1" data-meal-stall-note="wait">Trend check needs 4 weigh-ins spread over 10 days in the last 14 (you have {c.entries}).</span>;
+            if (!c.ready) return <span className="block text-[11px] text-stone-600 mt-1" data-meal-stall-note="wait">Trend check needs 4 weigh-ins spread over 10 days in the last 14 (you have {c.entries}).</span>;
             const rate = `${c.perWeek >= 0 ? '+' : ''}${c.perWeek.toFixed(2)} lb a week over the last 14 days`;
             // The rule adds food, so its advice only makes sense while gaining.
             if (phase !== 'bulk') return stall
-              ? <span className="block text-[12px] text-amber-300 mt-1" data-meal-stall-note="off">Your scale trend is {rate}. This rule adds food, which only suits gaining weight. Your phase in Settings is not a bulk, so it is worth turning this off.</span>
-              : <span className="block text-[12px] text-stone-500 mt-1" data-meal-stall-note="na">Your scale trend is {rate}. This rule adds food, so it only suits gaining weight. While you are losing or holding, leave it off; the weekly calorie check handles a stall.</span>;
-            if (c.stalled && !stall) return <span className="block text-[12px] text-amber-300 mt-1" data-meal-stall-note="on">Your scale trend is {rate}, under the 0.25 target. Worth turning this on.</span>;
-            if (!c.stalled && stall && c.perWeek > 0.5) return <span className="block text-[12px] text-amber-300 mt-1" data-meal-stall-note="off">Your scale trend is {rate}, above the 0.5 target. Worth turning this off.</span>;
-            return <span className="block text-[12px] text-stone-500 mt-1" data-meal-stall-note="ok">Your scale trend is {rate}. Target is 0.25 to 0.5.</span>;
+              ? <span className="block text-[11px] text-amber-300 mt-1" data-meal-stall-note="off">Your scale trend is {rate}. This rule adds food, which only suits gaining weight. Your phase in Settings is not a bulk, so it is worth turning this off.</span>
+              : <span className="block text-[11px] text-stone-500 mt-1" data-meal-stall-note="na">Your scale trend is {rate}. This rule adds food, so it only suits gaining weight. While you are losing or holding, leave it off; the weekly calorie check handles a stall.</span>;
+            if (c.stalled && !stall) return <span className="block text-[11px] text-amber-300 mt-1" data-meal-stall-note="on">Your scale trend is {rate}, under the 0.25 target. Worth turning this on.</span>;
+            if (!c.stalled && stall && c.perWeek > 0.5) return <span className="block text-[11px] text-amber-300 mt-1" data-meal-stall-note="off">Your scale trend is {rate}, above the 0.5 target. Worth turning this off.</span>;
+            return <span className="block text-[11px] text-stone-500 mt-1" data-meal-stall-note="ok">Your scale trend is {rate}. Target is 0.25 to 0.5.</span>;
           })()}
         </span>
       </label>
-      <div className="text-[12px] text-stone-500 leading-relaxed mb-2">Meals you log here also appear in the log below. A "check" badge marks foods whose numbers were typed from memory.</div>
+      <div className="text-[11px] text-stone-600 leading-relaxed mb-2">Meals you log here also appear in the log below. A "check" badge marks foods whose numbers were typed from memory.</div>
     </div>
   );
 }
@@ -34775,7 +34707,7 @@ function MacroSuggestionCard() {
   const diff = (a, b, unit) => (a === b ? <span className="text-stone-500">{a}{unit}</span> : <><span className="text-stone-500 line-through">{b}{unit}</span> <span className="text-amber-300">{a}{unit}</span></>);
   return (
     <div className="bg-amber-400/10 border border-amber-400/30 rounded-xl p-4 mb-4" data-macro-suggestion={sug.scanDate}>
-      <div className="text-[12px] text-amber-300 mono">New scan · suggested targets</div>
+      <div className="text-[11px] uppercase tracking-wider text-amber-300 mono">New scan · suggested targets</div>
       <div className="text-[13px] text-stone-200 mt-1.5 leading-snug">
         Your scan from {fmtDate(sug.scanDate)} shows {sug.leanNext} lb of lean mass, {sug.leanNext === sug.leanPrev ? 'the same as' : `${Math.abs(Math.round((sug.leanNext - sug.leanPrev) * 10) / 10)} lb ${sug.leanNext > sug.leanPrev ? 'more' : 'less'} than`} on {fmtDate(sug.prevDate)}.
       </div>
@@ -34796,9 +34728,9 @@ function MacroSuggestionCard() {
         <button onClick={() => finish(true)} data-macro-apply className="bg-amber-400 text-stone-950 font-semibold rounded-lg py-2.5 text-sm">Apply</button>
         <button onClick={() => finish(false)} data-macro-keep className="bg-stone-800 text-stone-200 rounded-lg py-2.5 text-sm">Keep current</button>
       </div>
-      <button onClick={() => setOpen(!open)} className="mono text-[12px] text-stone-400 underline underline-offset-2 mt-2.5">{open ? 'Hide how this is worked out' : 'How this is worked out'}</button>
+      <button onClick={() => setOpen(!open)} className="mono text-[11px] text-stone-400 underline underline-offset-2 mt-2.5">{open ? 'Hide how this is worked out' : 'How this is worked out'}</button>
       {open && (
-        <div className="text-[12px] text-stone-400 leading-snug mt-1.5" data-macro-how>
+        <div className="text-[11px] text-stone-400 leading-snug mt-1.5" data-macro-how>
           Protein keeps the ratio you eat now, about {sug.perLean} g per pound of lean mass, applied to the new lean mass and rounded to 5 g. Calories move by {sug.calShift > 0 ? '+' : ''}{sug.calShift}, the change in your estimated maintenance (BMR from lean mass × {REFEED_ACTIVITY}). Fat stays where it is and carbs take up what is left. This is a re-scaling of your own plan, not nutrition advice, and a single scan can be off by a pound or two of water.
         </div>
       )}
@@ -37189,14 +37121,14 @@ function MicroTrends({ entries, date, calTarget, bust = 0 }) {
   return (
     <div className="mt-3 bg-stone-900 border border-stone-800 rounded-xl overflow-hidden" data-micro-trends>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} data-micro-trends-toggle className="w-full flex items-center gap-2 px-4 py-3 text-left">
-        <TrendingUp size={15} className="text-stone-300 shrink-0" />
-        <span className="flex-1 min-w-0"><span className="block text-sm font-semibold text-stone-100">Micronutrient trends</span><span className="block text-[12px] text-stone-500" data-micro-trends-sub>{sub}</span></span>
-        <span className="text-[12px] text-stone-300 shrink-0">{open ? 'Hide' : 'Open'}</span>
+        <TrendingUp size={15} className="text-sky-300 shrink-0" />
+        <span className="flex-1 min-w-0"><span className="block text-sm font-semibold text-stone-100">Micronutrient trends</span><span className="block text-[11px] text-stone-500" data-micro-trends-sub>{sub}</span></span>
+        <span className="text-[12px] text-sky-300 shrink-0">{open ? 'Hide' : 'Open'}</span>
         <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div className="border-t border-stone-800 px-4 py-3 space-y-3">
-          <div className="text-[12px] text-stone-500 leading-snug">
+          <div className="text-[11px] text-stone-500 leading-snug">
             Averages over the last 14 days, counting only full days: at least {minKcal} kcal logged, mostly from food with nutrient data. {res.full} {res.full === 1 ? 'day counts' : 'days count'}. Low means under 75% of your target on average.
           </div>
           {res.full < res.need ? (
@@ -37206,11 +37138,11 @@ function MicroTrends({ entries, date, calTarget, bust = 0 }) {
               {lows.length === 0 && <div className="text-[13px] text-emerald-300" data-micro-trends-clear>Every target is averaging at least 75%. Nothing to fix.</div>}
               {picks.length > 0 && (
                 <div className="rounded-lg bg-stone-950 px-3 py-2.5" data-micro-picks>
-                  <div className="text-[12px] text-stone-500 mono mb-1.5">Eat more of (you already have these)</div>
+                  <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-1.5">Eat more of (you already have these)</div>
                   {picks.map((p) => (
                     <div key={p.name} className="py-1" data-micro-pick>
-                      <div className="flex items-baseline justify-between gap-2"><span className="text-[13px] text-stone-100 truncate">{p.name}</span><span className="mono text-[12px] text-stone-500 shrink-0">{Math.round(p.cal)} kcal · had {p.n}×</span></div>
-                      <div className="text-[12px] text-emerald-300/90">{p.helps.slice(0, 3).map((h) => `${MICRO_LABEL[h.key].label} ${pctTxt(h.share)}`).join(' · ')} of your target per serving</div>
+                      <div className="flex items-baseline justify-between gap-2"><span className="text-[13px] text-stone-100 truncate">{p.name}</span><span className="mono text-[11px] text-stone-500 shrink-0">{Math.round(p.cal)} kcal · had {p.n}×</span></div>
+                      <div className="text-[11px] text-emerald-300/90">{p.helps.slice(0, 3).map((h) => `${MICRO_LABEL[h.key].label} ${pctTxt(h.share)}`).join(' · ')} of your target per serving</div>
                     </div>
                   ))}
                 </div>
@@ -37222,8 +37154,8 @@ function MicroTrends({ entries, date, calTarget, bust = 0 }) {
                   <div key={s.key} data-micro-spot={s.key} data-micro-level={s.level}>
                     <button onClick={() => setOpenKey(isOpen ? null : s.key)} className="w-full text-left">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[13px] text-stone-100">{m.label}{s.supps.length > 0 && <span className="ml-1 text-[12px] text-stone-500">· supplement</span>}</span>
-                        <span className={`mono tabular text-[12px] ${over ? 'text-rose-300' : s.level === 'veryLow' ? 'text-rose-300' : 'text-stone-300'}`}>{pctTxt(s.pct)}{tt ? ` · ${tt}` : ''}</span>
+                        <span className="text-[13px] text-stone-100">{m.label}{s.supps.length > 0 && <span className="ml-1 text-[11px] text-stone-500">· supplement</span>}</span>
+                        <span className={`mono tabular text-[12px] ${over ? 'text-rose-300' : s.level === 'veryLow' ? 'text-rose-300' : 'text-sky-300'}`}>{pctTxt(s.pct)}{tt ? ` · ${tt}` : ''}</span>
                       </div>
                       <div className="flex items-end gap-0.5 h-6 mt-1" aria-label={`${m.label}, last 8 weeks`} data-micro-weeks>
                         {s.weeks.map((w, i) => (
@@ -37232,19 +37164,19 @@ function MicroTrends({ entries, date, calTarget, bust = 0 }) {
                           </span>
                         ))}
                       </div>
-                      <div className="text-[12px] text-stone-500 mt-0.5">8 weeks, oldest left · {amt(s.avg, m.unit)} a day vs {over ? 'a limit of' : 'a target of'} {amt(targets[s.key].rdv, m.unit)} · {over ? 'over' : 'under 75%'} on {s.daysUnder} of {s.days} days</div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">8 weeks, oldest left · {amt(s.avg, m.unit)} a day vs {over ? 'a limit of' : 'a target of'} {amt(targets[s.key].rdv, m.unit)} · {over ? 'over' : 'under 75%'} on {s.daysUnder} of {s.days} days</div>
                     </button>
                     {isOpen && (
                       <div className="mt-1.5 rounded-md bg-stone-950 px-2.5 py-2 space-y-1.5 text-[12px] leading-snug" data-micro-spot-detail>
                         {s.supps.length > 0 && <div className="text-stone-300">You take {s.supps.join(', ')}, which the food log doesn't see, so this is probably covered.</div>}
                         {over ? <div className="text-stone-300">Averaging {pctTxt(s.pct)} of the limit. Tap it in Micronutrients above to see which foods it comes from.</div> : (
                           <>
-                            {own.length > 0 && <div><span className="text-emerald-300/90 mono text-[12px] ">You already eat </span><span className="text-stone-300">{own.map((x) => `${x.f.name} (${pctTxt(x.share)} a serving)`).join(', ')}</span></div>}
+                            {own.length > 0 && <div><span className="text-emerald-300/90 mono text-[11px] uppercase tracking-wide">You already eat </span><span className="text-stone-300">{own.map((x) => `${x.f.name} (${pctTxt(x.share)} a serving)`).join(', ')}</span></div>}
                             {src && src.rows.length > 0 && (
                               <div data-micro-sources-nih>
-                                <span className="text-stone-300 mono text-[12px] ">Top sources </span>
+                                <span className="text-sky-300/90 mono text-[11px] uppercase tracking-wide">Top sources </span>
                                 <span className="text-stone-300">{src.rows.map((r) => `${r.food}, ${r.serving}: ${r.amount} ${r.unit}${r.fortified ? ' (fortified)' : ''}`).join(' · ')}</span>
-                                <a href={src.url} target="_blank" rel="noopener noreferrer" className="ml-1 text-stone-300 underline underline-offset-2">NIH fact sheet</a>
+                                <a href={src.url} target="_blank" rel="noopener noreferrer" className="ml-1 text-sky-300 underline underline-offset-2">NIH fact sheet</a>
                               </div>
                             )}
                             {MICRO_INFO[s.key]?.low && <div className="text-stone-400">Running low: {MICRO_INFO[s.key].low}</div>}
@@ -37256,10 +37188,10 @@ function MicroTrends({ entries, date, calTarget, bust = 0 }) {
                 );
               })}
               {res.spots.length > MICRO_TREND.show && (
-                <button onClick={() => setAll((v) => !v)} data-micro-trends-all className="text-[12px] text-stone-300 underline underline-offset-2">{all ? 'Show the top 5' : `Show all ${res.spots.length}`}</button>
+                <button onClick={() => setAll((v) => !v)} data-micro-trends-all className="text-[12px] text-sky-300 underline underline-offset-2">{all ? 'Show the top 5' : `Show all ${res.spots.length}`}</button>
               )}
-              <div className="text-[12px] text-stone-500">{res.ok} {res.ok === 1 ? 'target is' : 'targets are'} on track{res.over ? ` · ${res.over} over a limit` : ''}. Tap a row for what to eat.</div>
-              {res.noData.length > 0 && <div className="text-[12px] text-stone-500 leading-snug" data-micro-trends-nodata>Not enough data to judge: {res.noData.map((k) => MICRO_LABEL[k].label).join(', ')}. Your logged foods rarely report {res.noData.length === 1 ? 'it' : 'them'}.</div>}
+              <div className="text-[11px] text-stone-500">{res.ok} {res.ok === 1 ? 'target is' : 'targets are'} on track{res.over ? ` · ${res.over} over a limit` : ''}. Tap a row for what to eat.</div>
+              {res.noData.length > 0 && <div className="text-[11px] text-stone-600 leading-snug" data-micro-trends-nodata>Not enough data to judge: {res.noData.map((k) => MICRO_LABEL[k].label).join(', ')}. Your logged foods rarely report {res.noData.length === 1 ? 'it' : 'them'}.</div>}
             </>
           )}
         </div>
@@ -37324,18 +37256,18 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
     return (
       <div className="mt-1.5 mb-1 rounded-md bg-stone-950 px-2.5 py-2 space-y-1" data-micro-sources={m.key}>
         {rows.length === 0 ? (
-          <div className="text-[12px] text-stone-500">{personal ? 'None of the food logged this day supplied any.' : 'Nothing here supplied this.'}</div>
+          <div className="text-[11px] text-stone-500">{personal ? 'None of the food logged this day supplied any.' : 'Nothing here supplied this.'}</div>
         ) : rows.map((r, i) => (
           <div key={i} className="flex items-baseline justify-between gap-2">
             <span className="text-[12px] text-stone-300 truncate">{r.name}</span>
-            <span className="mono tabular text-[12px] text-stone-400 shrink-0">
+            <span className="mono tabular text-[11px] text-stone-400 shrink-0">
               {r.est ? '~' : ''}{fmtMicro(r.v)} {m.unit}
-              <span className="text-stone-500"> · {Math.round((r.v / total) * 100)}%</span>
+              <span className="text-stone-600"> · {Math.round((r.v / total) * 100)}%</span>
             </span>
           </div>
         ))}
         {missing > 0 && (
-          <div className="text-[12px] text-stone-500 leading-snug pt-0.5">
+          <div className="text-[11px] text-stone-600 leading-snug pt-0.5">
             {personal
               ? `${missing} logged ${missing === 1 ? 'item is' : 'items are'} still waiting for ${missing === 1 ? 'its' : 'their'} missing nutrients to be estimated, so this may be low.`
               : `${missing} logged ${missing === 1 ? 'item has' : 'items have'} no micronutrient data, so ${missing === 1 ? 'it is' : 'they are'} not counted here.`}
@@ -37393,9 +37325,9 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
             {notes.map((n, i) => (
               <div key={i} className="text-amber-200/90" data-micro-note>{n}</div>
             ))}
-            {info?.low && <div><span className="text-rose-300/90 mono text-[12px] ">Running low </span>{info.low}</div>}
-            {info?.enough && <div><span className="text-emerald-300/90 mono text-[12px] ">Getting enough </span>{info.enough}</div>}
-            {info?.note && <div><span className="text-stone-300 mono text-[12px] ">Worth knowing </span>{info.note}</div>}
+            {info?.low && <div><span className="text-rose-300/90 mono text-[11px] uppercase tracking-wide">Running low </span>{info.low}</div>}
+            {info?.enough && <div><span className="text-emerald-300/90 mono text-[11px] uppercase tracking-wide">Getting enough </span>{info.enough}</div>}
+            {info?.note && <div><span className="text-sky-300/90 mono text-[11px] uppercase tracking-wide">Worth knowing </span>{info.note}</div>}
           </div>
         )}
       </div>
@@ -37412,7 +37344,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
   const header = (label) => personal ? (
     <button onClick={() => setOpen((v) => !v)} aria-expanded={open} data-micro-toggle className="w-full flex items-center gap-2 px-4 py-3 text-left">
       <Activity size={15} className="text-emerald-300 shrink-0" />
-      <span className="flex-1 min-w-0"><span className="block text-sm font-semibold text-stone-100">{title}</span><span className="block text-[12px] text-stone-500">{glance ? `${glance.hit} of ${glance.total} targets hit today` : label}</span></span>
+      <span className="flex-1 min-w-0"><span className="block text-sm font-semibold text-stone-100">{title}</span><span className="block text-[11px] text-stone-500">{glance ? `${glance.hit} of ${glance.total} targets hit today` : label}</span></span>
       <span className="text-[12px] text-emerald-300 shrink-0">{open ? 'Hide' : 'See all'}</span>
       <ChevronDown size={14} className={`text-stone-500 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`} />
     </button>
@@ -37421,9 +37353,9 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
       onClick={() => setOpen((v) => !v)}
       className="w-full flex items-center justify-between px-3 py-2.5"
     >
-      <span className="text-[12px] text-stone-500 mono">{title}</span>
+      <span className="text-[11px] uppercase tracking-wider text-stone-500 mono">{title}</span>
       <span className="flex items-center gap-2">
-        <span className="mono text-[12px] text-stone-500">{label}</span>
+        <span className="mono text-[11px] uppercase tracking-wider text-stone-600">{label}</span>
         <ChevronDown size={13} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </span>
     </button>
@@ -37444,7 +37376,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
                 <div className="text-xs text-stone-400 leading-relaxed mt-2">
                   {filling ? 'Estimating micronutrients for what you logged… ' : ''}No micronutrient data for today yet. It gets attached when you log via Search, a barcode scan, an AI text/photo estimate, a recipe, or a saved food that has micronutrients.
                 </div>
-                <div className="mono text-[12px] text-stone-500 leading-snug mt-1.5">
+                <div className="mono text-[11px] text-stone-600 leading-snug mt-1.5">
                   Anything a food is missing is estimated automatically a moment after you log it.
                 </div>
               </>
@@ -37462,8 +37394,8 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
         <button onClick={() => setOpen(true)} className="w-full grid grid-cols-2 gap-x-4 gap-y-2 px-4 pb-3.5 text-left" data-micro-glance>
           {glance.low.map(({ m, pct }) => (
             <span key={m.key} className="block min-w-0">
-              <span className="flex items-baseline justify-between gap-1 text-[12px]"><span className="text-stone-300 truncate">{m.label}</span><span className="mono tabular text-[12px] text-stone-500 shrink-0">{Math.round(pct)}%</span></span>
-              <span className="block h-1.5 bg-stone-800 rounded-full overflow-hidden mt-0.5"><span className="block h-full rounded-full bg-stone-800" style={{ width: `${Math.max(2, pct)}%` }} /></span>
+              <span className="flex items-baseline justify-between gap-1 text-[12px]"><span className="text-stone-300 truncate">{m.label}</span><span className="mono tabular text-[11px] text-stone-500 shrink-0">{Math.round(pct)}%</span></span>
+              <span className="block h-1.5 bg-stone-950 rounded-full overflow-hidden mt-0.5"><span className="block h-full rounded-full bg-sky-400/70" style={{ width: `${Math.max(2, pct)}%` }} /></span>
             </span>
           ))}
         </button>
@@ -37473,25 +37405,25 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
           <div className="flex justify-end px-3 pt-2">
             <button
               onClick={() => setHideEmpty((v) => !v)}
-              className="text-[12px] mono text-stone-500 hover:text-stone-300"
+              className="text-[11px] mono text-stone-500 hover:text-stone-300"
             >
               {hideEmpty ? 'show all' : 'hide empty'}
             </button>
           </div>
           {entries && entries.length > 1 && (
-            <div className="px-3 pt-1 text-[12px] text-stone-500">Tap a nutrient to see which foods it came from.</div>
+            <div className="px-3 pt-1 text-[11px] text-stone-500">Tap a nutrient to see which foods it came from.</div>
           )}
           {personal && (
-            <div className="px-3 pt-1 text-[12px] text-stone-500 leading-snug" data-micro-fill-status>
+            <div className="px-3 pt-1 text-[11px] text-stone-500 leading-snug" data-micro-fill-status>
               {filling
                 ? <span className="text-amber-300"><Loader2 size={11} className="inline animate-spin mr-1" />Estimating the nutrients your foods are missing…</span>
                 : <>Tap any nutrient for where it came from, what it does, and notes for you. <span className="mono">~</span> marks a value that is partly an AI estimate.</>}
             </div>
           )}
           {personal && (
-            <div className="px-3 pt-1.5 text-[12px] text-stone-500 leading-snug" data-micro-basis>
+            <div className="px-3 pt-1.5 text-[11px] text-stone-500 leading-snug" data-micro-basis>
               {bodyComp ? (
-                <>Targets marked <span className="text-amber-400/70 mono">yours</span> are set for {Math.round(bodyComp.weight * 10) / 10} lb{bodyComp.lean ? ` (${Math.round(bodyComp.lean)} lb lean${bodyComp.leanEstimated ? ', estimated' : ''})` : ''} from your {bodyComp.source} on {fmtDate(bodyComp.date)} and {calTarget || goals.macros.lift.cal} cal. </>
+                <>Targets marked <span className="text-amber-400/70 mono uppercase">yours</span> are set for {Math.round(bodyComp.weight * 10) / 10} lb{bodyComp.lean ? ` (${Math.round(bodyComp.lean)} lb lean${bodyComp.leanEstimated ? ', estimated' : ''})` : ''} from your {bodyComp.source} on {fmtDate(bodyComp.date)} and {calTarget || goals.macros.lift.cal} cal. </>
               ) : (
                 <>Add a weigh-in or InBody scan and the amino acid targets will be set for your bodyweight. </>
               )}
@@ -37511,8 +37443,8 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
                 onClick={() => setOpenGroups((g) => ({ ...g, [grp.id]: !g[grp.id] }))}
                 className="w-full flex items-center justify-between px-3 py-2.5"
               >
-                <span className="text-[12px] mono text-stone-300">
-                  {grp.label} <span className="text-stone-500">{groupTracked}/{items.length}</span>
+                <span className="text-[12px] mono uppercase tracking-wider text-stone-300">
+                  {grp.label} <span className="text-stone-600">{groupTracked}/{items.length}</span>
                 </span>
                 <ChevronDown size={13} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
               </button>
@@ -37534,7 +37466,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
                             className="w-full flex items-baseline justify-between text-left py-1"
                           >
                             <span className="text-[12px] text-stone-300">{m.label}</span>
-                            <span className="mono tabular text-[12px] text-stone-400">{hasData ? `${estByKey[m.key] ? '~' : ''}${display}` : '0'} {m.unit}</span>
+                            <span className="mono tabular text-[11px] text-stone-400">{hasData ? `${estByKey[m.key] ? '~' : ''}${display}` : '0'} {m.unit}</span>
                           </button>
                           {openMicro === m.key && microDetail(m, val)}
                         </div>
@@ -37543,7 +37475,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
                     const pct = Math.min(100, (val / m.rdv) * 100);
                     const over = m.type === 'limit' && val > m.rdv;
                     const hit = m.type === 'target' && val >= m.rdv;
-                    const barColor = over ? 'bg-rose-400' : hit ? 'bg-emerald-400' : m.type === 'limit' ? 'bg-amber-400/70' : 'bg-stone-800';
+                    const barColor = over ? 'bg-rose-400' : hit ? 'bg-emerald-400' : m.type === 'limit' ? 'bg-amber-400/70' : 'bg-sky-400/70';
                     return (
                       <div key={m.key} className={hasData ? '' : 'opacity-40'}>
                         <button
@@ -37555,17 +37487,17 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
                         <div className="flex items-baseline justify-between mb-0.5">
                           <span className="text-[12px] text-stone-300">
                             {m.label}
-                            {m.type === 'limit' && <span className="text-stone-500 ml-1 text-[12px] mono">limit</span>}
-                            {m.personal && <span className="text-amber-400/70 ml-1 text-[12px] mono">yours</span>}
+                            {m.type === 'limit' && <span className="text-stone-600 ml-1 text-[11px] mono uppercase">limit</span>}
+                            {m.personal && <span className="text-amber-400/70 ml-1 text-[11px] mono uppercase">yours</span>}
                           </span>
-                          <span className="mono tabular text-[12px] text-stone-400">
-                            {hasData ? `${estByKey[m.key] ? '~' : ''}${display}` : '0'}<span className="text-stone-500"> / {m.rdv} {m.unit}</span>
+                          <span className="mono tabular text-[11px] text-stone-400">
+                            {hasData ? `${estByKey[m.key] ? '~' : ''}${display}` : '0'}<span className="text-stone-600"> / {m.rdv} {m.unit}</span>
                             {over && <span className="text-rose-300 ml-1">over</span>}
                             {hit && <span className="text-emerald-300 ml-1">✓</span>}
                           </span>
                         </div>
-                        <div className="h-1.5 bg-stone-800 rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full transition-[width] ${barColor}`} style={{ width: `${hasData ? Math.max(2, pct) : 0}%` }} />
+                        <div className="h-1.5 bg-stone-950 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${hasData ? Math.max(2, pct) : 0}%` }} />
                         </div>
                         </button>
                         {openMicro === m.key && microDetail(m, val)}
@@ -37577,7 +37509,7 @@ function MicronutrientPanel({ entries, title = 'Micronutrients', className = 'mt
             </div>
           );
         })}
-            <div className="text-[12px] mono text-stone-500 px-3 py-2 leading-snug">
+            <div className="text-[11px] mono text-stone-600 px-3 py-2 leading-snug">
               {footer || 'Measured values come from USDA entries and product labels. Anything a food was missing is estimated by AI from typical food composition and marked ~; treat those as approximate, the amino acids and carotenoids most of all.'} Targets and the notes under each nutrient are general nutrition information, not medical advice.
             </div>
           </div>
@@ -37919,7 +37851,7 @@ function useEatoutTargets() {
 }
 // A saved order as something Food can log. A price goes in as its cost.
 function eatoutItem(o) { return { id: `restaurantOrder:${o.id}`, name: `${o.name} (${o.restaurant})`, cal: o.cal, protein: o.protein, carbs: o.carbs, fat: o.fat, ...(o.micros ? { micros: o.micros } : {}), ...(o.price ? { costPerServing: o.price } : {}) }; }
-const EATOUT_TAG_CLS = { cut: 'bg-stone-800 text-stone-300', bulk: 'bg-emerald-400/15 text-emerald-300', both: 'bg-stone-800 text-stone-300', treat: 'bg-rose-400/15 text-rose-300' };
+const EATOUT_TAG_CLS = { cut: 'bg-sky-400/15 text-sky-300', bulk: 'bg-emerald-400/15 text-emerald-300', both: 'bg-sky-400/15 text-sky-300', treat: 'bg-rose-400/15 text-rose-300' };
 
 function EatoutForm({ start, targets, onDone, onCancel }) {
   const [d, setD] = useState({ restaurant: '', name: '', order: '', cal: '', protein: '', carbs: '', fat: '', price: '', notes: '', source: 'official', tagAuto: true, ...start });
@@ -37929,7 +37861,7 @@ function EatoutForm({ start, targets, onDone, onCancel }) {
   const fileRef = useRef(null);
   const set = (p) => setD((x) => ({ ...x, ...p }));
   const field = 'w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm text-stone-100';
-  const label = 'block text-[12px] text-stone-500 mb-1';
+  const label = 'block text-[11px] text-stone-500 mb-1';
   const take = (data, mode) => {
     if (data.note === 'not a meal' || !(data.cal > 0)) throw new Error('No order found in that. Name the restaurant and what you get.');
     setD((x) => ({ ...x, restaurant: x.restaurant || data.restaurant || '', name: x.name || data.name || '', order: x.order || (data.items || []).map((i) => i.name).join(', '), cal: data.cal, protein: data.protein, carbs: data.carbs, fat: data.fat, micros: cleanMicros(data.micros) || undefined, confidence: undefined, ...eatoutSource(data, mode) }));
@@ -37952,17 +37884,17 @@ function EatoutForm({ start, targets, onDone, onCancel }) {
       <label className="block"><span className={label}>Your exact order, with changes</span><textarea rows={3} value={d.order} onChange={(e) => set({ order: e.target.value })} placeholder="Chicken bowl, double chicken, light white rice, black beans, no cheese" data-eatout-field="order" className={field} /></label>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" data-eatout-file onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; photo(f); }} />
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={lookup} disabled={!!busy || !d.order.trim()} data-eatout-lookup className="rounded-lg bg-amber-400 text-stone-950 font-semibold py-2.5 text-[12px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy === 'text' ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Look up numbers</button>
+        <button onClick={lookup} disabled={!!busy || !d.order.trim()} data-eatout-lookup className="rounded-lg bg-sky-400 text-stone-950 font-semibold py-2.5 text-[12px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy === 'text' ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Look up numbers</button>
         <button onClick={() => fileRef.current?.click()} disabled={!!busy} data-eatout-photo className="rounded-lg border border-stone-700 text-stone-200 py-2.5 text-[12px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy === 'photo' ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />} Use a screenshot</button>
       </div>
-      <div className="text-[12px] text-stone-500 leading-snug">A screenshot can be the chain's nutrition calculator or a receipt. Or type the numbers in below.</div>
+      <div className="text-[11px] text-stone-500 leading-snug">A screenshot can be the chain's nutrition calculator or a receipt. Or type the numbers in below.</div>
       {err && <div className="text-[12px] text-rose-300 leading-snug" data-eatout-error>{err}</div>}
       <label className="block"><span className={label}>Short name</span><input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Double chicken bowl" data-eatout-field="name" className={field} /></label>
       <div className="grid grid-cols-4 gap-2">{[['cal', 'Calories'], ['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']].map(([k, l]) => <label key={k} className="block"><span className={label}>{l}</span><input type="number" inputMode="numeric" value={d[k]} onChange={(e) => set({ [k]: e.target.value })} data-eatout-field={k} className={`${field} mono px-2`} /></label>)}</div>
       <label className="block"><span className={label}>Where the numbers come from</span><select value={d.source} onChange={(e) => set({ source: e.target.value })} data-eatout-source className={field}><option value="official">The restaurant's published numbers</option><option value="label-photo">A screenshot or nutrition panel</option><option value="ai">AI estimate</option></select></label>
       {range && <div className="text-[12px] text-stone-300 leading-snug" data-eatout-range>AI estimate, {draft.confidence} confidence. Likely {range.cal[0]}–{range.cal[1]} kcal and {range.protein[0]}–{range.protein[1]} g protein.</div>}
-      {found?.note && <div className="text-[12px] text-stone-500">{found.note}</div>}
-      {found?.sources?.length > 0 && <div className="text-[12px] text-stone-500">From {found.sources.slice(0, 3).map((x, i) => <a key={i} href={x.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 mr-2">{x.host || 'source'}</a>)}</div>}
+      {found?.note && <div className="text-[11px] text-stone-500">{found.note}</div>}
+      {found?.sources?.length > 0 && <div className="text-[11px] text-stone-500">From {found.sources.slice(0, 3).map((x, i) => <a key={i} href={x.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 mr-2">{x.host || 'source'}</a>)}</div>}
       <div className="grid grid-cols-2 gap-2">
         <label className="block"><span className={label}>Tag</span><select value={d.tagAuto ? 'auto' : d.tag} onChange={(e) => set(e.target.value === 'auto' ? { tagAuto: true } : { tagAuto: false, tag: e.target.value })} data-eatout-tag-pick className={field}><option value="auto">Auto{draft.cal > 0 ? `: ${EATOUT_TAGS[eatoutAutoTag(draft, targets)]}` : ''}</option>{Object.entries(EATOUT_TAGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="block"><span className={label}>Price (optional)</span><input type="number" inputMode="decimal" value={d.price || ''} onChange={(e) => set({ price: e.target.value })} data-eatout-field="price" className={`${field} mono`} /></label>
@@ -37994,11 +37926,11 @@ function EatoutVersion({ order, kind, onReady, onCancel }) {
     <div data-eatout-version={kind}>
       <div className="flex items-center justify-between"><div className="text-[14px] font-semibold text-stone-100">Make a {kind} version</div><button onClick={onCancel} aria-label="Close" className="p-1 text-stone-500"><X size={16} /></button></div>
       <div className="text-[12px] text-stone-500 mt-0.5">{order.name}, {order.restaurant}. What changes?</div>
-      <div className="flex flex-wrap gap-1.5 mt-2.5">{EATOUT_MODS[kind].map((m) => { const on = mods.includes(m); return <button key={m} aria-pressed={on} onClick={() => setMods(on ? mods.filter((x) => x !== m) : [...mods, m])} data-eatout-mod={m} className={`text-[12px] rounded-full border px-3 py-1.5 ${on ? 'bg-stone-800 border-stone-400 text-stone-50' : 'border-stone-700 text-stone-300'}`}>{m}</button>; })}</div>
+      <div className="flex flex-wrap gap-1.5 mt-2.5">{EATOUT_MODS[kind].map((m) => { const on = mods.includes(m); return <button key={m} aria-pressed={on} onClick={() => setMods(on ? mods.filter((x) => x !== m) : [...mods, m])} data-eatout-mod={m} className={`text-[12px] rounded-full border px-3 py-1.5 ${on ? 'bg-sky-400/15 border-sky-400 text-sky-200' : 'border-stone-700 text-stone-300'}`}>{m}</button>; })}</div>
       <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Something else" className="mt-2.5 w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm" />
       {err && <div className="text-[12px] text-rose-300 mt-2">{err}</div>}
-      <button onClick={go} disabled={busy || !changes.length} data-eatout-version-go className="mt-3 w-full rounded-lg bg-amber-400 text-stone-950 font-semibold py-2.5 text-[13px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy && <Loader2 size={13} className="animate-spin" />} Work out the numbers</button>
-      <div className="text-[12px] text-stone-500 mt-1.5">You check them before anything is saved.</div>
+      <button onClick={go} disabled={busy || !changes.length} data-eatout-version-go className="mt-3 w-full rounded-lg bg-sky-400 text-stone-950 font-semibold py-2.5 text-[13px] disabled:opacity-40 flex items-center justify-center gap-1.5">{busy && <Loader2 size={13} className="animate-spin" />} Work out the numbers</button>
+      <div className="text-[11px] text-stone-500 mt-1.5">You check them before anything is saved.</div>
     </div>
   );
 }
@@ -38026,7 +37958,7 @@ function EatingOutPanel({ onLog, tree, date }) {
   const defSlot = tree ? mealClaimSitting(tree.done, Date.now()) || tree.next || 'none' : 'none';
   const pick = (o) => { setSel(sel === o.id ? null : o.id); setServings(1); setSlot(null); setDel(null); };
   const chip = (on) => `text-[12px] rounded-full border px-3 py-1.5 shrink-0 ${on ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-700 text-stone-300'}`;
-  if (!open) return <button onClick={() => setOpen(true)} data-eatout-open className="w-full flex items-center justify-center gap-2 h-11 mb-4 rounded-xl border border-stone-700 text-stone-200 text-[13px]"><UtensilsCrossed size={14} /> Eating out{orders.length ? ` · ${orders.length} order${orders.length === 1 ? '' : 's'}` : ''}</button>;
+  if (!open) return <button onClick={() => setOpen(true)} data-eatout-open className="w-full flex items-center justify-center gap-2 py-2.5 mb-4 -mt-2 rounded-lg border border-stone-700 text-stone-200 text-[13px]"><UtensilsCrossed size={14} /> Eating out{orders.length ? ` · ${orders.length} order${orders.length === 1 ? '' : 's'}` : ''}</button>;
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-eatout>
       {mode?.form ? <EatoutForm start={mode.form} targets={targets} onCancel={() => setMode(null)} onDone={(o) => { setMode(null); setSel(o.id); if (!eatoutShows(eatoutTag(o, targets), f)) setFilter('all'); }} />
@@ -38044,20 +37976,20 @@ function EatingOutPanel({ onLog, tree, date }) {
             {shown.map((o) => { const tag = eatoutTag(o, targets), isSel = sel === o.id, pair = o.pairId && orders.find((x) => x.id !== o.id && x.pairId === o.pairId), range = eatoutRange(o); return (
               <div key={o.id} className="rounded-lg bg-stone-800 px-3 py-2.5" data-eatout-order={o.id}>
                 <button onClick={() => pick(o)} aria-expanded={isSel} className="w-full text-left">
-                  <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block text-[14px] text-stone-100 leading-snug">{o.name}</span><span className="block text-[12px] text-stone-500">{o.restaurant}{o.price ? ` · $${o.price.toFixed(2)}` : ''}</span></span><span className={`text-[12px] rounded-full px-2 py-0.5 shrink-0 ${EATOUT_TAG_CLS[tag]}`} data-eatout-tag={tag}>{EATOUT_TAGS[tag]}</span></div>
+                  <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block text-[14px] text-stone-100 leading-snug">{o.name}</span><span className="block text-[11px] text-stone-500">{o.restaurant}{o.price ? ` · $${o.price.toFixed(2)}` : ''}</span></span><span className={`text-[11px] rounded-full px-2 py-0.5 shrink-0 ${EATOUT_TAG_CLS[tag]}`} data-eatout-tag={tag}>{EATOUT_TAGS[tag]}</span></div>
                   <div className="text-[12px] text-stone-400 mt-1" data-eatout-why>{eatoutWhy(o, targets)}{o.tagAuto ? '' : ' · your tag'}</div>
                 </button>
                 {isSel && <div className="mt-2 pt-2 border-t border-stone-700 space-y-2.5">
                   {o.order && <div className="text-[12px] text-stone-300 leading-snug">{o.order}</div>}
-                  <div className="text-[12px] text-stone-500">{o.carbs} g carbs · {o.fat} g fat · {o.source === 'official' ? 'published numbers' : o.source === 'label-photo' ? 'from a screenshot' : `AI estimate, ${o.confidence} confidence${range ? `, likely ${range.cal[0]}–${range.cal[1]} kcal` : ''}`}</div>
-                  {o.notes && <div className="text-[12px] text-stone-400">{o.notes}</div>}
+                  <div className="text-[11px] text-stone-500">{o.carbs} g carbs · {o.fat} g fat · {o.source === 'official' ? 'published numbers' : o.source === 'label-photo' ? 'from a screenshot' : `AI estimate, ${o.confidence} confidence${range ? `, likely ${range.cal[0]}–${range.cal[1]} kcal` : ''}`}</div>
+                  {o.notes && <div className="text-[11px] text-stone-400">{o.notes}</div>}
                   {tree && <label className="flex items-center gap-2 text-[12px] text-stone-400">Counts as<select value={slot || defSlot} onChange={(e) => setSlot(e.target.value)} data-eatout-slot className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-md px-2 py-1.5 text-[13px] text-stone-100">{tree.slots.map((sl) => <option key={sl} value={sl}>{MEAL_SLOT_LABELS[sl]}{sl === tree.next ? ' · next' : ''}</option>)}<option value="none">Not a meal</option></select></label>}
                   <div className="flex items-center gap-2">
                     <div className="flex items-center rounded-lg border border-stone-700"><button onClick={() => setServings(Math.max(0.5, servings - 0.5))} aria-label="Fewer servings" className="px-3 py-2"><Minus size={13} /></button><span className="mono text-[13px] w-8 text-center" data-eatout-servings>{servings}</span><button onClick={() => setServings(servings + 0.5)} aria-label="More servings" className="px-3 py-2"><Plus size={13} /></button></div>
                     <button onClick={() => { MEAL_PIN = tree ? ((slot || defSlot) === 'none' ? { date, none: true, at: Date.now() } : { date, slot: slot || defSlot, at: Date.now() }) : null; onLog([{ item: eatoutItem(o), servings }]); setLogged(o.id); setTimeout(() => setLogged(null), 1500); }} disabled={logged === o.id} data-eatout-log className={`flex-1 rounded-lg font-semibold py-2 text-[13px] text-stone-950 ${logged === o.id ? 'bg-emerald-400' : 'bg-amber-400'}`}>{logged === o.id ? 'Logged' : `Log this · ${Math.round(o.cal * servings)} kcal`}</button>
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-stone-400">
-                    {pair && <button onClick={() => { setFilter('all'); setSel(pair.id); setServings(1); }} data-eatout-pair className="underline underline-offset-2 text-stone-300">See {pair.name}</button>}
+                    {pair && <button onClick={() => { setFilter('all'); setSel(pair.id); setServings(1); }} data-eatout-pair className="underline underline-offset-2 text-sky-300">See {pair.name}</button>}
                     {tag !== 'bulk' && <button onClick={() => setMode({ version: 'bulk', order: o })} data-eatout-make="bulk" className="underline underline-offset-2">Make a bulk version</button>}
                     {tag !== 'cut' && <button onClick={() => setMode({ version: 'cut', order: o })} data-eatout-make="cut" className="underline underline-offset-2">Make a cut version</button>}
                     <button onClick={() => setMode({ form: o })} data-eatout-edit className="underline underline-offset-2">Edit</button>
@@ -38068,8 +38000,8 @@ function EatingOutPanel({ onLog, tree, date }) {
           </div>
           <button onClick={() => setMode({ form: place ? { restaurant: place } : {} })} data-eatout-add className="mt-3 w-full rounded-lg border border-amber-400/40 text-amber-300 font-semibold py-2.5 text-[13px]">Add an order</button>
         </>}
-        <button onClick={() => setRules(!rules)} aria-expanded={rules} className="mt-3 text-[12px] text-stone-500 underline underline-offset-2">How tags work</button>
-        {rules && <div className="text-[12px] text-stone-500 leading-snug mt-1.5" data-eatout-rules>These are this app's rules, not science. Cut: up to {Math.round(targets.cut * EATOUT_RULES.cutKcal)} kcal ({EATOUT_RULES.cutKcal * 100}% of a {targets.cut} kcal cut day), {EATOUT_RULES.protein} g protein or more, and at least {EATOUT_RULES.cutProteinShare * 100}% of its calories from protein. Bulk: at least {Math.round(targets.bulk * EATOUT_RULES.bulkKcal)} kcal ({EATOUT_RULES.bulkKcal * 100}% of a {targets.bulk} kcal bulk day), {EATOUT_RULES.protein} g protein or more, and at most {EATOUT_RULES.bulkFatShare * 100}% of its calories from fat. Cut + bulk: a cut order that reaches the bulk line with a side of up to {EATOUT_RULES.addOn} kcal. Treat: neither. {targets.phase === 'cut' ? 'The bulk day is' : targets.phase === 'bulk' ? 'The cut day is' : 'Both days are'} worked out from your maintenance, because your targets are set for {targets.phase === 'maintain' ? 'maintaining' : `a ${targets.phase}`}.</div>}
+        <button onClick={() => setRules(!rules)} aria-expanded={rules} className="mt-3 text-[11px] text-stone-500 underline underline-offset-2">How tags work</button>
+        {rules && <div className="text-[11px] text-stone-500 leading-snug mt-1.5" data-eatout-rules>These are this app's rules, not science. Cut: up to {Math.round(targets.cut * EATOUT_RULES.cutKcal)} kcal ({EATOUT_RULES.cutKcal * 100}% of a {targets.cut} kcal cut day), {EATOUT_RULES.protein} g protein or more, and at least {EATOUT_RULES.cutProteinShare * 100}% of its calories from protein. Bulk: at least {Math.round(targets.bulk * EATOUT_RULES.bulkKcal)} kcal ({EATOUT_RULES.bulkKcal * 100}% of a {targets.bulk} kcal bulk day), {EATOUT_RULES.protein} g protein or more, and at most {EATOUT_RULES.bulkFatShare * 100}% of its calories from fat. Cut + bulk: a cut order that reaches the bulk line with a side of up to {EATOUT_RULES.addOn} kcal. Treat: neither. {targets.phase === 'cut' ? 'The bulk day is' : targets.phase === 'bulk' ? 'The cut day is' : 'Both days are'} worked out from your maintenance, because your targets are set for {targets.phase === 'maintain' ? 'maintaining' : `a ${targets.phase}`}.</div>}
       </>}
     </div>
   );
@@ -38152,44 +38084,47 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
         <div className="flex-1 min-w-0">
           <div className="text-sm text-stone-100 truncate">{c.servings !== 1 ? label(c) : c.item.name}</div>
           <div className="text-[12px] mono tabular text-stone-400 truncate">+{Math.round(m.protein)}g protein · {Math.round(m.cal)} cal · {sourceNote(c)}</div>
-          {c.helps?.length > 0 && <div className="text-[12px] text-stone-300 truncate" data-gap-helps>Also helps {c.helps.slice(0, 2).join(', ').toLowerCase()}</div>}
+          {c.helps?.length > 0 && <div className="text-[11px] text-sky-300 truncate" data-gap-helps>Also helps {c.helps.slice(0, 2).join(', ').toLowerCase()}</div>}
         </div>
         {logBtn(c.key, [{ item: c.item, servings: c.servings }])}
       </div>
     );
   };
-  const heading = (text) => <div className="text-[12px] mono text-stone-500 mt-4 mb-2 first-letter:uppercase">{text}</div>;
+  const heading = (text) => <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mt-4 mb-2">{text}</div>;
   const empty = picks && picks.combos.length === 0 && picks.mine.length === 0 && picks.ideas.length === 0;
 
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl mb-3 overflow-hidden" data-macro-gap>
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} data-macro-gap-open={open ? 'open' : 'closed'} className="w-full min-h-12 px-4 flex items-center gap-3 text-left">
-        <span className="flex-1 text-[15px] text-stone-100">What should I eat?</span>
-        <span className="text-[13px] text-stone-400 truncate" data-macro-gap-title>{allHit ? 'Targets hit' : mealMode ? `For ${mealShortSlot(tree.next).toLowerCase()}` : 'For the rest of today'}</span>
-        <ChevronDown size={16} strokeWidth={1.75} className={`shrink-0 text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && <div className="px-4 pb-3">
+      <div className="px-4 pt-3 pb-3">
+        <div className="flex items-center gap-2 mb-2">
+          <Target size={14} className="text-amber-400 shrink-0" />
+          <span className="flex-1 text-[11px] uppercase tracking-wider mono text-stone-400" data-macro-gap-title>{mealMode ? `For ${MEAL_SLOT_LABELS[tree.next]}` : allHit ? 'Targets hit today' : 'Still to hit today'}</span>
+        </div>
         {nextW && (
-          <div className="ios-seg mb-3" data-macro-gap-scope>
-            <button onClick={() => setScope('meal')} data-macro-gap-scope-meal className={`ios-seg-item ${mealMode ? 'ios-seg-on text-stone-50' : 'text-stone-400'}`}>Next meal</button>
-            <button onClick={() => setScope('day')} data-macro-gap-scope-day className={`ios-seg-item ${!mealMode ? 'ios-seg-on text-stone-50' : 'text-stone-400'}`}>Rest of today</button>
+          <div className="grid grid-cols-2 gap-1.5 mb-2" data-macro-gap-scope>
+            <button onClick={() => setScope('meal')} data-macro-gap-scope-meal className={`text-[12px] rounded-md py-1.5 border ${mealMode ? 'border-sky-400/60 bg-sky-400/10 text-sky-200' : 'border-stone-700 text-stone-400'}`}>Next meal</button>
+            <button onClick={() => setScope('day')} data-macro-gap-scope-day className={`text-[12px] rounded-md py-1.5 border ${!mealMode ? 'border-sky-400/60 bg-sky-400/10 text-sky-200' : 'border-stone-700 text-stone-400'}`}>Rest of today</button>
           </div>
         )}
         <div className="grid grid-cols-4 gap-2" data-macro-left>
           {cells.map(([k, v, u]) => (
             <div key={k} className="rounded-lg bg-stone-950 px-2 py-1.5 text-center" data-macro-left-cell={k}>
-              <div className={`mono tabular text-[15px] font-semibold ${v < 0 ? 'text-rose-300' : v === 0 ? 'text-emerald-300' : 'text-stone-100'}`}>{v < 0 ? `+${-v}` : v}<span className="text-[12px] text-stone-500 font-normal">{u}</span></div>
-              <div className="text-[12px] text-stone-500">{v < 0 ? `${k} over` : k}</div>
+              <div className={`mono tabular text-[15px] font-semibold ${v < 0 ? 'text-rose-300' : v === 0 ? 'text-emerald-300' : 'text-stone-100'}`}>{v < 0 ? `+${-v}` : v}<span className="text-[11px] text-stone-500 font-normal">{u}</span></div>
+              <div className="text-[10px] text-stone-500">{v < 0 ? `${k} over` : k}</div>
             </div>
           ))}
         </div>
-        {!worthIt && <div className="text-[13px] text-stone-400 mt-3">Too little left to need ideas.</div>}
-      </div>}
-      {open && worthIt && (
+        {worthIt && (
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} data-macro-gap-open className="mt-2.5 w-full h-10 rounded-lg border border-amber-400/40 text-amber-300 text-[13px] font-semibold flex items-center justify-center gap-1.5">
+            {open ? 'Hide ideas' : 'What should I eat?'} <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+          </button>
+        )}
+      </div>
+      {open && (
         <div className="px-4 pb-4">
-          {mealMode && <div className="text-[12px] text-stone-500 leading-snug mb-2" data-macro-gap-meal-note>Sized for {MEAL_SLOT_LABELS[tree.next].toLowerCase()} from your meal plan. What you log here counts as it.</div>}
+          {mealMode && <div className="text-[11px] text-stone-500 leading-snug mb-2" data-macro-gap-meal-note>Sized for {MEAL_SLOT_LABELS[tree.next].toLowerCase()} from your meal plan. What you log here counts as it.</div>}
           <button role="checkbox" aria-checked={out} onClick={() => setOut(!out)} data-gap-eatout className="flex items-center gap-2 mb-2.5 py-1">
-            <span className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${out ? 'bg-amber-400 border-amber-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+            <span className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${out ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
             <span className="text-[13px] text-stone-200">I'm eating out</span>
           </button>
           {left.cal <= 0 && (
@@ -38200,7 +38135,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
               {!outOrders?.length ? <div className="text-xs text-stone-500">No saved orders yet. Add one with the Eating out button, under Add food.</div>
                 : eatoutRank(outOrders, left).slice(0, 5).map((o) => (
                   <div key={o.id} className="flex items-center gap-3 bg-stone-800 rounded-lg px-3 py-2.5" data-gap-eatout-order={o.id}>
-                    <div className="flex-1 min-w-0"><div className="text-sm text-stone-100 truncate">{o.name}</div><div className="text-[12px] text-stone-500 truncate">{o.restaurant}</div><div className="text-[12px] mono text-stone-400">{o.protein}g protein · {o.cal} cal</div><div className="text-[12px] text-emerald-300">{verdict(o)}</div></div>
+                    <div className="flex-1 min-w-0"><div className="text-sm text-stone-100 truncate">{o.name}</div><div className="text-[11px] text-stone-500 truncate">{o.restaurant}</div><div className="text-[12px] mono text-stone-400">{o.protein}g protein · {o.cal} cal</div><div className="text-[12px] text-emerald-300">{verdict(o)}</div></div>
                     {logBtn(`eo-${o.id}`, [{ item: eatoutItem(o), servings: 1 }])}
                   </div>))}
             </div>
@@ -38219,7 +38154,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
                         {c.parts.map((pt, i) => (
                           <div key={pt.key} className="text-sm text-stone-100 leading-snug">
                             {i > 0 && <span className="text-amber-400">+ </span>}{label(pt)}
-                            {pt.kind === 'idea' && <span className="text-[12px] mono text-stone-500"> · {pt.inPantry ? 'in your pantry' : 'check you have it'}</span>}
+                            {pt.kind === 'idea' && <span className="text-[11px] mono text-stone-500"> · {pt.inPantry ? 'in your pantry' : 'check you have it'}</span>}
                           </div>
                         ))}
                       </div>
@@ -38229,7 +38164,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
                       +{Math.round(c.have.protein)}g protein · {Math.round(c.have.carbs)}g carbs · {Math.round(c.have.fat)}g fat · {Math.round(c.have.cal)} cal
                     </div>
                     <div className="text-[12px] text-emerald-300 mt-0.5">{verdict(c.have)}</div>
-                    {(() => { const h = [...new Set(c.parts.flatMap((pt) => pt.helps || []))]; return h.length > 0 ? <div className="text-[12px] text-stone-300 mt-0.5" data-gap-helps>Also helps {h.slice(0, 3).join(', ').toLowerCase()}</div> : null; })()}
+                    {(() => { const h = [...new Set(c.parts.flatMap((pt) => pt.helps || []))]; return h.length > 0 ? <div className="text-[11px] text-sky-300 mt-0.5" data-gap-helps>Also helps {h.slice(0, 3).join(', ').toLowerCase()}</div> : null; })()}
                   </div>
                 ))}
               </div>
@@ -38239,7 +38174,7 @@ function MacroGapCard({ totals, targets, foods, meals, onLog, tree = null }) {
               <div className="space-y-2">{picks.ideas.map(row)}</div>
             </>
           )}
-          <div className="text-[12px] mono text-stone-500 mt-3 leading-snug">
+          <div className="text-[11px] mono text-stone-600 mt-3 leading-snug">
             Your own foods use the portion you last logged or saved. "In your pantry" comes from your receipts; anything else, check before you count on it.
           </div>
         </div>
@@ -38410,7 +38345,7 @@ function StepsBaselineAsk({ ask, avg, baseline, onUse, onKeep, onLater }) {
   if (avg.ready ? !stepsAverageDiffers(avg, baseline) : ask.quiet) return null;
   const n = (v) => Math.round(v).toLocaleString('en-US');
   return (
-    <div className="bg-stone-900 border border-stone-600 rounded-xl p-4 mb-3" data-steps-base-ask={avg.ready ? 'ready' : 'wait'}>
+    <div className="bg-stone-900 border border-sky-400/40 rounded-xl p-4 mb-3" data-steps-base-ask={avg.ready ? 'ready' : 'wait'}>
       <div className="text-[14px] text-stone-100 font-semibold leading-snug">Update your step baseline too?</div>
       <div className="text-[12px] text-stone-400 mt-1 leading-snug">Your new calories come from your real weight trend, which already includes your walking. {avg.ready
         ? <>Your baseline is {n(baseline)} steps, but you average {n(avg.steps)} over {avg.days} logged days. {avg.steps > baseline ? 'Leaving it would count the difference twice.' : 'Leaving it would take off calories you never had.'}</>
@@ -38418,7 +38353,7 @@ function StepsBaselineAsk({ ask, avg, baseline, onUse, onKeep, onLater }) {
       <div className="flex gap-2 mt-3">
         {avg.ready ? <>
           <button onClick={onKeep} data-steps-base-keep className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Keep {n(baseline)}</button>
-          <button onClick={() => onUse(avg.steps)} data-steps-base-use className="flex-[2] bg-amber-400 text-stone-950 font-semibold rounded-md py-2 text-[12px]">Use {n(avg.steps)}</button>
+          <button onClick={() => onUse(avg.steps)} data-steps-base-use className="flex-[2] bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[12px]">Use {n(avg.steps)}</button>
         </> : <button onClick={onLater} data-steps-base-later className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Got it</button>}
       </div>
     </div>
@@ -38454,15 +38389,15 @@ function CalorieCheckCard({ bmr, onAccepted }) {
   const goalText = r.goal.maintain ? 'hold your weight (you are in Maintain)' : `lose ${r.goal.min}–${r.goal.max} lb a week (Settings), so it aims for the middle: ${r.goal.used} lb`;
   const days = ['lift', 'cardio', 'rest'].filter((t) => goals.macros?.[t] && s?.macros?.[t]);
   return (
-    <div className="bg-stone-900 border border-stone-600 rounded-xl p-4 mb-3" data-cal-check={s ? 'suggest' : 'ok'}>
-      <div className="text-[12px] text-stone-300 mono mb-1">Weekly calorie check</div>
+    <div className="bg-stone-900 border border-sky-400/40 rounded-xl p-4 mb-3" data-cal-check={s ? 'suggest' : 'ok'}>
+      <div className="text-[11px] uppercase tracking-wider text-sky-300 mono mb-1">Weekly calorie check</div>
       <div className="text-[14px] text-stone-100 font-semibold leading-snug">
         {s ? `Suggest ${sign(s.delta)} cal a day on every day type` : 'You are on track. No change this week.'}
       </div>
       <div className="text-[12px] text-stone-400 mt-1 leading-snug">
         {r.trend.perWeek === 0 ? 'Your weight is holding steady' : `You are ${trendWord} ${lb(r.trend.perWeek)} a week`}{s ? `; your goal is ${r.goal.maintain ? 'to hold steady' : `about ${lb(r.goal.used)} a week`}.` : ', close to your goal.'}
       </div>
-      <button onClick={() => setOpen(!open)} data-cal-check-why className="mt-2 text-[12px] text-stone-300 flex items-center gap-1">
+      <button onClick={() => setOpen(!open)} data-cal-check-why className="mt-2 text-[12px] text-sky-300 flex items-center gap-1">
         <ChevronDown size={13} className={open ? 'rotate-180' : ''} /> {open ? 'Hide the math' : 'Show exactly why'}
       </button>
       {open && (
@@ -38490,7 +38425,7 @@ function CalorieCheckCard({ bmr, onAccepted }) {
         {s ? (
           <>
             <button onClick={() => finish(false)} data-cal-check-skip className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Not this week</button>
-            <button onClick={() => finish(true)} data-cal-check-accept className="flex-[2] bg-amber-400 text-stone-950 font-semibold rounded-md py-2 text-[12px]">Accept {sign(s.delta)} cal</button>
+            <button onClick={() => finish(true)} data-cal-check-accept className="flex-[2] bg-sky-400 text-stone-950 font-semibold rounded-md py-2 text-[12px]">Accept {sign(s.delta)} cal</button>
           </>
         ) : (
           <button onClick={() => finish(false)} data-cal-check-ok className="flex-1 bg-stone-800 text-stone-300 rounded-md py-2 text-[12px]">Got it</button>
@@ -39168,38 +39103,76 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     <div>
       {/* Date navigation — mirrors TodayView so past nutrition is reachable from here */}
       {setActiveDate && (
-        <div className="mb-4" data-food-head>
-        <div className="flex items-center gap-1">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <span className="display text-[20px] leading-7 text-stone-50 truncate">{DAY_WEEKDAYS[(new Date(`${dateForKey}T12:00:00`).getDay() + 6) % 7]}, {fmtDate(dateForKey)}</span>
-              {!isToday && <button onClick={() => setActiveDate(today())} className="text-[13px] text-stone-200 underline underline-offset-2 shrink-0">Today</button>}
-            </div>
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            onClick={() => setActiveDate(addDays(dateForKey, -1))}
+            className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700"
+            aria-label="Previous day"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <div className="flex-1 bg-stone-900 border border-stone-800 rounded-md px-3 py-1.5 flex items-center justify-center gap-2">
+            <CalendarDays size={13} className="text-stone-500" />
+            <span className="text-xs mono text-stone-200">{isToday ? 'Today' : fmtDateLong(dateForKey)}</span>
           </div>
-          {onBrowse && <button onClick={onBrowse} data-food-browse className="h-11 px-2 text-[14px] text-stone-200 flex items-center gap-1.5 shrink-0"><BookMarked size={16} strokeWidth={1.75} className="text-stone-400" /> Browse</button>}
-          <button onClick={() => setActiveDate(addDays(dateForKey, -1))} aria-label="Previous day" className="w-9 h-11 flex items-center justify-center text-stone-400 shrink-0"><ChevronLeft size={20} strokeWidth={1.75} /></button>
-          <button onClick={() => setActiveDate(addDays(dateForKey, 1))} disabled={isFuture(addDays(dateForKey, 1))} aria-label="Next day" className="w-9 h-11 -mr-2 flex items-center justify-center text-stone-400 shrink-0 disabled:opacity-30"><ChevronRight size={20} strokeWidth={1.75} /></button>
-        </div>
-            <div className="text-[13px] text-stone-400 -mt-1.5">
-              {session.type === 'lift' ? 'Lift day' : session.type === 'cardio' ? 'Cardio day' : 'Rest day'}
-              {refeed.active && <span className="text-stone-200" data-refeed-label> · Refeed day</span>}
-              {targets.fromSteps ? <span data-steps-label> · {targets.fromSteps > 0 ? '+' : '−'}{Math.abs(targets.fromSteps)} kcal from steps</span> : null}
-            </div>
-        </div>
-      )}
-      {refeed.active && (
-        <div className="text-[13px] text-stone-400 -mt-2 mb-3 leading-snug" data-refeed-note>
-          {refeed.applied
-            ? `Calories are at about maintenance (${refeed.maintenance.cal}${refeed.maintenance.source === 'estimate' ? ', a rough estimate' : ''}). The extra goes to carbs; protein and fat are unchanged.`
-            : refeed.maintenance
-              ? 'Your normal target for today is already at or above maintenance, so nothing changes.'
-              : "Maintenance can't be worked out yet (log a weight with a body fat %), so today keeps its normal targets."}
+          <button
+            onClick={() => setActiveDate(addDays(dateForKey, 1))}
+            disabled={isFuture(addDays(dateForKey, 1))}
+            className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700 disabled:opacity-30 disabled:cursor-not-allowed"
+            aria-label="Next day"
+          >
+            <ChevronRight size={16} />
+          </button>
+          {!isToday && (
+            <button
+              onClick={() => setActiveDate(today())}
+              className="bg-stone-900 border border-stone-800 rounded-md px-2.5 py-1.5 text-[11px] mono text-amber-400 hover:border-amber-400/50"
+            >
+              Today
+            </button>
+          )}
+          {onBrowse && (
+            <button onClick={onBrowse} data-food-browse className="bg-stone-900 border border-stone-800 rounded-md px-2.5 py-1.5 text-[12px] text-stone-200 flex items-center gap-1.5 hover:border-stone-700">
+              <BookMarked size={13} className="text-amber-400" /> Browse
+            </button>
+          )}
         </div>
       )}
 
       {isToday && <CalorieCheckCard bmr={bmrFloor} onAccepted={() => { saveBaseAsk({ at: today() }); if (cardioIncl === false) saveCardioIncl(null); }} />}
       {isToday && <StepsBaselineAsk ask={baseAsk} avg={stepsAvg} baseline={Number(stepsBase) || 0} onUse={(n) => { saveStepsBase(n); saveBaseAsk(null); }} onKeep={() => saveBaseAsk(null)} onLater={() => saveBaseAsk({ ...baseAsk, quiet: true })} />}
-      <FoodTotals totals={totals} targets={targets} entries={entries} tree={treeNow} bmr={bmrFloor} finished={dateForKey < today()} />
+      <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3" data-tour="food-totals">
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
+          {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
+          {refeed.active && <span className="text-amber-400" data-refeed-label> · Refeed day</span>}
+          {targets.fromSteps ? <span className={targets.fromSteps > 0 ? 'text-emerald-300' : 'text-amber-300'} data-steps-label> · {targets.fromSteps > 0 ? '+' : '−'}{Math.abs(targets.fromSteps)} kcal from steps</span> : null}
+        </div>
+        {refeed.active && (
+          <div className="text-[11px] text-stone-500 -mt-1 mb-3 leading-relaxed" data-refeed-note>
+            {refeed.applied
+              ? `Calories are at about maintenance (${refeed.maintenance.cal}${refeed.maintenance.source === 'estimate' ? ', a rough estimate' : ''}). The extra goes to carbs; protein and fat are unchanged.`
+              : refeed.maintenance
+                ? 'Your normal target for today is already at or above maintenance, so nothing changes.'
+                : "Maintenance can't be worked out yet (log a weight with a body fat %), so today keeps its normal targets."}
+          </div>
+        )}
+        <div className="grid grid-cols-4 gap-3">
+          <MacroRing label="Cal" current={totals.cal} target={targets.cal} color="rgb(var(--accent))" />
+          <MacroRing label="Protein" current={totals.protein} target={targets.protein} color="#30D158" unit="g" />
+          <MacroRing label="Carbs" current={totals.carbs} target={targets.carbs} color="#0A84FF" unit="g" />
+          <MacroRing label="Fat" current={totals.fat} target={targets.fat} color="#FF375F" unit="g" />
+        </div>
+        <div className="mt-4 pt-4 border-t border-stone-800 flex items-center justify-between text-[12px] mono text-stone-500">
+          {bmrFloor ? (
+            <>
+              <span>FLOOR: {bmrFloor.toLocaleString()} KCAL (BMR)</span>
+              {(() => { const f = bmrFloorStatus(totals.cal, bmrFloor, dateForKey < today()); return <span className={f.kind === 'below' ? 'text-rose-400' : 'text-stone-500'} data-bmr-floor={f.kind}>{f.text}</span>; })()}
+            </>
+          ) : (
+            <span>BMR floor shows once you log a weight with body fat %</span>
+          )}
+        </div>
+      </div>
 
       <MacroSuggestionCard />
       {isToday && (
@@ -39224,7 +39197,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       {!addOpen && addTo && addTo !== 'none' && (
         <div className="flex items-center justify-between gap-2 bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2 mb-2" data-add-to={addTo}>
           <span className="text-[13px] text-stone-100">Logging to <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[addTo]}</span> in Meals</span>
-          <button onClick={cancelAddTo} data-add-to-cancel className="text-[12px] mono text-stone-400 underline underline-offset-2 shrink-0">Cancel</button>
+          <button onClick={cancelAddTo} data-add-to-cancel className="text-[11px] mono text-stone-400 underline underline-offset-2 shrink-0">Cancel</button>
         </div>
       )}
       {/* Add food — one entry point for every logging method. */}
@@ -39232,7 +39205,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         <button
           onClick={() => { setAddOpen(true); setAddTab('saved'); }}
           data-tour="food-add"
-          className="w-full flex items-center justify-center gap-2 h-12 mb-2 rounded-xl bg-amber-400 text-stone-950 text-[15px]"
+          className="w-full flex items-center justify-center gap-2 py-3 mb-4 rounded-lg bg-amber-400 text-stone-950 font-semibold mono text-xs hover:bg-amber-300"
         >
           <Plus size={16} /> Add food
         </button>
@@ -39285,11 +39258,10 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             </button>
             <button
               onClick={() => { setAddTab(addTab === 'custom' ? 'saved' : 'custom'); setExpandedItem(null); }}
-              className={`shrink-0 p-2.5 rounded-lg border ${addTab === 'custom' ? 'bg-stone-700 border-stone-600 text-stone-50' : 'bg-stone-800 border-stone-700 text-stone-300 hover:bg-stone-700'}`}
+              className={`shrink-0 p-2.5 rounded-lg border ${addTab === 'custom' ? 'bg-amber-400/10 border-amber-400 text-amber-400' : 'bg-stone-800 border-stone-700 text-sky-400 hover:bg-stone-700'}`}
               aria-label="Estimate with AI or enter it yourself" title="Estimate with AI or enter it yourself"
             >
-              <Pencil size={16} strokeWidth={1.75} />
-
+              <Sparkles size={15} />
             </button>
             <button onClick={() => { cancelAddTo(); closeAdd(); }} className="shrink-0 p-2 text-stone-500 hover:text-stone-300" aria-label="Close">
               <X size={16} />
@@ -39302,7 +39274,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
               <div>
                 {(missingMicros.length > 0 || savedMicro) && (
                   <div className="flex items-center justify-between gap-2 mb-2 bg-stone-950/60 border border-stone-800 rounded px-2.5 py-1.5">
-                    <span className="mono text-[12px] text-stone-400 leading-snug">
+                    <span className="mono text-[11px] text-stone-400 leading-snug">
                       {savedMicro?.total
                         ? `Estimating micronutrients… ${savedMicro.done}/${savedMicro.total}`
                         : savedMicro?.error
@@ -39310,7 +39282,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                           : `${missingMicros.length} saved ${missingMicros.length === 1 ? 'item is' : 'items are'} missing some nutrients`}
                     </span>
                     {!savedMicro?.total && missingMicros.length > 0 && (
-                      <button onClick={fillSavedMicros} className="shrink-0 flex items-center gap-1 text-[12px] mono text-amber-400 hover:text-amber-300">
+                      <button onClick={fillSavedMicros} className="shrink-0 flex items-center gap-1 text-[11px] mono text-amber-400 hover:text-amber-300">
                         <RefreshCw size={11} /> Fill micronutrients
                       </button>
                     )}
@@ -39389,23 +39361,23 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0 flex-1">
                                   <div className="text-sm text-stone-200 truncate flex items-center gap-2">
-                                    <span className={`text-[12px] mono px-1 py-0.5 rounded shrink-0 ${
+                                    <span className={`text-[8px] mono uppercase tracking-wider px-1 py-0.5 rounded shrink-0 ${
                                       item._type === 'log' ? 'text-emerald-400/80 bg-emerald-400/10 border border-emerald-400/20'
                                         : item._type === 'db' ? 'text-stone-400 bg-stone-400/10 border border-stone-400/20'
-                                        : isFood ? 'text-stone-300 bg-stone-900 border border-stone-800' : 'text-amber-400/80 bg-amber-400/10 border border-amber-400/20'
+                                        : isFood ? 'text-sky-400/80 bg-sky-400/10 border border-sky-400/20' : 'text-amber-400/80 bg-amber-400/10 border border-amber-400/20'
                                     }`}>
                                       {item._type === 'log' ? 'Logged' : item._type === 'db' ? 'Common' : isFood ? 'Food' : 'Meal'}
                                     </span>
                                     {item.name}
                                     {item.mode === 'prepped' && item.servingsRemaining > 0 && (
-                                      <span className="text-[12px] mono px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-400 bg-amber-400/10 shrink-0">
+                                      <span className="text-[11px] mono uppercase tracking-wider px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-400 bg-amber-400/10 shrink-0">
                                         {item.servingsRemaining}/{item.totalServings} left
                                       </span>
                                     )}
                                   </div>
                                   <div className="text-[12px] mono text-stone-500 tabular mt-0.5">
                                     {item.cal} cal · {item.protein}p · {item.carbs}c · {item.fat}f
-                                    {item.serving && <span className="ml-2 text-stone-500">· {item.serving}</span>}
+                                    {item.serving && <span className="ml-2 text-stone-600">· {item.serving}</span>}
                                     {item.mode === 'prepped' && item.costPerServing > 0 && (
                                       <span className="ml-2 text-emerald-400/70">· {fmtMoney(item.costPerServing)}/ea</span>
                                     )}
@@ -39413,7 +39385,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                 </div>
                                 {isExpanded
                                   ? <X size={14} className="text-stone-500 mt-1 flex-shrink-0" />
-                                  : <Plus size={14} className="text-stone-500 group-hover:text-amber-400 mt-1 flex-shrink-0" />}
+                                  : <Plus size={14} className="text-stone-600 group-hover:text-amber-400 mt-1 flex-shrink-0" />}
                               </div>
                             </button>
                             {(item._type === 'food' || item._type === 'meal') && (
@@ -39422,13 +39394,13 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                               className={`px-2.5 flex items-center justify-center border-l border-stone-800 transition-colors ${
                                 confirmDeleteId === item.id
                                   ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
-                                  : 'text-stone-500 hover:text-rose-400 hover:bg-stone-900'
+                                  : 'text-stone-600 hover:text-rose-400 hover:bg-stone-900'
                               }`}
                               aria-label={confirmDeleteId === item.id ? 'Tap again to confirm delete' : 'Delete'}
                               title={confirmDeleteId === item.id ? 'Tap again to confirm delete' : `Delete this ${isFood ? 'food' : 'meal'}`}
                             >
                               {confirmDeleteId === item.id ? (
-                                <span className="text-[12px] mono font-semibold">Sure?</span>
+                                <span className="text-[11px] mono uppercase tracking-wider font-semibold">Sure?</span>
                               ) : (
                                 <Trash2 size={13} />
                               )}
@@ -39439,7 +39411,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                             <div className="border-t border-stone-800 px-3 py-3 bg-stone-950/80">
                               {availableUnits.length > 1 && (
                                 <>
-                                  <div className="text-[12px] mono text-stone-500 mb-1.5">Measure by</div>
+                                  <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mb-1.5">Measure by</div>
                                   <div className="flex gap-1.5 mb-3">
                                     {availableUnits.map((u) => (
                                       <button
@@ -39452,9 +39424,9 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                             : '1';
                                           setAmountInput((prev) => ({ ...prev, [item.id]: nextAmt }));
                                         }}
-                                        className={`flex-1 py-1.5 rounded text-[12px] mono border ${
+                                        className={`flex-1 py-1.5 rounded text-[11px] mono border ${
                                           currentUnit === u.key
-                                            ? 'bg-stone-700 border-stone-600 text-stone-50'
+                                            ? 'bg-amber-400/10 border-amber-400 text-amber-400'
                                             : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
                                         }`}
                                       >
@@ -39465,7 +39437,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                 </>
                               )}
 
-                              <div className="text-[12px] mono text-stone-500 mb-1.5">
+                              <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mb-1.5">
                                 {currentUnit === 'serving' ? 'Servings' : currentUnit === 'g' ? 'Grams' : currentUnit === 'oz' ? 'Ounces' : `${currentUnit.charAt(0).toUpperCase()}${currentUnit.slice(1)}s`}
                               </div>
                               <div className="flex items-center gap-1.5 mb-3">
@@ -39475,7 +39447,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                     onClick={() => setAmountInput((prev) => ({ ...prev, [item.id]: String(v) }))}
                                     className={`flex-1 py-1.5 rounded text-xs mono tabular border ${
                                       parseFloat(amountStr) === v
-                                        ? 'bg-stone-700 border-stone-600 text-stone-50'
+                                        ? 'bg-amber-400/10 border-amber-400 text-amber-400'
                                         : 'bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700'
                                     }`}
                                   >
@@ -39534,7 +39506,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                     <Edit3 size={13} className="text-rose-400" /> Enter it yourself
                   </button>
                 </div>
-                <div className="mono text-[12px] text-stone-500 mt-2 leading-snug">
+                <div className="mono text-[11px] text-stone-600 mt-2 leading-snug">
                   Your saved and logged foods show first. Online results (USDA / Open Food Facts) are saved to your Library when you log them.
                 </div>
               </div>
@@ -39543,7 +39515,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             {/* ── CUSTOM: AI estimate + manual macro entry ──────────────────── */}
             {addTab === 'custom' && (
               <div>
-                <button onClick={() => setAddTab('saved')} className="mono text-[12px] text-stone-500 hover:text-stone-300 mb-2 flex items-center gap-1">
+                <button onClick={() => setAddTab('saved')} className="mono text-[11px] text-stone-500 hover:text-stone-300 mb-2 flex items-center gap-1">
                   <ChevronLeft size={12} /> Back to search
                 </button>
                 <input
@@ -39554,7 +39526,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                   onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleAfterPhoto(f); }}
                 />
                 <div className="bg-stone-950/60 border border-stone-800 rounded-lg p-2.5 mb-3">
-                  <div className="text-[12px] mono text-stone-500 mb-2">Estimate with AI</div>
+                  <div className="text-[11px] uppercase tracking-wider mono text-stone-500 mb-2">Estimate with AI</div>
                   {estimateMode === 'working' ? (
                     <div className="flex items-center gap-2 py-1.5 text-stone-400">
                       <Loader2 size={14} className="animate-spin text-amber-400" />
@@ -39592,7 +39564,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                           onClick={() => mealAfterRef.current?.click()}
                           className="w-full border border-dashed border-stone-700 text-stone-300 rounded-md py-2 mb-3 flex items-center justify-center gap-1.5 text-sm"
                         >
-                          <Camera size={14} className="text-stone-300" /> Add an after photo
+                          <Camera size={14} className="text-sky-400" /> Add an after photo
                           <span className="text-stone-500 text-xs">· logs only what you ate</span>
                         </button>
                       )}
@@ -39619,7 +39591,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                 const t = c.trim();
                                 return t ? `${t.replace(/[,.]$/, '')}, ${chip.toLowerCase()}` : chip;
                               })}
-                              className={`rounded-full px-2.5 py-1 text-[12px] border ${on ? 'bg-stone-700 border-stone-600 text-stone-50' : 'bg-stone-800 border-stone-700 text-stone-300'}`}
+                              className={`rounded-full px-2.5 py-1 text-[12px] border ${on ? 'bg-amber-400/15 border-amber-400/50 text-amber-400' : 'bg-stone-800 border-stone-700 text-stone-300'}`}
                             >
                               {chip}
                             </button>
@@ -39663,14 +39635,14 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                       <div className="flex gap-2">
                         <button
                           onClick={() => { setEstimateMode(null); setEstimateText(''); }}
-                          className="flex-1 bg-stone-800 hover:bg-stone-700 text-stone-300 rounded py-1.5 mono text-[12px]"
+                          className="flex-1 bg-stone-800 hover:bg-stone-700 text-stone-300 rounded py-1.5 mono text-[11px]"
                         >
                           Cancel
                         </button>
                         <button
                           onClick={() => runMealEstimate({ text: estimateText.trim() })}
                           disabled={!estimateText.trim()}
-                          className="flex-[2] bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-stone-950 font-semibold rounded py-1.5 mono text-[12px]"
+                          className="flex-[2] bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-stone-950 font-semibold rounded py-1.5 mono text-[11px]"
                         >
                           Estimate
                         </button>
@@ -39678,40 +39650,40 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                       <button
                         onClick={() => runMealEstimate({ mode: 'restaurant', text: estimateText.trim() })}
                         disabled={!estimateText.trim()} data-fuel-restaurant
-                        className="w-full mt-2 bg-stone-800 border border-stone-600 disabled:opacity-40 text-stone-300 rounded py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                        className="w-full mt-2 bg-stone-800 border border-sky-400/40 disabled:opacity-40 text-sky-200 rounded py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5"
                       >
                         <Search size={13} /> It's from a restaurant: look up its numbers
                       </button>
-                      <div className="text-[12px] text-stone-500 mt-1 leading-snug">Name the place and what you ordered, with sizes. It searches for the restaurant's published nutrition and takes about 20 seconds.</div>
+                      <div className="text-[10px] text-stone-500 mt-1 leading-snug">Name the place and what you ordered, with sizes. It searches for the restaurant's published nutrition and takes about 20 seconds.</div>
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
                         onClick={() => { setEstimateMode('text'); setEstimateError(null); }}
-                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[12px]"
+                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[11px]"
                       >
                         <Edit3 size={13} className="text-rose-400" /> Describe
                       </button>
                       <button
                         onClick={() => { setEstimateError(null); mealCameraRef.current?.click(); }} data-fuel-take-photo
-                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[12px]"
+                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[11px]"
                       >
-                        <Camera size={13} className="text-stone-300" /> Take photo
+                        <Camera size={13} className="text-sky-400" /> Take photo
                       </button>
                       <button
                         onClick={() => { setEstimateError(null); mealPhotoRef.current?.click(); }} data-fuel-camera-roll
-                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[12px]"
+                        className="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-1 py-2 flex items-center justify-center gap-1 mono text-[11px]"
                       >
-                        <Images size={13} className="text-stone-300" /> Camera roll
+                        <Images size={13} className="text-sky-400" /> Camera roll
                       </button>
                     </div>
                   )}
                   {estimateMode === 'error' && (
                     <div className="mt-2">
-                      <div className="mono text-[12px] text-rose-300 leading-snug mb-1.5">{estimateError}</div>
+                      <div className="mono text-[11px] text-rose-300 leading-snug mb-1.5">{estimateError}</div>
                       <button
                         onClick={() => setEstimateMode(null)}
-                        className="text-[12px] mono text-stone-500 hover:text-stone-300"
+                        className="text-[11px] mono text-stone-500 hover:text-stone-300"
                       >
                         Dismiss
                       </button>
@@ -39719,14 +39691,14 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                   )}
                 </div>
                 {estimateNote && (
-                  <div className="mono text-[12px] text-amber-400/80 leading-snug mb-2 flex items-start gap-1.5">
-
+                  <div className="mono text-[11px] text-amber-400/80 leading-snug mb-2 flex items-start gap-1.5">
+                    <Sparkles size={10} className="shrink-0 mt-0.5" />
                     <span>{estimateNote} — confirm or tweak below.</span>
                   </div>
                 )}
                 {estimateSources.length > 0 && (
-                  <div className="text-[12px] text-stone-400 leading-snug mb-2" data-fuel-sources>
-                    Numbers from: {estimateSources.map((x, i) => <React.Fragment key={x.url}>{i > 0 && ', '}<a href={x.url} target="_blank" rel="noopener noreferrer" className="text-stone-300 underline underline-offset-2">{x.host || 'source'}</a></React.Fragment>)}
+                  <div className="text-[11px] text-stone-400 leading-snug mb-2" data-fuel-sources>
+                    Numbers from: {estimateSources.map((x, i) => <React.Fragment key={x.url}>{i > 0 && ', '}<a href={x.url} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline underline-offset-2">{x.host || 'source'}</a></React.Fragment>)}
                   </div>
                 )}
 
@@ -39736,11 +39708,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                 {estimateItems.length > 0 && (
                   <div className="bg-stone-950/60 border border-stone-800 rounded-lg overflow-hidden mb-3">
                     <div className="flex items-center justify-between px-2.5 py-2 border-b border-stone-800">
-                      <span className="mono text-[12px] text-stone-500">
+                      <span className="mono text-[11px] uppercase tracking-wider text-stone-500">
                         Breakdown · {estimateItems.length} item{estimateItems.length !== 1 ? 's' : ''}
                       </span>
                       {estimateConfidence && (
-                        <span className={`mono text-[12px] px-1.5 py-0.5 rounded border ${
+                        <span className={`mono text-[11px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
                           estimateConfidence === 'high' ? 'border-emerald-400/40 text-emerald-400 bg-emerald-400/10'
                           : estimateConfidence === 'low' ? 'border-rose-400/40 text-rose-300 bg-rose-400/10'
                           : 'border-amber-400/40 text-amber-400 bg-amber-400/10'
@@ -39750,7 +39722,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                       )}
                     </div>
                     {brandBusy && (
-                      <div className="px-2.5 py-1.5 text-[12px] text-stone-400 border-b border-stone-800 flex items-center gap-1.5" data-brand-busy>
+                      <div className="px-2.5 py-1.5 text-[11px] text-stone-400 border-b border-stone-800 flex items-center gap-1.5" data-brand-busy>
                         <Loader2 size={11} className="animate-spin" /> Looking up label numbers for packaged foods…
                       </div>
                     )}
@@ -39763,22 +39735,22 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                               {it.grams > 0 ? `${it.grams} g` : (it.portion || '')}
                             </span>
                           </div>
-                          <div className="mono text-[12px] tabular text-stone-500 mt-0.5">
+                          <div className="mono text-[11px] tabular text-stone-500 mt-0.5">
                             {it.cal} cal · <span className="text-amber-400/70">{it.protein}p</span> · {it.carbs}c · {it.fat}f
-                            {it.grams > 0 && it.portion && <span className="text-stone-500 ml-1.5">· {it.portion}</span>}
+                            {it.grams > 0 && it.portion && <span className="text-stone-600 ml-1.5">· {it.portion}</span>}
                           </div>
                           {it.basis && (
-                            <div className="text-[12px] text-stone-500 leading-snug mt-0.5">{it.basis}</div>
+                            <div className="text-[11px] text-stone-600 leading-snug mt-0.5">{it.basis}</div>
                           )}
                           {it.matched && (
                             <div className="mt-1 flex items-start justify-between gap-2" data-brand-match={it.matched.using}>
-                              <div className={`text-[12px] leading-snug ${it.matched.using === 'label' ? 'text-emerald-300' : 'text-stone-400'}`}>
+                              <div className={`text-[11px] leading-snug ${it.matched.using === 'label' ? 'text-emerald-300' : 'text-stone-400'}`}>
                                 {it.matched.using === 'label'
                                   ? <>Label numbers: {it.matched.name}{it.matched.serving ? `, ${it.matched.servings !== 1 ? `${it.matched.servings} × ` : ''}${it.matched.serving}` : ''} (Open Food Facts)</>
                                   : <>Using the AI guess. Label found: {it.matched.name} ({it.matched.label.cal} cal)</>}
                               </div>
                               <button onClick={() => pickBrandRow(i, it.matched.using === 'label' ? 'ai' : 'label')} data-brand-toggle
-                                className="shrink-0 text-[12px] text-stone-300 border border-stone-700 rounded px-1.5 py-0.5">
+                                className="shrink-0 text-[11px] text-stone-300 border border-stone-700 rounded px-1.5 py-0.5">
                                 {it.matched.using === 'label' ? 'Use AI guess' : 'Use label'}
                               </button>
                             </div>
@@ -39787,7 +39759,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                       ))}
                     </div>
                     <div className="flex items-baseline justify-between px-2.5 py-2 border-t border-stone-800 bg-stone-900">
-                      <span className="mono text-[12px] text-stone-500">Total</span>
+                      <span className="mono text-[11px] uppercase tracking-wider text-stone-500">Total</span>
                       <span className="mono text-[12px] tabular text-stone-200">
                         {estimateItems.reduce((a, i) => a + (i.cal || 0), 0)} cal ·{' '}
                         <span className="text-amber-400">{estimateItems.reduce((a, i) => a + (i.protein || 0), 0)}p</span> ·{' '}
@@ -39800,16 +39772,16 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                         that gets logged is still the midpoint (the total above). */}
                     {estimateRange && (
                       <div className="px-2.5 py-2 border-t border-stone-800/70 bg-stone-950/40">
-                        <div className="mono text-[12px] text-stone-500 mb-1">
+                        <div className="mono text-[11px] uppercase tracking-wider text-stone-500 mb-1">
                           Likely range
                         </div>
-                        <div className="mono text-[12px] tabular text-stone-400 leading-relaxed">
+                        <div className="mono text-[11px] tabular text-stone-400 leading-relaxed">
                           {estimateRange.cal[0]}–{estimateRange.cal[1]} cal ·{' '}
                           <span className="text-amber-400/70">{estimateRange.protein[0]}–{estimateRange.protein[1]}p</span> ·{' '}
                           {estimateRange.carbs[0]}–{estimateRange.carbs[1]}c ·{' '}
                           {estimateRange.fat[0]}–{estimateRange.fat[1]}f
                         </div>
-                        <div className="mono text-[12px] text-stone-500 leading-snug mt-1">
+                        <div className="mono text-[11px] text-stone-600 leading-snug mt-1">
                           Logs the midpoint. Adjust the numbers below if you know better.
                         </div>
                       </div>
@@ -39822,7 +39794,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                       <div className="text-[12px] text-emerald-300 flex items-center gap-1.5" data-label-saved><Check size={13} /> Saved to your foods. Next time, find it under Saved.</div>
                     ) : (
                       <>
-                        <div className="text-[12px] text-stone-400 leading-snug mb-1.5">
+                        <div className="text-[11px] text-stone-400 leading-snug mb-1.5">
                           Label read: {estimateLabel.serving || '1 serving'} = {estimateLabel.cal} cal · {estimateLabel.protein}p · {estimateLabel.carbs}c · {estimateLabel.fat}f. Save it so next time you just tap it. It uses the name below.
                         </div>
                         <button onClick={saveLabelFood} disabled={!meal.name.trim()} data-label-save-btn
@@ -39880,11 +39852,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             <button onClick={() => setTreeClaim(null)} className="text-stone-500 shrink-0" aria-label="Dismiss"><X size={14} /></button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
-            {treeClaim.open.length > 0 && <span className="text-[12px] text-stone-500">Wrong meal?</span>}
+            {treeClaim.open.length > 0 && <span className="text-[11px] text-stone-500">Wrong meal?</span>}
             {treeClaim.open.map((s) => (
-              <button key={s} onClick={() => moveTreeClaim(s)} data-tree-claim-move={s} className="text-[12px] mono rounded-md px-2 py-1 bg-stone-800 border border-stone-700 text-stone-200">{MEAL_SLOT_LABELS[s]}</button>
+              <button key={s} onClick={() => moveTreeClaim(s)} data-tree-claim-move={s} className="text-[11px] mono rounded-md px-2 py-1 bg-stone-800 border border-stone-700 text-stone-200">{MEAL_SLOT_LABELS[s]}</button>
             ))}
-            <button onClick={() => moveTreeClaim(null)} data-tree-claim-drop className="text-[12px] mono rounded-md px-2 py-1 border border-stone-700 text-stone-400">Not a tree meal</button>
+            <button onClick={() => moveTreeClaim(null)} data-tree-claim-drop className="text-[11px] mono rounded-md px-2 py-1 border border-stone-700 text-stone-400">Not a tree meal</button>
           </div>
         </div>
       )}
@@ -39894,13 +39866,13 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       {/* Meal list */}
       {entries.length > 0 && (
         <div className="flex items-baseline justify-between mb-2">
-          <div className="text-[17px] font-medium text-stone-50">{isToday ? "Today's log" : 'Food log'}</div>
+          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Today's Log</div>
           {totals.cost > 0 && (
-            <div className="text-[12px] mono text-emerald-400/80 tabular flex items-center gap-1.5">
-              <span className="text-stone-500 ">Food cost:</span>
+            <div className="text-[11px] mono text-emerald-400/80 tabular flex items-center gap-1.5">
+              <span className="text-stone-600 uppercase tracking-wider">Food cost:</span>
               <span className="font-semibold text-emerald-400">{fmtMoney(totals.cost)}</span>
               {entries.length > trackedCostEntries && (
-                <span className="text-stone-500">
+                <span className="text-stone-600">
                   ({trackedCostEntries}/{entries.length})
                 </span>
               )}
@@ -39912,8 +39884,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         const hasBreakdown = Array.isArray(m.breakdown) && m.breakdown.length > 0;
         const isOpen = expandedEntry === m.id;
         return (
-          <div key={m.id} className="border-t border-stone-800/70">
-            <div className="pl-3 py-2.5 flex items-center justify-between">
+          <div key={m.id} className="bg-stone-900 border border-stone-900 rounded mb-1.5 overflow-hidden">
+            <div className="px-3 py-2 flex items-center justify-between">
               <button
                 onClick={() => hasBreakdown && setExpandedEntry(isOpen ? null : m.id)}
                 disabled={!hasBreakdown}
@@ -39922,27 +39894,27 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                 <div className="text-sm truncate flex items-center gap-1.5">
                   {m.name}
                   {hasBreakdown && (
-                    <ChevronDown size={12} className={`text-stone-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown size={12} className={`text-stone-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   )}
                 </div>
                 <div className="text-[12px] mono text-stone-500 tabular">
-                  {m.cal} kcal, {m.protein} g protein, {m.carbs} carbs, {m.fat} fat
+                  {m.cal} cal · {m.protein}p · {m.carbs}c · {m.fat}f
                   {typeof m.cost === 'number' && m.cost > 0 && (
                     <span className="ml-2 text-emerald-400/70">· {fmtMoney(m.cost)}</span>
                   )}
                   {hasBreakdown && (
-                    <span className="ml-2 text-stone-500">· {m.breakdown.length} items</span>
+                    <span className="ml-2 text-stone-600">· {m.breakdown.length} items</span>
                   )}
                 </div>
               </button>
-              <button onClick={() => removeMeal(m.id)} aria-label={`Delete ${m.name || "entry"}`} className="text-stone-500 hover:text-rose-400 shrink-0 ml-2">
+              <button onClick={() => removeMeal(m.id)} aria-label={`Delete ${m.name || "entry"}`} className="text-stone-600 hover:text-rose-400 shrink-0 ml-2">
                 <Trash2 size={14} />
               </button>
             </div>
             {isOpen && hasBreakdown && (
               <div className="border-t border-stone-800 bg-stone-950/50">
                 {m.estimateNote && (
-                  <div className="px-3 pt-2 text-[12px] mono text-amber-400/70 leading-snug">{m.estimateNote}</div>
+                  <div className="px-3 pt-2 text-[11px] mono text-amber-400/70 leading-snug">{m.estimateNote}</div>
                 )}
                 <div className="divide-y divide-stone-800/60">
                   {m.breakdown.map((it, i) => (
@@ -39953,7 +39925,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                           {it.grams > 0 ? `${it.grams} g` : (it.portion || '')}
                         </span>
                       </div>
-                      <div className="mono text-[12px] tabular text-stone-500 mt-0.5">
+                      <div className="mono text-[11px] tabular text-stone-500 mt-0.5">
                         {it.cal} cal · <span className="text-amber-400/70">{it.protein}p</span> · {it.carbs}c · {it.fat}f
                       </div>
                     </div>
@@ -39961,11 +39933,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                 </div>
                 {m.confidence && (
                   <div className="px-3 py-1.5 border-t border-stone-800">
-                    <div className="text-[12px] mono text-stone-500">
+                    <div className="text-[11px] mono uppercase tracking-wider text-stone-600">
                       AI estimate · {m.confidence} confidence
                     </div>
                     {m.range && (
-                      <div className="mono text-[12px] tabular text-stone-500 mt-0.5">
+                      <div className="mono text-[11px] tabular text-stone-600 mt-0.5">
                         range: {m.range.cal[0]}–{m.range.cal[1]} cal · logged midpoint {m.cal}
                       </div>
                     )}
@@ -39982,8 +39954,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       <MicroTrends entries={entries} date={dateForKey} calTarget={targets.cal} bust={microWeekBust} />
 
       <details className="mt-4 rounded-xl border border-stone-800 bg-stone-900/60 px-3 py-2.5" data-food-more>
-        <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><Target size={14} className="text-stone-400" /><span className="flex-1">Protein per meal guide</span><ChevronDown size={14} className="text-stone-500" /></summary>
-        <div className="grid grid-cols-5 gap-2 text-[12px] mono text-stone-400 mt-3 mb-1">
+        <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><Target size={14} className="text-stone-400" /><span className="flex-1">Protein per meal guide</span><ChevronDown size={14} className="text-stone-600" /></summary>
+        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400 mt-3 mb-1">
           <div className="text-center"><div className="text-stone-500">B'fast</div><div>45-55g</div></div>
           <div className="text-center"><div className="text-stone-500">Lunch</div><div>40-50g</div></div>
           <div className="text-center"><div className="text-stone-500">Post-WO</div><div>30-40g</div></div>
@@ -41780,7 +41752,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
   );
 }
 
-// Activity-style ring: a thick rounded stroke.
+// Activity-style ring: thick rounded stroke with a soft glow in its own colour.
 // tone 'accent' and 'green' follow the theme; pass `color` for a fixed colour.
 function ProgressRing({ pct, size = 72, stroke = 7, tone = 'accent', color, children }) {
   const r = (size - stroke) / 2;
@@ -41800,11 +41772,25 @@ function ProgressRing({ pct, size = 72, stroke = 7, tone = 'accent', color, chil
             strokeDasharray={C}
             strokeDashoffset={C - (p / 100) * C}
             strokeLinecap="round"
-            className="transition-colors duration-500"
+            className="transition-all duration-500"
+            style={{ filter: `drop-shadow(0 0 5px ${strokeColor})` }}
           />
         )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+    </div>
+  );
+}
+
+function MacroRing({ label, current, target, color, unit = '' }) {
+  const pct = target > 0 ? Math.min(100, (current / target) * 100) : 0;
+  return (
+    <div className="flex flex-col items-center">
+      <ProgressRing pct={pct} size={70} stroke={7} color={color}>
+        <div className="text-sm font-semibold tabular leading-none">{Math.round(current)}{unit}</div>
+      </ProgressRing>
+      <div className="text-[12px] font-semibold text-stone-200 mt-2">{label}</div>
+      <div className="text-[11px] text-stone-500 tabular">of {target}{unit}</div>
     </div>
   );
 }
@@ -42233,22 +42219,46 @@ function CalendarView({ onPickDate, activeDate }) {
   return (
     <div>
       {/* Top stats */}
-      <div className="flex items-center gap-1 mb-1">
-        <button onClick={goToday} className="flex-1 min-w-0 text-left display text-[20px] leading-7 text-stone-50 truncate">{monthName}</button>
-        <button onClick={goPrevMonth} aria-label="Previous month" className="w-9 h-11 flex items-center justify-center text-stone-400 shrink-0"><ChevronLeft size={20} strokeWidth={1.75} /></button>
-        <button onClick={goNextMonth} aria-label="Next month" className="w-9 h-11 -mr-2 flex items-center justify-center text-stone-400 shrink-0"><ChevronRight size={20} strokeWidth={1.75} /></button>
+      <div className="grid grid-cols-3 gap-2 mb-4" data-tour="cal-stats">
+        <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
+          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">Streak</div>
+          <div className="display text-2xl font-semibold tabular flex items-baseline gap-1 mt-0.5">
+            {streak}
+            <Flame size={14} className="text-amber-400" />
+          </div>
+        </div>
+        <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
+          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">Sessions</div>
+          <div className="display text-2xl font-semibold tabular mt-0.5">{monthStats.logged}</div>
+        </div>
+        <div className="bg-stone-900 border border-stone-800 rounded-lg p-3">
+          <div className="text-[11px] uppercase tracking-wider mono text-stone-500">Lift · Cardio</div>
+          <div className="display text-2xl font-semibold tabular mt-0.5">
+            <span className="text-amber-400">{monthStats.lifts}</span>
+            <span className="text-stone-700 mx-1">·</span>
+            <span className="text-sky-400">{monthStats.cardio}</span>
+          </div>
+        </div>
       </div>
-      <div className="flex items-baseline justify-between gap-3 mb-3 text-[13px] text-stone-400" data-tour="cal-stats">
-        <span><span className="text-[28px] leading-8 text-stone-50 tabular font-medium">{monthStats.logged}</span> {monthStats.logged === 1 ? 'session' : 'sessions'}</span>
-        <span className="tabular">{monthStats.lifts} lift, {monthStats.cardio} cardio</span>
-        <span className="tabular">{streak}-day streak</span>
+
+      {/* Month nav */}
+      <div className="flex items-center gap-2 mb-3">
+        <button onClick={goPrevMonth} className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700">
+          <ChevronLeft size={16} />
+        </button>
+        <button onClick={goToday} className="flex-1 bg-stone-900 border border-stone-800 rounded-md py-1.5 hover:border-stone-700">
+          <span className="text-xs mono text-stone-200">{monthName}</span>
+        </button>
+        <button onClick={goNextMonth} className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700">
+          <ChevronRight size={16} />
+        </button>
       </div>
 
       {/* Calendar grid */}
       <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4" data-tour="cal-grid">
         <div className="grid grid-cols-7 gap-1 mb-2">
           {weekdayLetters(prefs.weekStart).map((d, i) => (
-            <div key={i} className="text-center text-[12px] mono text-stone-500 py-1">{d}</div>
+            <div key={i} className="text-center text-[11px] mono text-stone-600 uppercase py-1">{d}</div>
           ))}
         </div>
         <div className="grid grid-cols-7 gap-1">
@@ -42279,23 +42289,23 @@ function CalendarView({ onPickDate, activeDate }) {
                 key={dateStr}
                 onClick={() => onPickDate(dateStr)}
                 data-cal-day={dateStr} data-cal-status={status || ''} data-cal-sd={sd} data-cal-food={food || ''}
-                className={`relative aspect-square rounded-md flex flex-col items-center justify-center transition-colors ${
+                className={`relative aspect-square rounded-md flex flex-col items-center justify-center transition-all ${
                   isActive
-                    ? 'bg-stone-800 ring-1 ring-stone-400'
+                    ? 'ring-2 ring-amber-400 bg-stone-800'
                     : isToday
-                    ? 'bg-stone-800'
+                    ? 'bg-stone-800 ring-1 ring-stone-600'
                     : isFuture
-                    ? ''
-                    : 'hover:bg-stone-800'
+                    ? 'bg-stone-950 hover:bg-stone-900'
+                    : 'bg-stone-950 hover:bg-stone-900'
                 }`}
                 disabled={isFuture}
                 style={{ opacity: isFuture ? 0.4 : 1 }}
               >
-                <span className={`text-[14px] tabular ${isToday ? 'text-amber-400 font-semibold' : isPast ? 'text-stone-300' : 'text-stone-500'}`}>
+                <span className={`text-xs mono tabular ${status ? '-mt-2.5' : ''} ${isToday ? 'text-amber-400 font-semibold' : isPast ? 'text-stone-300' : 'text-stone-500'}`}>
                   {dayNum}
                 </span>
                 {food && (
-                  <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${food === 'hit' ? 'bg-[rgb(20,184,166)]' : food === 'part' ? 'border border-[rgb(20,184,166)]' : 'border border-rose-400'}`} />
+                  <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${food === 'hit' ? 'bg-sky-400' : food === 'part' ? 'border border-sky-400' : 'border border-rose-400'}`} />
                 )}
                 {status === 'complete' && (
                   <span className="absolute bottom-0.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-400">
@@ -42320,7 +42330,7 @@ function CalendarView({ onPickDate, activeDate }) {
         </div>
 
         {/* Legend */}
-        <div className="flex items-center justify-center gap-3 mt-3 pt-3 border-t border-stone-800 text-[12px] mono text-stone-500 flex-wrap" data-tour="cal-legend">
+        <div className="flex items-center justify-center gap-3 mt-3 pt-3 border-t border-stone-800 text-[11px] mono text-stone-500 flex-wrap" data-tour="cal-legend">
           <span className="flex items-center gap-1">
             <span className="inline-flex items-center justify-center w-3 h-3 rounded-full bg-emerald-400">
               <Check size={7} strokeWidth={3.5} className="text-stone-950" />
@@ -42333,19 +42343,19 @@ function CalendarView({ onPickDate, activeDate }) {
           </span>
           <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-stone-600" />Missed</span>
         </div>
-        <div className="flex items-center justify-center gap-3 mt-2 text-[12px] mono text-stone-500 flex-wrap" data-cal-food-legend>
-          <span className="text-stone-500">Food</span>
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[rgb(20,184,166)]" />On target</span>
-          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-[rgb(20,184,166)]" />One of two</span>
+        <div className="flex items-center justify-center gap-3 mt-2 text-[11px] mono text-stone-500 flex-wrap" data-cal-food-legend>
+          <span className="text-stone-600">Food</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sky-400" />On target</span>
+          <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-sky-400" />One of two</span>
           <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full border border-rose-400" />Off</span>
         </div>
-        <div className="text-center text-[12px] text-stone-500 mt-1.5 leading-snug" data-cal-food-note>
+        <div className="text-center text-[11px] text-stone-600 mt-1.5 leading-snug" data-cal-food-note>
           {foodDays > 0 ? `On target ${foodHits} of ${foodDays} logged days this month. ` : ''}On target means calories within {prefs.foodCal}% of that day's target and protein at {prefs.foodProtein}% or more. Days with nothing logged get no mark.
         </div>
       </div>
 
       {/* Recent logged sessions */}
-      <div className="text-[17px] font-medium text-stone-50 mb-2">Recent sessions</div>
+      <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Recent Sessions</div>
       <div className="space-y-1.5">
         {Object.keys(workoutMap)
           .filter((d) => workoutMap[d].hasAnyEngagement)
@@ -42354,7 +42364,7 @@ function CalendarView({ onPickDate, activeDate }) {
           .map((d) => {
             const sd = resolveDay(d);
             const session = SCHEDULE[sd] || { name: `Day ${sd}`, type: 'rest' };
-            const typeColor = 'text-stone-400';
+            const typeColor = session.type === 'lift' ? 'text-amber-400' : session.type === 'cardio' ? 'text-sky-400' : 'text-stone-500';
             const prog = calendarDone(session, workoutMap[d]);
             return (
               <button
@@ -42365,14 +42375,14 @@ function CalendarView({ onPickDate, activeDate }) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className={`mono text-[12px] ${typeColor}`}>D{sd}</span>
+                    <span className={`mono text-[11px] uppercase tracking-wider ${typeColor}`}>D{sd}</span>
                     <span className="text-sm text-stone-200 truncate">{session.name}</span>
                   </div>
                   <div className="text-[12px] mono text-stone-500 mt-0.5">
                     {fmtDateLong(d)} · {prog.total > 0 ? `${prog.done} of ${prog.total} done` : `${workoutMap[d].exerciseCount} logged`}
                   </div>
                 </div>
-                <ChevronRight size={14} className="text-stone-500 flex-shrink-0 ml-2" />
+                <ChevronRight size={14} className="text-stone-600 flex-shrink-0 ml-2" />
               </button>
             );
           })}
@@ -42383,16 +42393,16 @@ function CalendarView({ onPickDate, activeDate }) {
 
       {/* Schedule reference */}
       <div className="mt-6 bg-stone-900 border border-stone-800 rounded-lg p-4">
-        <div className="text-[12px] text-stone-500 mono mb-2">Schedule reference</div>
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Schedule Reference</div>
         <div className="space-y-1.5">
           {[1, 2, 3, 4, 5, 6, 7].map((d) => {
             const s = SCHEDULE[d];
             const typeColor = s.type === 'lift' ? 'text-amber-400' : s.type === 'cardio' ? 'text-sky-400' : 'text-stone-500';
             return (
               <div key={d} className="flex items-center gap-3 text-xs">
-                <span className={`mono ${typeColor} w-6`}>D{d}</span>
+                <span className={`mono uppercase tracking-wider ${typeColor} w-6`}>D{d}</span>
                 <span className="text-stone-200 flex-1">{s.name}</span>
-                <span className="mono text-[12px] text-stone-500">{s.type}</span>
+                <span className="mono text-[11px] text-stone-600">{s.type}</span>
               </div>
             );
           })}
@@ -42401,7 +42411,7 @@ function CalendarView({ onPickDate, activeDate }) {
 
       {/* Non-negotiables */}
       <div className="mt-4 bg-stone-900 border border-stone-800 rounded-lg p-4">
-        <div className="text-[12px] text-stone-500 mono mb-2">Every Day · Non-Negotiable</div>
+        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-2">Every Day · Non-Negotiable</div>
         <ul className="space-y-1.5 text-xs text-stone-400">
           <li className="flex gap-2"><span className="text-amber-400">▸</span> Morning sunlight · 10 min within 30 min of waking</li>
           <li className="flex gap-2"><span className="text-amber-400">▸</span> No phone first 30 min</li>
