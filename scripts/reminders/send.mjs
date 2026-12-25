@@ -1,8 +1,9 @@
 // Sends due reminders. Run every 5 minutes by .github/workflows/reminders.yml.
-// A reminder is due from its send time (15 minutes before the item) until the item starts,
-// so a timer run that comes late still gets it to you in time. Each one is sent once.
+// Every type has its own send window (rules.mjs). Past it, the notification is dropped, never sent late.
+// Quiet hours, the daily cap and merging are decided here, at the moment of sending. Each one is sent once.
 // Needs: KV_REST_API_URL, KV_REST_API_TOKEN, VAPID_PRIVATE_KEY (GitHub secrets).
 import webpush from 'web-push';
+import { notifyDue } from './rules.mjs';
 
 const VAPID_PUBLIC = 'BCNLKxQoF4h7l4GwDrNY3bgROkrn1zDfw9-gQtydh-ChVCiBzY_xmBgPnqxi22JWNG-6g2B3pQeXo91BUWYJMM4';
 const DB_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -33,17 +34,17 @@ async function main() {
     const rec = JSON.parse((await redis(['GET', key])) || 'null');
     if (!rec?.sub) continue;
     const sent = new Set((await redis(['SMEMBERS', `remsent:${hash}`])) || []);
-    const due = (rec.items || []).filter((i) => !sent.has(i.k) && i.at <= now && now < i.start).sort((a, b) => a.at - b.at);
-    for (const i of due) {
+    for (const n of notifyDue({ items: rec.items, sent, now, quiet: rec.quiet, cap: rec.cap })) {
       try {
-        await webpush.sendNotification(rec.sub, JSON.stringify({ title: i.title, body: i.body, tag: i.k }), { TTL: Math.max(60, Math.round((i.start - now) / 1000)), urgency: 'high' });
+        await webpush.sendNotification(rec.sub, JSON.stringify({ title: n.title, body: n.body, tag: n.tag, type: n.type, url: n.url }), { TTL: Math.max(60, Math.round((n.until - now) / 1000)), urgency: 'high' });
         sentN++;
       } catch (e) {
         if (e.statusCode === 404 || e.statusCode === 410) { await redis(['DEL', key, `remsent:${hash}`]); console.log('A subscription has expired; removed it.'); break; }
-        warn(`Couldn't send "${i.title}": ${e.statusCode || ''} ${e.body || e.message}`);
+        // This log is public (so is the repo): the type only, never the text.
+        warn(`Couldn't send a "${n.type}" notification: ${e.statusCode || e.message}`);
         continue;
       }
-      await redis(['SADD', `remsent:${hash}`, i.k]);
+      await redis(['SADD', `remsent:${hash}`, ...n.ks, ...(n.mark ? [n.mark] : [])]);
       await redis(['EXPIRE', `remsent:${hash}`, String(4 * 86400)]);
     }
   }

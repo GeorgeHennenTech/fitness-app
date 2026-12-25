@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed
 } from 'lucide-react';
 import mammoth from 'mammoth';
+import { NOTIFY_TYPES, notifyClean, notifyPlan, notifyText, notifyQuiet, notifyInQuiet } from '../scripts/reminders/rules.mjs';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
 import MEAL_TIER1_CSV from './data/swaps/tier1_same_dish.csv?raw';
 import MEAL_TIER2_CSV from './data/swaps/tier2_same_macros.csv?raw';
@@ -607,7 +608,7 @@ const ROUTINE_ANY = { kinds: ['task', 'supps'], many: 7, suggest: 10 };
 const routineLine = (items) => (items || []).filter((x) => !x.anytime);
 const routineAnys = (items) => (items || []).filter((x) => x.anytime);
 function routineAnyLast(items) { return [...routineLine(items), ...routineAnys(items)]; }
-function routineAnyClear(it) { const c = { ...it }; for (const k of ['lock', 'at', 'block', 'stick', 'pair', 'lateAt']) delete c[k]; return c; }
+function routineAnyClear(it) { const c = { ...it }; for (const k of ['lock', 'at', 'block', 'stick', 'pair', 'lateAt', 'notify']) delete c[k]; return c; }
 // Take an item off the timeline. Anything kept together with it goes back to its own place.
 function routineToAnytime(items, id) {
   const it = (items || []).find((x) => x.id === id);
@@ -638,6 +639,7 @@ function routineItemClean(raw) {
   if (alts.length) out.alts = alts;
   const note = String(raw?.note ?? '').trim(); if (note) out.note = note;
   if (raw?.daily) out.daily = true;
+  if (raw?.notify) out.notify = true;
   if (raw?.pair?.id && String(raw.pair.id) !== out.id && (raw.pair.side === 'before' || raw.pair.side === 'after')) out.pair = { id: String(raw.pair.id), side: raw.pair.side };
   if (kind === 'workout' && routineMin(raw?.lateAt) != null) out.lateAt = routineHHMM(routineMin(raw.lateAt));
   if (typeof raw?.type === 'string' && raw.type) out.type = raw.type;
@@ -762,6 +764,8 @@ function routineStateClean(raw) {
   if (!tpls.length) tpls.push(routineTplClean(routineStarter()));
   // Every routine ends with "Log your steps" (added once; delete it and it stays gone).
   if (!raw?.stepsRow) tpls = tpls.map((t) => (t.items.some((it) => it.kind === 'stepslog') ? t : { ...t, items: [...t.items, { id: 'stepslog', kind: 'stepslog', title: 'Log your steps', mins: 2, daily: true }] }));
+  // "Notify me" arrived later: it starts on for the workout and anything at a set time (done once).
+  if (!raw?.notifySet) tpls = tpls.map((t) => ({ ...t, items: t.items.map((it) => (it.kind === 'workout' || it.lock ? { ...it, notify: true } : it)) }));
   const ids = new Set(tpls.map((t) => t.id));
   const week = {}; for (let d = 1; d <= 7; d++) week[d] = ids.has(raw?.week?.[d]) ? raw.week[d] : tpls[0].id;
   // Supplements are an every-day item: if none is marked yet, the first one becomes it.
@@ -769,7 +773,7 @@ function routineStateClean(raw) {
     const t = tpls.find((x) => x.items.some((it) => it.kind === 'supps'));
     if (t) t.items.find((it) => it.kind === 'supps').daily = true;
   }
-  let out = { wakeRow: true, stepsRow: true, tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
+  let out = { wakeRow: true, stepsRow: true, notifySet: true, ...(raw?.notifyNews || (raw?.tpls && !raw.notifySet) ? { notifyNews: true } : {}), tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
     types: (Array.isArray(raw?.types) ? raw.types : []).map(routineTypeClean).filter(Boolean), look: routineLookClean(raw?.look),
     icons: routineIconsClean(raw?.icons) };
   for (const t of tpls) if (t.items.some((it) => it.daily)) out = routineDailySync(null, out, t.id);
@@ -1454,13 +1458,7 @@ function routineAddParts(all, start) {
 }
 // Reminders: one for each item still to do, `lead` minutes before it starts. The key changes when
 // the item's time does, so a moved item gets a fresh reminder and the old one is never sent.
-const ROUTINE_REMIND = { lead: 15, days: 3, max: 100 };
-function routineReminders(timed, date, done, lead = ROUTINE_REMIND.lead) {
-  return (timed || []).filter((x) => x.kind !== 'divider' && !x.anytime && !x.skipped && !done?.[x.id]).map((x) => ({
-    k: `${date}:${x.id}:${x.start}`, min: x.start - lead, start: x.start, title: x.title,
-    body: `Starts at ${routineClock(x.start)}, in ${lead} minutes.${x.steps?.length ? ` ${x.steps.map((st) => st.text).join(', ')}.` : ''}`,
-  }));
-}
+const ROUTINE_REMIND = { days: 3 };
 // Notes to yourself. kind: 'keep' (permanent: Today shows one a day, in turn), 'today' (that day
 // only), 'until' (through a date), 'tick' (until ticked off). `at` (HH:MM) also sends it as a
 // notification at that time, on each day the note shows.
@@ -1688,7 +1686,7 @@ function routineBuild(opts, daily = []) {
   if (o.workout !== 'none') {
     const want = o.workout === 'morning' ? bStart + 20 + B.mealGapAfterWorkout : o.workout === 'midday' ? B.midday : B.evening;
     const ws = place(want, o.workoutMins); wEnd = ws + o.workoutMins;
-    fixedAt(ws, { id: 'build-workout', kind: 'workout', title: 'Workout', mins: o.workoutMins });
+    fixedAt(ws, { id: 'build-workout', kind: 'workout', title: 'Workout', mins: o.workoutMins, notify: true });
   }
   const lStart = place(o.workout === 'midday' && wEnd ? Math.max(B.lunch, wEnd + B.mealGapAfterWorkout) : B.lunch, 30);
   fixedAt(lStart, { id: 'build-lunch', kind: 'meal', title: 'Lunch', mins: 30, slot: 'lunch' });
@@ -20625,20 +20623,38 @@ async function dayPlanFor(date, ctx) {
   for (const x of timed) if (L.done?.[x.id] || (x.kind === 'meal' && mt?.done?.[x.slot]) || (x.kind === 'workout' && woDone) || (x.kind === 'supps' && suppsDone) || (x.kind === 'stepslog' && Number(sp?.steps) > 0)) done[x.id] = true;
   return { date, L, tpl, session, dayType, timed, done, start };
 }
-async function remindPlan() {
-  const [ctx, rawNotes] = await Promise.all([dayPlanCtx(), storage.get('routine:notes')]);
-  const notes = routineNotesClean(rawNotes);
-  const now = Date.now(); const out = [];
-  for (let i = 0; i < ROUTINE_REMIND.days; i++) {
-    const date = addDays(today(), i);
-    const { timed, done } = await dayPlanFor(date, ctx);
-    const [y, m, d] = date.split('-').map(Number);
-    for (const r of [...routineReminders(timed, date, done), ...routineNoteReminders(notes, date)]) {
-      const st = new Date(y, m - 1, d, 0, r.start).getTime();
-      if (st > now) out.push({ k: r.k, at: new Date(y, m - 1, d, 0, r.min).getTime(), start: st, title: r.title, body: r.body });
-    }
+// What is left to eat on a day, against the target Food uses (refeed and steps included).
+async function dayFoodLeft(date, dayN, dayType) {
+  const m = GOALS?.macros?.[dayType] || GOALS?.macros?.rest; if (!m) return null;
+  let t = { cal: parseFloat(m.cal) || 0, protein: parseFloat(m.protein) || 0, carbs: parseFloat(m.carbs) || 0 };
+  if (GOALS.refeed?.on && refeedDays(GOALS.refeed).includes(dayN) && (await storage.get('training:phase')) === 'cut') { const mt = await loadMaintenance(); t = (mt && refeedTargets(t, mt.cal)) || t; }
+  const [log, sp] = await Promise.all([storage.get(`nutrition:${date}`), storage.get(`steps:${date}`)]);
+  if (sp && (sp.use || 'eat') === 'eat') {
+    const [bc, st] = await Promise.all([loadBodyComp(), loadStepsPlan(date)]);
+    const sc = stepsDayCalc(sp, bc?.weight, _heightCm ?? (await loadHeightCm()), st.base, st.cardio); if (sc?.ready) t.cal += Math.round(sc.extra * stepsShare(sp, sc.extra));
   }
-  return out.slice(0, ROUTINE_REMIND.max);
+  let cal = 0, pr = 0; for (const e of Array.isArray(log) ? log : []) { cal += parseFloat(e.cal) || 0; pr += parseFloat(e.protein) || 0; }
+  return { protein: t.protein - pr, kcal: t.cal - cal };
+}
+// Everything the notification rules need to know about the next few days.
+async function notifyDays() {
+  const [ctx, rawNotes, rawTodos, pantry, rev] = await Promise.all([dayPlanCtx(), storage.get('routine:notes'), storage.get('routine:todos'), loadPantry({ inStockOnly: true }), storage.get('routine:review')]);
+  const notes = routineNotesClean(rawNotes), todos = routineTodosClean(rawTodos), out = [];
+  for (let i = 0; i < ROUTINE_REMIND.days; i++) {
+    const date = addDays(today(), i), p = await dayPlanFor(date, ctx), dayN = cycleDayFor(date, ctx.anchor);
+    const soon = pantry.filter((x) => !x.frozen && x.expiresAt && x.name).map((x) => ({ name: x.name, days: pantryDayGap(date, x.expiresAt) })).filter((x) => x.days >= 0 && x.days <= 2).sort((a, b) => a.days - b.days)[0];
+    out.push({ date, items: p.timed, done: p.done, dayType: p.dayType, session: p.session?.name || '', wake: routineMin(p.tpl.start), up: !!(await storage.get(`checkin:${date}`)),
+      food: await dayFoodLeft(date, dayN, p.dayType), kitchen: soon || null,
+      due: todos.filter((t) => !t.done && t.due === date).map((t) => ({ text: t.text, amount: t.amount, repeat: todoRepeatText(t.repeat) })),
+      review: routineWeekday(date) === 7 && rev?.week !== routineReviewWeek(date),
+      notes: routineNoteReminders(notes, date).map((n) => ({ id: n.k, text: n.body, min: n.min })) });
+  }
+  return out;
+}
+async function remindPlan() {
+  const [days, raw] = await Promise.all([notifyDays(), storage.get('notify:settings')]);
+  const cfg = notifyClean(raw);
+  return { items: notifyPlan(days, cfg, Date.now()), quiet: notifyQuiet(cfg.quiet, days.map((d) => d.date)), cap: cfg.cap };
 }
 // ---- Home Screen widget: today and the next 3 days on the server, and the ticks made there (api/_widget.js) ----
 // >>> WIDGET FEED (pure; tests/widget-feed.test.mjs reads this block)
@@ -20722,8 +20738,8 @@ async function remindSync(extra = []) {
   const cfg = await storage.get('reminders:settings');
   if (!cfg?.on || remindSupport() !== 'ok') return null;
   const sub = await remindSub(); if (!sub) return null;
-  const items = [...(await remindPlan()), ...extra];
-  const r = await apiJson('/api/weekly-review', { reminders: { sub: sub.toJSON(), items } });
+  const plan = await remindPlan(), items = [...extra, ...plan.items];
+  const r = await apiJson('/api/weekly-review', { reminders: { sub: sub.toJSON(), ...plan, items } });
   await storage.set('reminders:settings', { on: true, synced: Date.now(), n: r?.n ?? items.length, next: r?.next || null });
   return r;
 }
@@ -20748,7 +20764,23 @@ async function remindOff() {
   if (sub) { try { await apiJson('/api/weekly-review', { reminders: { sub: sub.toJSON(), off: true } }); } catch { /* the server forgets it in 4 days anyway */ } try { await sub.unsubscribe(); } catch {} }
   await storage.set('reminders:settings', { on: false });
 }
-function remindTest() { const now = Date.now(); return remindSync([{ k: `test:${now}`, at: now, start: now + ROUTINE_REMIND.lead * 60000, title: 'Test reminder', body: `Reminders work. Real ones come ${ROUTINE_REMIND.lead} minutes before each item.` }]); }
+// Two tests: one goes through the server and the timer like a real one, the other shows on this phone right away.
+function remindTest() { const now = Date.now(); return remindSync([{ k: `test:${now}`, type: 'test', at: now, until: now + 12 * 3600e3, url: '/?go=day', title: 'Test from the server', body: 'Delivery works.' }]); }
+async function notifyShow(p) { const reg = await navigator.serviceWorker.ready; reg.active.postMessage({ show: p }); }
+// Which screen a tapped notification opens, and what to tap to get there.
+const NOTIFY_GO = {
+  day: { tab: 'day', taps: ['[data-day-tab="today"]'] }, food: { tab: 'food', taps: [], show: '[data-macro-gap]' },
+  todo: { tab: 'day', taps: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], show: '[data-day-todos="open"]' },
+  pantry: { tab: 'receipts', taps: ['[data-spend-tab="pantry"]'] },
+  review: { tab: 'day', taps: ['[data-day-tab="today"]', '[data-day-todos="closed"]', '[data-day-review-open]'], show: '[data-week-review]' },
+};
+async function notifyGo(url, setTab, setDate) {
+  const g = NOTIFY_GO[new URLSearchParams(String(url).split('?')[1] || '').get('go')]; if (!g) return;
+  setDate(today()); setTab(g.tab);
+  const find = async (sel, tries) => { for (let i = 0; i < tries; i++) { const el = document.querySelector(sel); if (el) return el; await new Promise((r) => setTimeout(r, 120)); } return null; };
+  for (const sel of g.taps) { if (g.show && document.querySelector(g.show)) break; const el = await find(sel, sel.includes('closed') ? 12 : 30); if (el && el.getAttribute('aria-selected') !== 'true') el.click(); }
+  if (g.show) (await find(g.show, 30))?.scrollIntoView({ block: 'center' });
+}
 const remindClock = (ms) => { const d = new Date(ms); return routineClock(d.getHours() * 60 + d.getMinutes()); };
 // Home location: set it once where you live; free time then knows if you are at home.
 function DayPlace() {
@@ -20833,6 +20865,62 @@ function DayWidget({ state }) {
     </div>
   );
 }
+// One switch per type, with its time, a preview from your real data, and a test. Then the rules they all share.
+const NOTIFY_EXAMPLE = { next: ['Lift in 15 min', 'Push day at 5:15 PM'], morning: ['Today: push day', 'First up: breakfast at 7:00'], food: ['58 g protein to go', 'About 640 kcal left. Tap for ideas that fit.'], anytime: ['Still open: stretch', 'And 1 more. No set time.'],
+  due: ['Due today: car insurance', '$142, repeats monthly'], kitchen: ['Use the chicken by tomorrow', 'Tap for recipes, or freeze it.'], review: ['Your week is ready to review', 'About 5 minutes'], note: ['Note to self', 'Your note goes here'] };
+function NotifySettings({ live }) {
+  const [cfg, setCfg] = useState(null);
+  const [days, setDays] = useState([]);
+  const [open, setOpen] = useState(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    let on = true;
+    storage.get('notify:settings').then((v) => { if (on) setCfg(notifyClean(v)); });
+    notifyDays().then((d) => { if (on) setDays(d); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  if (!cfg) return null;
+  const save = (fn) => { const c = JSON.parse(JSON.stringify(cfg)); fn(c); const n = notifyClean(c); setCfg(n); storage.set('notify:settings', n); };
+  const all = notifyPlan(days, { ...cfg, types: Object.fromEntries(Object.entries(cfg.types).map(([k, v]) => [k, { ...v, on: true }])) }, 0);
+  const sample = (id) => { const x = all.find((i) => i.type === id); if (x) return { ...notifyText(x, x.at), url: x.url, real: true, at: x.at }; const [title, body] = NOTIFY_EXAMPLE[id]; return { title, body, url: `/?go=${NOTIFY_TYPES.find((t) => t.id === id).go}` }; };
+  const sw = (on) => <span className={`block w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 ${on ? 'bg-emerald-400' : 'bg-stone-700'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${on ? 'translate-x-4' : ''}`} /></span>;
+  const test = async (id) => { setMsg(''); const p = sample(id); try { await notifyShow({ title: p.title, body: p.body, type: id, url: p.url, tag: `test-${id}` }); setMsg('Sent to this phone.'); } catch { setMsg('That did not work. Close the app, open it again and retry.'); } };
+  const quietHit = all.filter((i) => (i.type === 'note' || i.type === 'anytime') && i.day === days[0]?.date && notifyInQuiet(cfg.quiet, new Date(i.at).getHours() * 60 + new Date(i.at).getMinutes()));
+  const timeBox = (v, set, attrs) => <input type="time" value={v} onChange={(e) => set(e.target.value)} {...attrs} className={`${DAY_FIELD_FIT} w-[120px]`} />;
+  return (
+    <div className="border-t border-stone-800 pt-1" data-notify-settings>
+      {NOTIFY_TYPES.map((t) => { const c = cfg.types[t.id], isOpen = open === t.id, p = isOpen ? sample(t.id) : null; return (
+        <div key={t.id} className="border-b border-stone-800 last:border-b-0" data-notify-type={t.id}>
+          <div className="flex items-center gap-3">
+            <button onClick={() => { setOpen(isOpen ? null : t.id); setMsg(''); }} aria-expanded={isOpen} className="flex-1 min-w-0 text-left py-2.5"><span className={`block text-[13px] ${c.on ? 'text-stone-100' : 'text-stone-500'}`}>{t.name}</span><span className="block text-[11px] text-stone-500 leading-snug">{t.about}</span></button>
+            <button onClick={() => save((x) => { x.types[t.id].on = !c.on; })} role="switch" aria-checked={c.on} aria-label={t.name} data-notify-switch={t.id} className="py-2">{sw(c.on)}</button>
+          </div>
+          {isOpen && <div className="pb-3 space-y-2.5">
+            <div className="rounded-2xl bg-stone-800 px-3 py-2.5 flex gap-2.5" data-notify-preview={p.real ? 'real' : 'example'}>
+              <img src="/icon-192-v2.png" alt="" className="w-9 h-9 rounded-lg shrink-0" />
+              <div className="min-w-0"><div className="text-[13px] font-semibold text-stone-50 leading-snug">{p.title}</div><div className="text-[13px] text-stone-300 leading-snug break-words">{p.body}</div></div>
+            </div>
+            <div className="text-[11px] text-stone-500">{p.real ? `From your data, for ${fmtDate(routineDateOf(p.at))}.` : 'An example: nothing of yours fits this one in the next 3 days.'}</div>
+            {t.lead && <div className="flex items-center gap-1.5 flex-wrap"><span className="text-[12px] text-stone-400 mr-1">Minutes before</span>{[5, 10, 15, 30, 60].map((n) => <button key={n} onClick={() => save((x) => { x.types.next.lead = n; })} aria-pressed={c.lead === n} data-notify-lead={n} className={`mono text-[12px] rounded-md px-2.5 py-1.5 border ${c.lead === n ? 'border-sky-400 text-sky-200' : 'border-stone-800 text-stone-400'}`}>{n}</button>)}</div>}
+            {t.at !== undefined && <div className="flex items-center gap-2"><span className="flex-1 text-[12px] text-stone-400">{t.id === 'morning' && !c.at ? 'At your wake time. Or pick one:' : 'Time'}</span>{timeBox(c.at, (v) => save((x) => { x.types[t.id].at = v; }), { 'aria-label': `${t.name} time`, 'data-notify-at': t.id })}{t.id === 'morning' && c.at && <button onClick={() => save((x) => { x.types.morning.at = ''; })} className="text-[12px] text-sky-300">Wake time</button>}</div>}
+            <button onClick={() => test(t.id)} disabled={!live} data-notify-test={t.id} className="w-full text-[13px] rounded-lg py-2 border border-stone-700 text-stone-200 disabled:opacity-40">{live ? 'Send a test' : 'Turn notifications on to test'}</button>
+            {msg && <div className="text-[12px] text-stone-300">{msg}</div>}
+          </div>}
+        </div>); })}
+      <div className="pt-3 space-y-3" data-notify-rules>
+        <div>
+          <button onClick={() => save((x) => { x.quiet.on = !cfg.quiet.on; })} role="switch" aria-checked={cfg.quiet.on} data-notify-quiet className="w-full flex items-center gap-3 text-left text-[13px] text-stone-200"><span className="flex-1">Quiet hours</span>{sw(cfg.quiet.on)}</button>
+          {cfg.quiet.on && <div className="flex items-center gap-2 mt-2 text-[12px] text-stone-500">{timeBox(cfg.quiet.from, (v) => save((x) => { x.quiet.from = v; }), { 'aria-label': 'Quiet from', 'data-notify-quiet-from': '' })} to {timeBox(cfg.quiet.to, (v) => save((x) => { x.quiet.to = v; }), { 'aria-label': 'Quiet until', 'data-notify-quiet-to': '' })}</div>}
+          {quietHit.length > 0 && <div className="text-[11px] text-rose-300 leading-snug mt-1.5" data-notify-quiet-hit>{quietHit.length === 1 ? 'A note or nudge you set is' : `${quietHit.length} notes and nudges you set are`} inside quiet hours and won't be sent on time.</div>}
+        </div>
+        <div className="flex items-center gap-3 text-[13px] text-stone-200"><span className="flex-1">Most in one day<span className="block text-[11px] text-stone-500">Notes to self don't count</span></span>
+          <button onClick={() => save((x) => { x.cap = Math.max(1, cfg.cap - 1); })} aria-label="Fewer" className="w-9 h-9 rounded-md bg-stone-800 flex items-center justify-center"><Minus size={14} /></button><span className="mono w-6 text-center" data-notify-cap>{cfg.cap}</span><button onClick={() => save((x) => { x.cap = Math.min(20, cfg.cap + 1); })} aria-label="More" data-notify-cap-up className="w-9 h-9 rounded-md bg-stone-800 flex items-center justify-center"><Plus size={14} /></button></div>
+        <button onClick={() => save((x) => { x.hideFood = !cfg.hideFood; })} role="switch" aria-checked={cfg.hideFood} data-notify-hide className="w-full flex items-center gap-3 text-left text-[13px] text-stone-200"><span className="flex-1">Hide food numbers on lock screen</span>{sw(cfg.hideFood)}</button>
+      </div>
+    </div>
+  );
+}
+const routineDateOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function DayReminders() {
   const [cfg, setCfg] = useState(null);
   const [busy, setBusy] = useState('');
@@ -20848,37 +20936,38 @@ function DayReminders() {
   const sup = remindSupport();
   const run = async (what, fn) => {
     setBusy(what); setMsg('');
-    try { await fn(); if (what === 'test') setMsg('Test saved. It should arrive within about 5 minutes (the timer runs every 5).'); }
+    try { await fn(); if (what === 'test') setMsg('Test saved on the server. It arrives the next time the timer runs, which can be hours. Press Send a test on a type below to see one now.'); }
     catch (e) { setMsg(REMIND_MSG[e.message] || e.message); }
     setBusy('');
   };
   if (!cfg) return null;
   return (
     <div className="mb-4" data-day-reminders>
-      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><IcBell size={13} /> Reminders<span data-day-reminders-pill className={`ml-auto normal-case tracking-normal rounded-full px-2 py-0.5 text-[11px] ${cfg.on ? 'bg-emerald-400/15 text-emerald-300' : 'bg-stone-800 text-stone-400'}`}>{cfg.on ? 'On' : 'Off'}</span></div>
+      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider mono text-stone-400 mb-1.5"><IcBell size={13} /> Notifications<span data-day-reminders-pill className={`ml-auto normal-case tracking-normal rounded-full px-2 py-0.5 text-[11px] ${cfg.on ? 'bg-emerald-400/15 text-emerald-300' : 'bg-stone-800 text-stone-400'}`}>{cfg.on ? 'On' : 'Off'}</span></div>
       <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
         {cfg.on ? (
           <>
-            <div className="text-[13px] text-stone-100" data-day-reminders-state="on">On · a notification {ROUTINE_REMIND.lead} minutes before each item</div>
+            <div className="text-[13px] text-stone-100" data-day-reminders-state="on">Notifications are on for this phone.</div>
             <div className="text-[12px] text-stone-400 leading-snug">
-              {cfg.next ? <>Next: {cfg.next.title}, sent about {remindClock(cfg.next.at)}.</> : 'Nothing left to remind you about in the next few days.'}
+              {cfg.next ? <>Next: {cfg.next.title}, about {remindClock(cfg.next.at)}.</> : 'Nothing to send in the next few days.'}
               {cfg.synced ? <span className="text-stone-500"> Updated {remindClock(cfg.synced)}.</span> : null}
             </div>
             {cfg.err && <div className="text-[12px] text-rose-300 leading-snug" data-day-reminders-err>{cfg.err}</div>}
             <div className="flex gap-2">
-              <button onClick={() => run('test', remindTest)} disabled={!!busy} data-day-reminders-test className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-stone-100 disabled:opacity-50">{busy === 'test' ? 'Saving…' : 'Send a test'}</button>
+              <button onClick={() => run('test', remindTest)} disabled={!!busy} data-day-reminders-test className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-stone-100 disabled:opacity-50">{busy === 'test' ? 'Saving…' : 'Test delivery'}</button>
               <button onClick={() => run('off', remindOff)} disabled={!!busy} data-day-reminders-off className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'off' ? 'Turning off…' : 'Turn off'}</button>
             </div>
           </>
         ) : (
           <>
-            <div className="text-[12px] text-stone-400 leading-snug">A notification {ROUTINE_REMIND.lead} min before each item. Done and skipped items stay quiet.</div>
+            <div className="text-[12px] text-stone-400 leading-snug">Eight kinds, each with its own switch below. Finished and skipped things stay quiet.</div>
             {sup === 'home' && <div className="text-[12px] text-amber-300 leading-snug">{REMIND_MSG.home}</div>}
             {sup === 'denied' && <div className="text-[12px] text-amber-300 leading-snug">{REMIND_MSG.denied}</div>}
-            <button onClick={() => run('on', remindOn)} disabled={!!busy || sup !== 'ok'} data-day-reminders-on className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy === 'on' ? 'Turning on…' : 'Turn on reminders'}</button>
+            <button onClick={() => run('on', remindOn)} disabled={!!busy || sup !== 'ok'} data-day-reminders-on className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy === 'on' ? 'Turning on…' : 'Turn on notifications'}</button>
           </>
         )}
         {msg && <div className="text-[12px] text-stone-300 leading-snug" data-day-reminders-msg>{msg}</div>}
+        <NotifySettings live={cfg.on && sup === 'ok'} />
       </div>
     </div>
   );
@@ -21080,7 +21169,7 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
       if (!on) return;
       setAreasRaw(routineAreasClean(ar));
       const clean = routineStateClean(st);
-      setStateRaw(clean); if (!st || !st.wakeRow || !st.stepsRow) await storage.set('routine:state', clean);
+      setStateRaw(clean); if (!st || !st.wakeRow || !st.stepsRow || !st.notifySet) await storage.set('routine:state', clean);
       setGoalsRaw(routineGoalsClean(g)); setTodosRaw(routineTodosClean(t));
       const ns = routineNotesPrune(routineNotesClean(nt), today());
       setNotesRaw(ns); if (Array.isArray(nt) && ns.length !== nt.length) await storage.set('routine:notes', ns);
@@ -21427,6 +21516,13 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         <button onClick={() => setActiveDate(addDays(date, 1))} aria-label="Next day" className="p-1.5 -mr-1.5 text-stone-400 shrink-0"><ChevronRight size={20} /></button>
       </div>
 
+      {isToday && state.notifyNews && (
+        <div className="rounded-xl border border-sky-400/40 bg-stone-900 mb-3 px-3 py-2.5" data-notify-news>
+          <div className="text-[13px] font-semibold text-stone-50">Notifications changed</div>
+          <div className="text-[12px] text-stone-400 leading-snug mt-0.5">Only your workout and items at a set time notify you now, not every item. To add another, open it in your routine and tick Notify me.</div>
+          <div className="flex gap-4 mt-2 text-[13px]"><button onClick={() => { setState((cur) => { const { notifyNews, ...r } = cur; return r; }); onEdit(tpl.id); }} data-notify-news-edit className="text-sky-300 font-semibold">Choose items</button><button onClick={() => setState((cur) => { const { notifyNews, ...r } = cur; return r; })} data-notify-news-ok className="text-stone-400">Got it</button></div>
+        </div>
+      )}
       <DayNotesCard notes={notes} setNotes={setNotes} date={date} />
 
       {isToday && (() => {
@@ -22965,7 +23061,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
     const slot = (ROUTINE_MEALS.find(([k]) => !usedSlots.has(k)) || ROUTINE_MEALS[0])[0];
     const item = kind === 'free' ? { id, kind: 'free', title: 'Free time', mins: mins || 60 } : kind === 'divider' ? { id, kind: 'divider', title: '', mins: 0 }
       : kind === 'meal' ? { id, kind: 'meal', title: (ROUTINE_MEALS.find(([k]) => k === slot) || [, 'Meal'])[1].replace(/ \d$/, ''), mins: Math.min(mins || 30, 40), slot }
-      : kind === 'workout' ? { id, kind: 'workout', title: 'Workout', mins: Math.max(mins || 60, 45) } : { id, kind: 'task', title: '', mins: mins || 30 };
+      : kind === 'workout' ? { id, kind: 'workout', title: 'Workout', mins: Math.max(mins || 60, 45), notify: true } : { id, kind: 'task', title: '', mins: mins || 30 };
     editT((t) => { if (at != null) t.items.splice(at, 0, item); else t.items = routinePlaceNew(t.items, t.start, item); });
     setOpen(id); setFresh(id);
   };
@@ -23213,7 +23309,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                         <button role="checkbox" aria-checked={!!it.nudge} onClick={() => editItem(it.id, (r) => { if (r.nudge) delete r.nudge; else r.nudge = '20:00'; })} data-day-item-nudge-on className="flex items-center gap-2 text-left text-[13px] text-stone-200 flex-1"><span className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${it.nudge ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>Nudge me if it isn't done by{it.nudge ? '' : '…'}</button>
                         {it.nudge && <input type="time" value={it.nudge} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editItem(it.id, (r) => { r.nudge = v; }); }} aria-label="Nudge time" data-day-item-nudge-at className={`${DAY_FIELD_FIT} w-[120px]`} />}
                       </div>
-                      {it.nudge && <div className="text-[11px] text-stone-500 mt-1">Needs notifications turned on in Settings.</div>}
+                      {it.nudge && <div className="text-[11px] text-stone-500 mt-1">Needs notifications on: Routines & rules → Settings.</div>}
                     </div>
                     ) : (
                     <div data-day-item-start>
@@ -23228,6 +23324,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
                       {it.lock
                         ? <div className="flex items-center gap-2 mt-2"><input type="time" value={it.at || routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editT((t) => { t.items = routineMoveTo(t.items, t.start, it.id, v); }); }} aria-label="Start time" data-day-item-at className={`${DAY_FIELD_FIT} w-[118px]`} /><span className="text-[11px] text-stone-500 leading-snug">It stays at this time, even if earlier things run long.</span></div>
                         : <div className="text-[11px] text-stone-500 mt-1.5">Starts at {routineClock(x.start)}, when the one before ends.</div>}
+                      <button role="checkbox" aria-checked={!!it.notify} onClick={() => editItem(it.id, (r) => { if (r.notify) delete r.notify; else r.notify = true; })} data-day-item-notify className="flex items-center gap-2 text-left text-[13px] text-stone-200 mt-2.5"><span className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${it.notify ? 'bg-sky-400 border-sky-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>Notify me before it starts</button>
                     </div>
                     )}
                     <div>
@@ -23761,7 +23858,7 @@ export default function FitnessTracker() {
   useEffect(() => {
     try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch {}
     remindSoon(1500); widgetSoon(1200);
-    const h = (ev) => { const k = String(ev.detail || ''); if (k.startsWith('routine:') || k.startsWith('checkin:') || k === 'cycle:anchor') remindSoon(); if (/^(routine:(state|day:)|checkin:|mealtree:2|workout:2|supplements:|steps:2|schedule:active|cycle:anchor)/.test(k)) widgetSoon(); };
+    const h = (ev) => { const k = String(ev.detail || ''); if (/^(routine:|checkin:|nutrition:2|mealtree:2|workout:2|supplements:|steps:|pantry:|goals:active|training:phase|schedule:active|cycle:anchor|notify:settings)/.test(k)) remindSoon(); if (/^(routine:(state|day:)|checkin:|mealtree:2|workout:2|supplements:|steps:2|schedule:active|cycle:anchor)/.test(k)) widgetSoon(); };
     const v = () => { if (document.visibilityState === 'visible') { remindSoon(1000); widgetSoon(200); } };
     window.addEventListener('sft:write', h); document.addEventListener('visibilitychange', v);
     return () => { window.removeEventListener('sft:write', h); document.removeEventListener('visibilitychange', v); };
@@ -23781,6 +23878,14 @@ export default function FitnessTracker() {
     return () => { document.removeEventListener('visibilitychange', vis); window.removeEventListener('focus', roll); window.removeEventListener('pageshow', roll); clearInterval(t); };
   }, []);
   const [currentDay, setCurrentDay] = useState(getDayOfWeek());
+  // A tapped notification: the app was closed (the address says where to go) or already open (the worker tells us).
+  useEffect(() => {
+    const u = window.location.search;
+    if (/[?&]go=/.test(u)) { window.history.replaceState(null, '', window.location.pathname); notifyGo(u, setTab, setActiveDate); }
+    const h = (e) => { if (e.data?.go) notifyGo(e.data.go, setTab, setActiveDate); };
+    const sw = navigator.serviceWorker; sw?.addEventListener?.('message', h); sw?.startMessages?.();
+    return () => sw?.removeEventListener?.('message', h);
+  }, []);
   const [showSettings, setShowSettings] = useState(false);
   // The guide: which lessons are done, the lesson list, and the lesson running now.
   const [tour, setTourRaw] = useState(null);

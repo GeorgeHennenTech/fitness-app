@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { routineToAnytime, routineToTimed, routineAnyState, routineLine, routineAnys, routineRepeatClean, routineRepeatOn, routineRepeatDates, routineRepeatText, routineTodosDueOn, routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineReminders, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineToAnytime, routineToTimed, routineAnyState, routineLine, routineAnys, routineRepeatClean, routineRepeatOn, routineRepeatDates, routineRepeatText, routineTodosDueOn, routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -331,15 +331,13 @@ test('fixed blocks: the day flows around them', () => {
   assert.equal(R.routineItemClean({ kind: 'task', title: 'w', mins: 60, block: true }).block, undefined); // needs a set time
 });
 
-test('reminders: 15 minutes early, only for what is still to do', () => {
-  const t = (id, kind, start, mins, more = {}) => ({ id, kind, title: id, start, end: start + mins, mins, ...more });
-  const day = [t('Morning', 'divider', 420, 0), t('Breakfast', 'meal', 420, 20), t('Gym', 'workout', 440, 60), t('Walk', 'task', 500, 30, { skipped: true }), t('Shake', 'meal', 530, 5, { steps: [{ id: 'a', text: 'Whey' }, { id: 'b', text: 'Creatine' }] })];
-  const r = R.routineReminders(day, '2026-12-02', { Gym: { at: 1 } });
-  assert.deepEqual(r.map((x) => [x.k, x.min, x.title]), [['2026-12-02:Breakfast:420', 405, 'Breakfast'], ['2026-12-02:Shake:530', 515, 'Shake']]);
-  assert.equal(r[0].body, 'Starts at 7:00am, in 15 minutes.');
-  assert.equal(r[1].body, 'Starts at 8:50am, in 15 minutes. Whey, Creatine.');
-  // moved later: a new key, so it is reminded again at the new time
-  assert.notEqual(R.routineReminders([t('Breakfast', 'meal', 450, 20)], '2026-12-02', {})[0].k, r[0].k);
+test('notify me: on once for the workout and set times, then left alone', () => {
+  const raw = { tpls: [{ id: 't', name: 'W', start: '07:00', items: [it('g', 'Gym', 60, { kind: 'workout' }), it('w', 'Work', 60, { lock: true, at: '09:00' }), it('r', 'Read', 10)] }] };
+  const s1 = R.routineStateClean(raw), by = (s) => s.tpls[0].items.filter((x) => x.notify).map((x) => x.id);
+  assert.deepEqual(by(s1), ['g', 'w']); assert.ok(s1.notifyNews);
+  delete s1.tpls[0].items.find((x) => x.id === 'g').notify; const { notifyNews, ...seen } = s1;
+  const s2 = R.routineStateClean(seen); assert.deepEqual(by(s2), ['w']); assert.ok(!s2.notifyNews);
+  assert.ok(!R.routineStateClean(null).notifyNews);
 });
 
 test('notes: clean, which show on a day, daily turn, timed, prune', () => {
@@ -824,7 +822,7 @@ test('anytime: the timeline is identical with and without them', () => {
     const plain = planOf({ ...tpl, items }, log, rl);
     const mixed = planOf({ ...tpl, items: [anys[0], ...items.slice(0, 4), anys[1], ...items.slice(4), anys[2]] }, log, rl);
     assert.deepEqual(R.routineLine(mixed), plain); assert.equal(R.routineAnys(mixed).length, 3);
-    assert.deepEqual(R.routineNow(mixed, 700, {}), R.routineNow(plain, 700, {})); assert.deepEqual(R.routineReminders(mixed, 'd', {}), R.routineReminders(plain, 'd', {}));
+    assert.deepEqual(R.routineNow(mixed, 700, {}), R.routineNow(plain, 700, {}));
     assert.deepEqual(R.routineGuards(mixed), R.routineGuards(plain));
   }
 });

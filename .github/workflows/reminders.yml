@@ -1,6 +1,6 @@
 # Sends Day-tab reminders as phone notifications. Vercel's Hobby plan can only run a timer once a
-# day, so GitHub runs this one every 5 minutes instead. Reminders are sent 15 minutes before each
-# item, and stay sendable until the item starts, so a late run still arrives in time.
+# day, so GitHub runs this one instead. It asks for every 5 minutes, but GitHub starts it far less
+# often (about every 6 hours in December 2026). A notification whose window has passed is dropped.
 name: Reminders
 
 on:
