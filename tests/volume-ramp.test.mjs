@@ -13,6 +13,7 @@ const cut = (from, to) => {
 const code = [
   cut('const MUSCLE_MAP = {', '// >>> MEAL TREE ENGINE'),
   cut('const PHASE_PROFILES = {', '// Decide what to recommend'),
+  cut('// >>> WEIGHT WORDS', '// <<< WEIGHT WORDS'), 'const exWeight = (e) => weightWords(e);',
   cut('function computeProgression(', 'function ExerciseCard('),
   cut('// >>> VOLUME RAMP PLANNER', '// <<< VOLUME RAMP PLANNER'),
 ].join('\n');

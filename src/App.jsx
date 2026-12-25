@@ -1656,7 +1656,7 @@ function overloadCheck(history, opts = {}) {
   const stalled = streak >= lim.stalled && overloadDays(since, last.date) >= lim.minDays;
   // On a cut, holding strength is the goal: only a real drop is worth a flag.
   const status = dropping ? 'dropping' : opts.phase === 'cut' ? 'ok' : stalled ? 'stalled' : 'ok';
-  const step = Number(opts.step) > 0 ? Number(opts.step) : 5;
+  const step = Number(opts.step) > 0 ? Number(opts.step) : 5, unit = opts.unit || 'lb';
   const lo = opts.repMin || (opts.repMax ? Math.max(1, opts.repMax - 5) : 0);
   const suggestion = status === 'dropping' ? 'Strength is down from your recent best. Check sleep, food and recovery, or take a lighter week.'
     : status !== 'stalled' ? ''
@@ -1664,8 +1664,8 @@ function overloadCheck(history, opts = {}) {
         : opts.repMax ? `Add reps until every set hits ${opts.repMax}, then go up the smallest step your machine allows and drop back to about ${lo}.`
           : 'Add a rep or two across your sets each session. When they stop coming, go up the smallest step and start rebuilding reps.')
       : streak >= 5 ? `${streak} sessions without a new best. Take a lighter week, or swap to a similar lift for a few weeks.`
-        : opts.repMax && last.repsAtTop >= opts.repMax ? `You are at the top of the rep range: try ${last.top + step} lb next time.`
-          : `Aim for ${last.repsAtTop + 1} reps at ${last.top} lb next time.`;
+        : opts.repMax && last.repsAtTop >= opts.repMax ? `You are at the top of the rep range: try ${last.top + step} ${unit} next time.`
+          : `Aim for ${last.repsAtTop + 1} reps at ${last.top} ${unit} next time.`;
   return { status, streak, since, best: s[bi], last, suggestion, series: s.slice(-8), style };
 }
 // Every lift in the plan that has fallen behind, worst first.
@@ -1673,12 +1673,124 @@ function overloadCheck(history, opts = {}) {
 function overloadFlags(lifts, histories, phase) {
   const out = [];
   for (const l of lifts || []) {
-    const c = overloadCheck(histories?.[l.name], { phase, step: l.step, repMin: l.repMin, repMax: l.repMax, style: l.style, oneSide: l.oneSide });
-    if (c.status === 'stalled' || c.status === 'dropping') out.push({ name: l.name, ...c });
+    const c = overloadCheck(histories?.[l.name], { phase, step: l.step, repMin: l.repMin, repMax: l.repMax, style: l.style, oneSide: l.oneSide, unit: l.unit });
+    if (c.status === 'stalled' || c.status === 'dropping') out.push({ name: l.name, unit: l.unit || 'lb', ...c });
   }
   return out.sort((a, b) => (a.status === b.status ? b.streak - a.streak : a.status === 'dropping' ? -1 : 1));
 }
 // <<< OVERLOAD
+// >>> WEIGHT WORDS
+// What number goes in the weight box, by equipment. Pure; lifted by tests/weight-words.test.mjs.
+// head: the column header. unit: the same words after a number ("25 lb per dumbbell"). why: the (i) line.
+const WEIGHT_WORDS = {
+  db: { head: 'lb per dumbbell', unit: 'lb per dumbbell', why: 'Enter what is printed on one dumbbell. Two 20s is 20, not 40.' },
+  dbSolo: { head: 'lb per dumbbell', unit: 'lb per dumbbell', why: 'You hold one dumbbell. Enter what is printed on it.' },
+  dbOne: { head: 'lb (the one dumbbell)', unit: 'lb, the one dumbbell', why: 'One arm at a time. Enter the dumbbell in your hand; a set means both sides done.' },
+  kb: { head: 'lb per bell', unit: 'lb per bell', why: 'Enter the weight of one kettlebell. Two 35s is 35, not 70.' },
+  bar: { head: 'lb total (bar + plates)', unit: 'lb total', why: 'Add the bar and every plate on both ends. A 45 lb bar with a 45 on each side is 135.' },
+  stack: { head: 'lb on the stack', unit: 'lb on the stack', why: 'Enter the number the pin is set to.' },
+  stack2: { head: 'lb per stack', unit: 'lb per stack', why: 'Two handles, two stacks. Enter the pin number on one of them.' },
+  plates: { head: 'lb of plates, total', unit: 'lb of plates', why: 'Add up every plate you loaded on both sides. Leave out the sled, arm or bar.' },
+  platesSled: { head: 'lb total (plates + sled)', unit: 'lb total', why: 'Add up every plate on both sides, plus the empty weight of the sled, arm or bar.' },
+  body: { head: 'added lb (0 = bodyweight)', unit: 'lb added', why: 'Enter only what you add with a belt, vest or plate. Just your body is 0.' },
+  assist: { head: 'lb of help', unit: 'lb of help', why: 'Enter the help the machine gives you. Less help is harder, so this number should go down.' },
+  other: { head: 'lb', unit: 'lb', why: 'Enter the weight you lift, the same way every time.' },
+};
+// Choices for the plan editor. The value is saved on the exercise as `equip`.
+const WEIGHT_EQUIP = [['db', 'Dumbbells'], ['kb', 'Kettlebell'], ['bar', 'Barbell or other bar'], ['stack', 'Cable or weight stack'], ['stack2', 'Two cable stacks'], ['plates', 'Plate-loaded or Smith machine'], ['body', 'Bodyweight'], ['assist', 'Assisted machine']];
+const WEIGHT_PLATE_LIFTS = /\bhack squat|\bleg press|pendulum|belt squat|t-?bar row machine|hip thrust machine|reverse hyper|seated calf raise|plate[- ]loaded|hammer strength|smith/i;
+const WEIGHT_ONE_BELL = /goblet|pullover|suitcase|snatch|overhead tri\w* extension|landmine|windmill|get-?up/i;
+const WEIGHT_LEG_LIFT = /lunge|split squat|step-?up|\bleg\b|\brdl\b|deadlift|squat|calf/i;
+const WEIGHT_TWO_STACKS = /cable (fly|crossover)|cable rear delt|crossover/i;
+// The kind of equipment, before sides: what you chose, else the library's equipment, else the name.
+function weightEquip(ex, libEquip) {
+  if (WEIGHT_EQUIP.some(([id]) => id === ex?.equip)) return ex.equip;
+  const n = String(ex?.name || ''), e = String(libEquip || '').toLowerCase();
+  if (/assisted/i.test(n)) return 'assist';
+  if (e === 'dumbbells') return 'db';
+  if (e === 'kettlebell') return 'kb';
+  if (/^(barbell|ez bar|trap bar|safety bar)/.test(e)) return 'bar';
+  if (e === 'smith machine') return 'plates';
+  if (e === 'machine') return /captain|glute-ham/i.test(n) ? 'body' : WEIGHT_PLATE_LIFTS.test(n) ? 'plates' : 'stack';
+  if (e === 'cable') return WEIGHT_TWO_STACKS.test(n) ? 'stack2' : 'stack';
+  if (['bodyweight', 'bench', 'box', 'ab wheel'].includes(e)) return 'body';
+  if (e) return 'other';
+  // Not in the library: go by the name.
+  if (/kettlebell|\bkb\b/i.test(n)) return 'kb';
+  if (/\bdb\b|dumb-?bell|goblet|arnold|hammer curl|concentration/i.test(n)) return 'db';
+  if (/cable|pulldown|pushdown|face pull|rope/i.test(n)) return WEIGHT_TWO_STACKS.test(n) ? 'stack2' : 'stack';
+  if (WEIGHT_PLATE_LIFTS.test(n)) return 'plates';
+  if (/machine|pec deck|leg (curl|extension)|hamstring curl|abduct|adduct/i.test(n)) return 'stack';
+  if (/barbell|\bbb\b|ez[- ]?bar|trap[- ]?bar|t-?bar|bench press|deadlift|\brdl\b|back squat|front squat|\bsquats?$|overhead press|\bohp\b|good morning|skull|hip thrust|rack pull|\bcleans?\b|snatch/i.test(n)) return 'bar';
+  if (/pull-?up|chin-?up|\bdips?\b|push-?up|sit-?up|crunch|leg raise|knee raise|plank|inverted row|nordic/i.test(n)) return 'body';
+  return 'other';
+}
+// → { kind, equip, head, unit, why, sledAsk }. oneSide: whether it is done one side at a time.
+function weightWords(ex, libEquip, oneSide) {
+  const equip = weightEquip(ex, libEquip), n = String(ex?.name || '');
+  let kind = equip;
+  // "10 each" on lunges is one leg at a time with two dumbbells, so only arm work is "the one dumbbell".
+  if (equip === 'db') kind = WEIGHT_ONE_BELL.test(n) ? 'dbSolo' : oneSide && !WEIGHT_LEG_LIFT.test(n) ? 'dbOne' : 'db';
+  if (equip === 'plates' && ex?.sled === true) kind = 'platesSled';
+  return { kind, equip, ...WEIGHT_WORDS[kind], sledAsk: equip === 'plates' && typeof ex?.sled !== 'boolean' };
+}
+// Dumbbell lifts logged both ways: some sessions as one dumbbell, some as the pair.
+// A session is suspect when its top weight is about twice another session's within
+// `days`, with nothing in between: real progress passes through the middle (20, 25, 30…).
+const WEIGHT_DOUBLE = { days: 28, lo: 1.8, hi: 2.2, bridgeLo: 1.25, near: 1.25 };
+// workouts: [{ date, entry }], isPair(name): a lift done with two dumbbells.
+// → [{ name, count, usual, sessions: [{ date, sets: [{ i, from, to, reps }] }] }]
+function weightDoubleScan(workouts, isPair) {
+  const by = {};
+  for (const { date, entry } of workouts || []) {
+    const sets = entry?.sets || entry || {};
+    for (const name of Object.keys(sets)) {
+      if (!Array.isArray(sets[name]) || !isPair(name)) continue;
+      const rows = sets[name].map((s, i) => ({ i, w: parseFloat(s?.weight) || 0, reps: s?.reps })).filter((s) => s.w > 0);
+      if (rows.length) (by[name] = by[name] || []).push({ date, rows, top: Math.max(...rows.map((r) => r.w)) });
+    }
+  }
+  const gap = (a, b) => Math.abs(Date.parse(`${a.date}T00:00:00Z`) - Date.parse(`${b.date}T00:00:00Z`)) / 86400000;
+  const out = [];
+  for (const name of Object.keys(by)) {
+    const list = by[name].sort((a, b) => (a.date < b.date ? -1 : 1));
+    const low = new Map(); // suspect session → the usual weight it is about twice of
+    for (const x of list) {
+      const near = list.filter((y) => y !== x && gap(x, y) <= WEIGHT_DOUBLE.days);
+      const halves = near.filter((y) => x.top / y.top >= WEIGHT_DOUBLE.lo && x.top / y.top <= WEIGHT_DOUBLE.hi);
+      if (!halves.length) continue;
+      const ref = Math.max(...halves.map((y) => y.top));
+      if (near.some((y) => y.top > ref * WEIGHT_DOUBLE.bridgeLo && y.top < x.top / WEIGHT_DOUBLE.bridgeLo)) continue;
+      low.set(x, ref);
+    }
+    // Sessions beside a suspect one at about the same weight were logged the same way.
+    for (let grew = low.size > 0; grew;) {
+      grew = false;
+      for (const x of list) {
+        if (low.has(x)) continue;
+        const by2 = [...low.keys()].find((y) => gap(x, y) <= WEIGHT_DOUBLE.days && x.top / y.top <= WEIGHT_DOUBLE.near && y.top / x.top <= WEIGHT_DOUBLE.near);
+        if (by2) { low.set(x, low.get(by2)); grew = true; }
+      }
+    }
+    if (!low.size) continue;
+    const sessions = list.filter((x) => low.has(x)).map((x) => ({ date: x.date, sets: x.rows.filter((r) => r.w >= low.get(x) * 1.6).map((r) => ({ i: r.i, from: r.w, to: Math.round(r.w * 50) / 100, reps: r.reps })) })).filter((x) => x.sets.length);
+    if (sessions.length) out.push({ name, usual: Math.max(...low.values()), count: sessions.reduce((t, x) => t + x.sets.length, 0), sessions });
+  }
+  return out.sort((a, b) => b.count - a.count);
+}
+// One stored workout with some weights changed. A set only changes if it still holds `from`,
+// so an edit made since is never overwritten. changes: [{ name, i, from, to }]
+function weightSwap(entry, changes, back) {
+  const next = JSON.parse(JSON.stringify(entry || {}));
+  const sets = next.sets || next;
+  let n = 0;
+  for (const c of changes) {
+    const row = sets[c.name]?.[c.i], was = back ? c.to : c.from;
+    if (row && Math.abs((parseFloat(row.weight) || 0) - was) < 0.01) { row.weight = String(back ? c.from : c.to); n++; }
+  }
+  return { entry: next, n };
+}
+// <<< WEIGHT WORDS
 // >>> CHECKIN
 // The morning check-in and the streaks. Pure part, lifted by tests/checkin.test.mjs.
 // checkin:{date} = { at, wake: 'HH:MM', sleep: hours, energy: 1-5 }.
@@ -1735,6 +1847,13 @@ function checkinCompare(checkins, scores, goal = CHECKIN.sleepGoal) {
 // The style and sides of one exercise, using the exercise library's movement pattern when it knows the lift.
 function exStyle(ex) { return overloadStyle(ex, EXERCISE_LIBRARY.find((l) => l.name === ex?.name)?.pattern); }
 function exOneSide(ex) { return overloadOneSide(ex); }
+// The weight wording for one exercise from the plan, or for a lift known only by name
+// (the plan's own settings for that name still count).
+function exWeight(ex) { return weightWords(ex, EXERCISE_LIBRARY.find((l) => l.name === ex?.name)?.equipment, exOneSide(ex)); }
+function exWeightByName(name) {
+  const plan = Object.values(SCHEDULE_RAW || SCHEDULE || {}).flatMap((d) => (d?.blocks || []).flatMap((b) => (b.exercises || []).filter((e) => e?.name === name)));
+  return exWeight(plan.find((e) => e.equip) || plan[0] || { name });
+}
 let PREFS = { ...PREF_DEFAULTS };
 const _prefsListeners = new Set();
 async function loadPrefs() { PREFS = prefsClean(await storage.get('app:prefs')); _prefsListeners.forEach((fn) => fn()); return PREFS; }
@@ -4232,6 +4351,8 @@ function normalizeSchedule(parsed) {
           ...(ex.rpe ? { rpe: String(ex.rpe) } : {}),
           ...(typeof ex.progression === 'number' ? { progression: ex.progression } : {}),
           ...(ex.track === true && typeof ex.oneArm === 'boolean' ? { oneArm: ex.oneArm } : {}),
+          ...(ex.track === true && WEIGHT_EQUIP.some(([id]) => id === ex.equip) ? { equip: ex.equip } : {}),
+          ...(ex.track === true && typeof ex.sled === 'boolean' ? { sled: ex.sled } : {}),
           ...(ex.track === true && (ex.style === 'load' || ex.style === 'reps') ? { style: ex.style } : {}),
           ...(ex.note ? { note: String(ex.note) } : {}),
         })),
@@ -5829,21 +5950,21 @@ function OneRepMaxPanel() {
           <div className="space-y-1.5">
             {g.rows.map((r) => {
               const dirty = edits[r.name] !== undefined;
-              const best = oneRmBest(r.tested, r.est?.est);
+              const best = oneRmBest(r.tested, r.est?.est), unit = exWeightByName(r.name).unit;
               return (
                 <div key={r.name} className="bg-stone-900 border border-stone-800 rounded-lg px-3 py-2.5" data-one-rm-row={r.name}>
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="text-sm text-stone-100 min-w-0 truncate">{r.name}</div>
                     <div className="mono text-sm tabular shrink-0" data-one-rm-best>
-                      {!best ? <span className="text-stone-600">no data</span> : best.tested ? <span className="text-amber-400">{best.lb} lb</span> : <span className="text-stone-200">~{best.lb} lb</span>}
+                      {!best ? <span className="text-stone-600">no data</span> : best.tested ? <span className="text-amber-400">{best.lb} {unit}</span> : <span className="text-stone-200">~{best.lb} {unit}</span>}
                     </div>
                   </div>
                   <div className="mono text-[11px] text-stone-500 mt-0.5" data-one-rm-basis>
-                    {r.est ? `Estimated ~${Math.round(r.est.est)} lb from ${r.est.weight} × ${r.est.reps} on ${fmtDate(r.est.date)}` : 'No sets of 12 reps or fewer logged yet'}
-                    {r.tested ? (best?.beaten ? ` · now above the ${r.tested.lb} lb you tested ${fmtDate(r.tested.date)}` : ` · tested ${fmtDate(r.tested.date)}`) : ''}
+                    {r.est ? `Estimated ~${Math.round(r.est.est)} ${unit} from ${r.est.weight} × ${r.est.reps} on ${fmtDate(r.est.date)}` : 'No sets of 12 reps or fewer logged yet'}
+                    {r.tested ? (best?.beaten ? ` · now above the ${r.tested.lb} ${unit} you tested ${fmtDate(r.tested.date)}` : ` · tested ${fmtDate(r.tested.date)}`) : ''}
                   </div>
                   <div className="flex items-center gap-2 mt-2">
-                    <input type="number" inputMode="decimal" placeholder="Tested max, lb" aria-label={`Tested one-rep max for ${r.name}, pounds`} data-one-rm-input
+                    <input type="number" inputMode="decimal" placeholder={`Tested max, ${unit}`} aria-label={`Tested one-rep max for ${r.name}, ${unit}`} data-one-rm-input
                       value={edits[r.name] ?? (r.tested ? String(r.tested.lb) : '')} onChange={(e) => setEdits((p) => ({ ...p, [r.name]: e.target.value }))}
                       className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded px-2 py-1.5 text-sm mono" />
                     <button onClick={() => save(r.name)} disabled={!dirty} data-one-rm-save className="bg-amber-400 disabled:bg-stone-800 disabled:text-stone-600 text-stone-950 font-semibold rounded px-3 py-1.5 text-[12px]">Save</button>
@@ -5926,6 +6047,9 @@ function planExercise(raw, softBlock, softExercise, todayStr) {
   // (left unset, the app works them out from the name).
   if (!(track && typeof raw.oneArm === 'boolean')) delete out.oneArm;
   if (!(track && (raw.style === 'load' || raw.style === 'reps'))) delete out.style;
+  // Equipment you picked over the app's guess, and whether a sled or arm is counted in the weight.
+  if (!(track && typeof raw.equip === 'string' && raw.equip)) delete out.equip;
+  if (!(track && typeof raw.sled === 'boolean')) delete out.sled;
   return out;
 }
 // A draft made safe to save: seven days, tidy names, no empty rows.
@@ -6422,24 +6546,24 @@ function schemeSets(scheme) {
 }
 // Today's first-group weight. history is newest first: [{ date, sets: [{ weight, reps }] }].
 // → { weight (null when it cannot be worked out), change: 'first' | 'up' | 'down' | 'same' | '1rm' | 'need1rm', why }
-function schemeWorkWeight(scheme, history, oneRm) {
+function schemeWorkWeight(scheme, history, oneRm, unit = 'lb') {
   const g = scheme.groups[0], r = schemeReps(g.reps);
   if (g.basis === 'pct1rm') {
     if (!(oneRm > 0)) return { weight: null, change: 'need1rm', why: 'Add a 1RM for this lift in Settings, or log a few sets, and the weights will be worked out for you.' };
-    return { weight: schemeRound(oneRm * g.pct / 100, scheme.round), change: '1rm', why: `${g.pct}% of your ${Math.round(oneRm)} lb 1RM.` };
+    return { weight: schemeRound(oneRm * g.pct / 100, scheme.round), change: '1rm', why: `${g.pct}% of your ${Math.round(oneRm)} ${unit} 1RM.` };
   }
   const last = (history?.[0]?.sets || []).slice(0, g.sets).filter((s) => parseFloat(s?.weight) > 0);
   if (!last.length) return { weight: null, change: 'first', why: `First time: find a weight you can lift for ${g.reps} reps${g.effort ? ` (${g.effort.toLowerCase()})` : ''}, and log it.` };
   const w = Math.max(...last.map((s) => parseFloat(s.weight)));
   const reps = last.map((s) => parseInt(s.reps) || 0);
   const full = last.length >= g.sets;
-  if (scheme.add > 0 && full && reps.every((n) => n >= r.repMax)) return { weight: w + scheme.add, change: 'up', why: `You hit ${r.repMax} on ${g.sets === 1 ? 'your set' : g.sets === 2 ? 'both sets' : `all ${g.sets} sets`} at ${w} lb last time, so add ${scheme.add} lb.` };
-  if (scheme.drop > 0 && full && reps.every((n) => n > 0 && n < r.repMin)) return { weight: Math.max(scheme.round, w - scheme.drop), change: 'down', why: `Every set fell short of ${r.repMin} at ${w} lb last time, so take off ${scheme.drop} lb.` };
-  return { weight: w, change: 'same', why: `Stay at ${w} lb until ${g.sets === 1 ? 'your set hits' : g.sets === 2 ? 'both sets hit' : 'every set hits'} ${r.repMax} (last time: ${reps.join(', ')}).` };
+  if (scheme.add > 0 && full && reps.every((n) => n >= r.repMax)) return { weight: w + scheme.add, change: 'up', why: `You hit ${r.repMax} on ${g.sets === 1 ? 'your set' : g.sets === 2 ? 'both sets' : `all ${g.sets} sets`} at ${w} ${unit} last time, so add ${scheme.add} lb.` };
+  if (scheme.drop > 0 && full && reps.every((n) => n > 0 && n < r.repMin)) return { weight: Math.max(scheme.round, w - scheme.drop), change: 'down', why: `Every set fell short of ${r.repMin} at ${w} ${unit} last time, so take off ${scheme.drop} lb.` };
+  return { weight: w, change: 'same', why: `Stay at ${w} ${unit} until ${g.sets === 1 ? 'your set hits' : g.sets === 2 ? 'both sets hit' : 'every set hits'} ${r.repMax} (last time: ${reps.join(', ')}).` };
 }
 // The whole session for this lift: warm-ups and a target weight for every working set.
-function schemePlan(scheme, history, oneRm) {
-  const work = schemeWorkWeight(scheme, history, oneRm);
+function schemePlan(scheme, history, oneRm, unit) {
+  const work = schemeWorkWeight(scheme, history, oneRm, unit);
   const top = work.weight;
   const sets = schemeSets(scheme).map((s) => {
     const g = scheme.groups[s.group];
@@ -7241,6 +7365,25 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                             </div>
                           </div>
                           {ex.track !== false && (() => {
+                            const w = exWeight(ex);
+                            return (
+                              <div data-plan-ex-equip-wrap>
+                                <label className="block"><span className={label}>Equipment</span>
+                                  <select value={ex.equip || ''} onChange={(e) => set((r) => { if (e.target.value) r.equip = e.target.value; else delete r.equip; })} data-plan-ex-equip className={field}>
+                                    <option value="">Auto: {(WEIGHT_EQUIP.find(([id]) => id === exWeight({ ...ex, equip: undefined }).equip) || [])[1] || 'not sure'}</option>
+                                    {WEIGHT_EQUIP.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+                                  </select></label>
+                                <div className="text-[11px] text-stone-500 leading-snug mt-1" data-plan-ex-equip-note>Weight box says <span className="text-stone-300">{w.head}</span>. {w.why}</div>
+                                {w.equip === 'plates' && (
+                                  <button onClick={() => set((r) => { r.sled = r.sled !== true; })} role="checkbox" aria-checked={ex.sled === true} data-plan-ex-sled className="mt-2 w-full flex items-center gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950 px-3 py-2.5">
+                                    <span className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${ex.sled ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={14} strokeWidth={3} /></span>
+                                    <span className="text-[13px] text-stone-100">Count the sled, arm or bar weight</span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+                          {ex.track !== false && (() => {
                             const side = exOneSide(ex), sty = exStyle(ex);
                             return (
                               <div className="grid grid-cols-2 gap-2" data-plan-ex-sides-style>
@@ -7261,7 +7404,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                   </div>
                                 </div>
                                 <div className="col-span-2 text-[11px] text-stone-500 leading-snug -mt-0.5">
-                                  {side ? 'Log the weight on one side (20 lb, not 40). A set means both sides done.' : 'Log the total weight you lift.'}{' '}
+                                  {side ? 'A set means both sides done. ' : ''}
                                   {sty === 'reps' ? 'Progress counts more reps at the same weight; flagged after 5 sessions and 4 weeks without any.' : 'Expected to add weight; flagged after 3 sessions and 2 weeks without a new best.'}
                                   {(typeof ex.oneArm !== 'boolean' || !ex.style) && ' Set for you from the exercise until you change it.'}
                                 </div>
@@ -7906,7 +8049,7 @@ function OverloadCard({ history, phase, todayNames }) {
   const toggleFold = () => { const v = !folded; setFolded(v); storage.set('ui:overload', { folded: v }).catch(() => {}); };
   const lifts = useMemo(() => {
     const seen = new Map();
-    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track && e.name && !seen.has(e.name)) seen.set(e.name, { name: e.name, step: e.progression, repMin: e.repMin, repMax: e.repMax, style: exStyle(e), oneSide: exOneSide(e) });
+    for (const d of Object.values(SCHEDULE_RAW || SCHEDULE || {})) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.track && e.name && !seen.has(e.name) && exWeight(e).kind !== 'assist') seen.set(e.name, { name: e.name, step: e.progression, repMin: e.repMin, repMax: e.repMax, style: exStyle(e), oneSide: exOneSide(e), unit: exWeight(e).unit });
     return [...seen.values()];
   }, [SCHEDULE_RAW, SCHEDULE]);
   const flags = useMemo(() => overloadFlags(lifts, history, phase), [lifts, history, phase]);
@@ -7948,7 +8091,7 @@ function OverloadCard({ history, phase, todayNames }) {
                   <span className={`mono text-[11px] shrink-0 ${f.status === 'dropping' ? 'text-rose-300' : 'text-amber-300'}`}>{f.status === 'dropping' ? 'dropping' : `${f.streak} sessions`}</span>
                 </span>
                 <span className="block text-[11px] text-stone-400 leading-snug mt-0.5" data-overload-why>
-                  {f.status === 'dropping' ? `Best recently ~${Math.round(Math.max(...f.series.slice(-4).map((x) => x.e1rm)))} lb est. 1RM; last ${Math.round(f.last.e1rm)} lb.` : `No new best since ${fmtDate(f.since)} (${f.best.top} × ${f.best.repsAtTop}). Last: ${f.last.top} × ${f.last.repsAtTop}.`}
+                  {f.status === 'dropping' ? `Best recently ~${Math.round(Math.max(...f.series.slice(-4).map((x) => x.e1rm)))} ${f.unit} est. 1RM; last ${Math.round(f.last.e1rm)}.` : `No new best since ${fmtDate(f.since)} (${f.best.top} × ${f.best.repsAtTop}). Last: ${f.last.top} × ${f.last.repsAtTop}, ${f.unit}.`}
                 </span>
                 {f.suggestion && <span className="block text-[12px] text-stone-200 leading-snug mt-1" data-overload-tip>{f.suggestion}</span>}
               </button>
@@ -23545,6 +23688,73 @@ function ProgramCoach() {
   );
 }
 
+// Old dumbbell logs that look like both dumbbells added together. Asked once per lift;
+// nothing changes without a tap, and the change can be undone.
+// weightfix:done = { [lift]: 'halved' | 'kept' }, weightfix:undo = { name, changes: [{ date, name, i, from, to }] }
+function WeightFixCard({ onChanged }) {
+  const [found, setFound] = useState([]);
+  const [undo, setUndo] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [skip, setSkip] = useState({}); // dates left out by unticking them
+  const [busy, setBusy] = useState(false);
+  const scan = useCallback(async () => {
+    const done = (await storage.get('weightfix:done')) || {};
+    const list = [];
+    for (const k of await storage.list('workout:')) { const p = k.split(':'); const entry = await storage.get(k); if (entry && p.length === 2) list.push({ date: p[1], entry }); }
+    setFound(weightDoubleScan(list, (n) => !done[n] && exWeightByName(n).kind === 'db'));
+    setUndo((await storage.get('weightfix:undo')) || null);
+  }, []);
+  useEffect(() => { scan().catch(() => {}); }, [scan]);
+  const run = async (changes, back) => {
+    let n = 0;
+    for (const date of [...new Set(changes.map((c) => c.date))]) {
+      const r = weightSwap(await storage.get(`workout:${date}`), changes.filter((c) => c.date === date), back);
+      if (r.n) { await storage.set(`workout:${date}`, r.entry); n += r.n; }
+    }
+    return n;
+  };
+  const mark = async (name, v) => { const done = { ...((await storage.get('weightfix:done')) || {}) }; if (v) done[name] = v; else delete done[name]; await storage.set('weightfix:done', done); };
+  const finish = async () => { setOpen(false); setSkip({}); await scan(); bustStreak(); onChanged?.(); };
+  const guard = (fn) => async () => { if (busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
+  if (undo) return (
+    <div className="mb-3 rounded-xl border border-emerald-400/40 bg-emerald-400/5 px-3.5 py-3" data-weight-fix-undo>
+      <div className="text-[13px] text-stone-100">Halved {undo.changes.length} {undo.name} set{undo.changes.length === 1 ? '' : 's'}.</div>
+      <div className="flex gap-2 mt-2">
+        <button disabled={busy} onClick={guard(async () => { await run(undo.changes, true); await storage.delete('weightfix:undo'); await mark(undo.name, 'kept'); await finish(); })} data-weight-fix-undo-go className="flex-1 text-[13px] text-stone-100 border border-stone-700 rounded-lg py-2">Undo</button>
+        <button disabled={busy} onClick={guard(async () => { await storage.delete('weightfix:undo'); await finish(); })} data-weight-fix-ok className="flex-1 text-[13px] text-stone-100 border border-stone-700 rounded-lg py-2">Looks right</button>
+      </div>
+    </div>
+  );
+  const f = found[0];
+  if (!f) return null;
+  const picked = f.sessions.filter((x) => !skip[x.date]);
+  const n = picked.reduce((t, x) => t + x.sets.length, 0);
+  return (
+    <div className="mb-3 rounded-xl border border-sky-400/40 bg-sky-400/5 px-3.5 py-3" data-weight-fix={f.name}>
+      <div className="text-[13px] text-stone-100 leading-snug">Looks like you logged {f.name} as both dumbbells sometimes. Halve {n === 1 ? 'this set' : `these ${n} sets`}?</div>
+      <div className="text-[12px] text-stone-400 leading-snug mt-1">Other days close by are around {f.usual} lb, about half of these.</div>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} data-weight-fix-list className="mt-1.5 text-[12px] text-sky-300 underline underline-offset-2">{open ? 'Hide the sets' : 'See the sets'}</button>
+      {open && <div className="mt-2 space-y-1.5">
+        {f.sessions.map((x) => (
+          <button key={x.date} role="checkbox" aria-checked={!skip[x.date]} onClick={() => setSkip({ ...skip, [x.date]: !skip[x.date] })} data-weight-fix-day={x.date} className="w-full flex items-start gap-2.5 text-left rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2">
+            <span className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 ${skip[x.date] ? 'border-stone-600 text-transparent' : 'bg-emerald-400 border-emerald-400 text-stone-950'}`}><Check size={14} strokeWidth={3} /></span>
+            <span className="min-w-0"><span className="block text-[12px] text-stone-200">{fmtDate(x.date)}</span>
+              <span className="block mono text-[12px] text-stone-400">{x.sets.map((s) => `${s.from} → ${s.to}${s.reps ? ` × ${s.reps}` : ''}`).join('  ·  ')}</span></span>
+          </button>
+        ))}
+      </div>}
+      <div className="flex gap-2 mt-2.5">
+        <button disabled={busy || !n} onClick={open ? guard(async () => {
+          const changes = picked.flatMap((x) => x.sets.map((s) => ({ date: x.date, name: f.name, i: s.i, from: s.from, to: s.to })));
+          await storage.set('weightfix:undo', { name: f.name, changes, at: Date.now() });
+          await run(changes, false); await mark(f.name, 'halved'); await finish();
+        }) : () => setOpen(true)} data-weight-fix-go className="flex-1 bg-sky-400 text-stone-950 font-semibold disabled:opacity-40 rounded-lg py-2 text-[13px]">{open ? `Halve ${n} set${n === 1 ? '' : 's'}` : 'Review and halve'}</button>
+        <button disabled={busy} onClick={guard(async () => { await mark(f.name, 'kept'); await finish(); })} data-weight-fix-keep className="flex-1 text-[13px] text-stone-100 border border-stone-700 rounded-lg py-2">They're right</button>
+      </div>
+    </div>
+  );
+}
+
 function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, setActiveDate, cycleVersion }) {
   const [skipRec, setSkipRec] = useState(null); // this date was skipped: what moved where
   // A skip on this date, or one that moved a missed day's session to this date.
@@ -23556,6 +23766,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
   const [storedDay, setStoredDay] = useState(null); // scheduleDay saved with this date's entry (pins display)
   const [phase, setPhase] = useState('recomp'); // training phase drives progression aggressiveness
   const [loaded, setLoaded] = useState(false);
+  const [reload, setReload] = useState(0); // old logs were corrected: read them again
   const [saved, setSaved] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   // Reassign-day modal: explicit override for the missed-workout case.
@@ -23604,7 +23815,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       if (storedPhase) setPhase(storedPhase);
       setLoaded(true);
     })();
-  }, [logKey, activeDate, cycleVersion]);
+  }, [logKey, activeDate, cycleVersion, reload]);
 
   // Which workout to SHOW for this date. A date that already has a logged
   // session is pinned to the schedule day it was saved as, so re-anchoring the
@@ -23815,6 +24026,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       {activeDate === today() && <DeloadCheck variant="alert" />}
       {activeDate === today() && <VolumeRampCard variant="today" />}
+      {activeDate === today() && <WeightFixCard onChanged={() => setReload((n) => n + 1)} />}
 
       <SkipCard activeDate={activeDate} session={session} day={effectiveDay} skipRec={skipRec} onSkip={onSkip} onUndo={onUndoSkip}
         logged={Object.values(completed || {}).some(Boolean) || Object.values(log || {}).some((v) => Array.isArray(v) && v.some((x) => x?.weight || x?.reps))} />
@@ -24171,7 +24383,7 @@ function LiftRanksCard() {
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block mono text-[12px] text-stone-200 tabular">{rankFmt(r.value, r.unit)}</span>
-                        <span className="block text-[10px] text-stone-500">{RANK_KIND_TEXT[r.kind]}</span>
+                        <span className="block text-[10px] text-stone-500">{r.perHand ? 'per dumbbell' : RANK_KIND_TEXT[r.kind]}</span>
                       </span>
                     </button>
                     {isSel && (
@@ -24182,7 +24394,7 @@ function LiftRanksCard() {
                               <div key={tt.id} className={`flex items-center gap-2 text-[12px] rounded-md px-1.5 py-0.5 ${r.tier === i ? 'bg-stone-800' : ''}`} data-lift-rank-line={prog ? `step${i}` : tt.id}>
                                 {prog ? <span className="w-[18px] text-center text-stone-500 text-[11px]">{r.tier >= i ? '✓' : '·'}</span> : <RankMedal tier={i} size={18} />}
                                 <span className="flex-1 text-stone-300">{prog ? (i === 0 ? 'Where you started' : `+${RANK_PERSONAL[i]}%`) : <>{tt.name} <span className="text-stone-500">· {RANK_LEVELS[i]}</span></>}</span>
-                                <span className="mono tabular text-stone-200">{rankFmt(r.lines[i], r.unit)}{r.perHand ? <span className="text-stone-500 text-[10px]"> each</span> : null}</span>
+                                <span className="mono tabular text-stone-200">{rankFmt(r.lines[i], r.unit)}{r.perHand ? <span className="text-stone-500 text-[10px]"> per dumbbell</span> : null}</span>
                               </div>
                             ))}
                           </div>
@@ -31941,6 +32153,22 @@ async function loadActiveProgram() {
   }
   return { id: DEFAULT_SCHEDULE_ID, name: DEFAULT_SCHEDULE_NAME, data: DEFAULT_SCHEDULE };
 }
+// Whether the empty sled, arm or bar counts in a plate-loaded lift's weight. Saved on the
+// exercise everywhere it appears in the plan. The built-in plan is copied first, as the plan editor does.
+async function setExerciseSled(name, on) {
+  const { id, data: cur } = await loadActiveProgram();
+  const data = JSON.parse(JSON.stringify(cur));
+  for (const d of Object.values(data)) for (const b of d?.blocks || []) for (const e of b.exercises || []) if (e?.name === name) e.sled = on;
+  if (id === DEFAULT_SCHEDULE_ID) {
+    const nid = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    await storage.set(`schedule:saved:${nid}`, { id: nid, name: 'My plan (edited)', createdAt: Date.now(), data });
+    await storage.set('schedule:active', nid);
+  } else {
+    const entry = (await storage.get(`schedule:saved:${id}`)) || { id, name: 'My plan', createdAt: Date.now() };
+    await storage.set(`schedule:saved:${id}`, { ...entry, data });
+  }
+  setActiveSchedule(data);
+}
 // Lifts whose estimated max is flat but which computeProgression says have
 // earned more weight. Those are not stalls.
 async function rampEarnedLifts(program, names, phase) {
@@ -32642,6 +32870,8 @@ function computeProgression(exercise, history, phase) {
   if (!exercise.track || !history || history.length === 0) return null;
   const last = history[0]?.sets || [];
   if (last.length === 0) return null;
+  const words = exWeight(exercise), unit = words.unit;
+  if (words.kind === 'assist') return null; // the number is help, so a bigger one is not progress
   const lastWeight = parseFloat(last[0]?.weight) || 0;
   if (lastWeight <= 0) return null;
 
@@ -32679,10 +32909,10 @@ function computeProgression(exercise, history, phase) {
       holdIsWin: profile.holdIsWin,
       // If they're mid-range, the next milestone is filling out reps, not load.
       note: byReps
-        ? `Add reps at ${lastWeight} lb until every set hits ${repMax}, then go up the smallest step your machine allows.`
+        ? `Add reps at ${lastWeight} ${unit} until every set hits ${repMax}, then go up the smallest step your machine allows.`
         : profile.holdIsWin
-        ? `Hold ${lastWeight}. Matching this in a ${profile.label.toLowerCase()} is a win — chase reps, not load.`
-        : `Stay at ${lastWeight} until you hit ${repMax} across all sets.`,
+        ? `Hold ${lastWeight} ${unit}. Matching this in a ${profile.label.toLowerCase()} is a win — chase reps, not load.`
+        : `Stay at ${lastWeight} ${unit} until you hit ${repMax} across all sets.`,
     };
   }
 
@@ -32696,7 +32926,7 @@ function computeProgression(exercise, history, phase) {
       repMin,
       repMax,
       phase: profile.label,
-      note: `Every set hit ${repMax}. Go up the smallest step your machine allows (about ${lastWeight + inc} lb) and drop back to about ${repMin} reps, then build back up.`,
+      note: `Every set hit ${repMax}. Go up the smallest step your machine allows (about ${lastWeight + inc} ${unit}) and drop back to about ${repMin} reps, then build back up.`,
     };
   }
   if (isBigJump) {
@@ -32708,7 +32938,7 @@ function computeProgression(exercise, history, phase) {
       repMin,
       repMax,
       phase: profile.label,
-      note: `+${inc} lb is a ${Math.round(jumpPct * 100)}% jump on this lift — expect reps to drop. Take it to ${lastWeight + inc} and aim for ${repMin}, then build back to ${repMax} before jumping again.`,
+      note: `+${inc} lb is a ${Math.round(jumpPct * 100)}% jump on this lift — expect reps to drop. Take it to ${lastWeight + inc} ${unit} and aim for ${repMin}, then build back to ${repMax} before jumping again.`,
     };
   }
 
@@ -32730,6 +32960,8 @@ function firstRpeText(rpe) {
 }
 
 function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, completed, onToggleComplete, phase = 'recomp' }) {
+  const words = exWeight(exercise);
+  const [whyOpen, setWhyOpen] = useState(false); // the (i) line under the weight header
   const [expanded, setExpanded] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -32774,7 +33006,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
   const plan = useMemo(() => {
     if (!exercise.scheme || !exercise.track) return null;
     const max = oneRmBest(ONE_RM[exercise.name], bestEstimated1RM(history));
-    return schemePlan(exercise.scheme, history, max?.lb || 0);
+    return schemePlan(exercise.scheme, history, max?.lb || 0, exWeight(exercise).unit);
   }, [history, exercise]);
 
   const suggestion = useMemo(
@@ -32850,19 +33082,19 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
             <div className={`text-sm font-medium ${completed ? 'text-stone-400 line-through decoration-emerald-400/50' : 'text-stone-100'}`}>{exercise.name}</div>
             {exercise.rampNote && <div className="text-[11px] text-emerald-300/90 mt-0.5 leading-snug" data-ramp-note>{exercise.rampNote}</div>}
             <LiftNextLine name={exercise.name} />
-            <div className="flex items-center gap-2 mt-0.5 mono text-[11px] text-stone-500">
+            <div className="flex flex-wrap items-center gap-x-2 mt-0.5 mono text-[11px] text-stone-500">
               {exercise.scheme ? <span data-scheme-line>{schemeSummary(exercise.scheme)}</span> : <span>{exercise.sets}×{exercise.reps}</span>}
               {exOneSide(exercise) && <><span>·</span><span data-one-side>each side</span></>}
               {exercise.rpe && !exercise.scheme && rpeToRir(exercise.rpe) && <><span>·</span><span data-rir>RIR {rpeToRir(exercise.rpe)}</span></>}
               {exercise.toFailure && <><span>·</span><span className="text-rose-300" data-failure-tag>last set to failure</span></>}
               {suggestion && suggestion.type === 'increase' && (
-                <><span>·</span><span className="text-amber-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} lb</span></>
+                <><span>·</span><span className="text-amber-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} {words.unit}</span></>
               )}
               {suggestion && suggestion.type === 'increase-reset' && (
-                <><span>·</span><span className="text-sky-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} lb · reset reps</span></>
+                <><span>·</span><span className="text-sky-400 flex items-center gap-0.5"><ArrowUp size={9} />{suggestion.to} {words.unit} · reset reps</span></>
               )}
               {suggestion && suggestion.type === 'maintain' && (
-                <><span>·</span><span className="text-stone-400">hold {suggestion.weight} lb</span></>
+                <><span>·</span><span className="text-stone-400">hold {suggestion.weight} {words.unit}</span></>
               )}
             </div>
           </div>
@@ -32889,7 +33121,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
                 <div className="min-w-0">
                   <div className="mono text-[11px] uppercase tracking-wider text-amber-400">Today's weights</div>
                   <div className="mono tabular text-sm font-semibold text-stone-100 flex items-center gap-1" data-scheme-top>
-                    {plan.top ? plan.sets.filter((s, i, a) => i === 0 || a[i - 1].group !== s.group).map((s) => `${s.weight ?? '—'} lb`).join('  →  ') : 'Find your weight'}
+                    {plan.top ? plan.sets.filter((s, i, a) => i === 0 || a[i - 1].group !== s.group).map((s) => s.weight ?? '—').join(' → ') + ` ${words.unit}` : 'Find your weight'}
                     {plan.change === 'up' && <ArrowUp size={12} className="text-amber-400" />}{plan.change === 'down' && <ArrowDown size={12} className="text-sky-300" />}
                   </div>
                 </div>
@@ -32918,7 +33150,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
                 <div className="mono text-[11px] uppercase tracking-wider text-amber-400">Target</div>
                 <div className="mono tabular text-sm font-semibold text-amber-400 flex items-center gap-1">
-                  {rec.targetWeight} lb
+                  {rec.targetWeight} {words.unit}
                   {rec.shouldIncrease && <ArrowUp size={11} className="text-amber-400" />}
                 </div>
                 <button
@@ -32930,7 +33162,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               </div>
               {rec.targetPercent != null && rec.est1RM != null && (
                 <div className="mono text-[11px] text-stone-500 mt-1.5 pl-[70px]">
-                  ~{rec.targetPercent}% of {rec.tested1RM ? 'tested' : 'est'} 1RM ({rec.est1RM} lb)
+                  ~{rec.targetPercent}% of {rec.tested1RM ? 'tested' : 'est'} 1RM ({rec.est1RM} {words.unit})
                 </div>
               )}
               {rec.note && (
@@ -32953,10 +33185,23 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
 
           <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5 text-[11px] uppercase tracking-wider mono text-stone-500">
             <div className="w-6">SET</div>
-            <div data-weight-head>{exOneSide(exercise) ? 'lb each side' : 'Weight'}</div>
+            <button onClick={() => setWhyOpen(!whyOpen)} aria-expanded={whyOpen} aria-label={`${words.head}. What number to enter`} data-weight-head data-weight-kind={words.kind}
+              className="flex items-center gap-1 text-left normal-case tracking-normal leading-tight text-stone-300 py-1.5 -my-1.5"><span>{words.head}</span><Info size={12} className="text-sky-400 shrink-0" /></button>
             <div>REPS</div>
             <div className="w-6"></div>
           </div>
+          {whyOpen && <div className="text-[12px] text-sky-200 leading-snug mb-2 pl-8" data-weight-why>{words.why}</div>}
+          {words.sledAsk && (
+            <div className="mb-2 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2" data-weight-sled>
+              <div className="text-[12px] text-stone-300 leading-snug">Count the weight of the empty sled, arm or bar?</div>
+              <div className="flex gap-1.5 mt-1.5">
+                {[[false, 'No, plates only'], [true, 'Yes, add it']].map(([v, text]) => (
+                  <button key={text} onClick={() => setExerciseSled(exercise.name, v)} data-weight-sled-pick={v ? 'yes' : 'no'} className="flex-1 text-[12px] py-2 rounded-md border border-stone-700 text-stone-200">{text}</button>
+                ))}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-1.5 leading-snug">Asked once. Change it later in the plan editor under More.</div>
+            </div>
+          )}
           {setsArr.map((_, i) => {
             const setLog = log[i] || { weight: '', reps: '' };
             const ps = plan?.sets[i] || null;
@@ -32968,7 +33213,7 @@ function ExerciseCard({ exercise, log, history, onUpdate, onFillWeight, complete
               <React.Fragment key={i}>
               {newGroup && (
                 <div className="flex items-center justify-between gap-2 mt-2 mb-1" data-scheme-group-head={ps.group}>
-                  <div className="min-w-0"><span className="text-[12px] font-semibold text-amber-300">{ps.name}</span><span className="mono text-[11px] text-stone-400"> · {ps.reps} reps{ps.weight ? ` at ${ps.weight} lb` : ''}</span>{ps.effort && <span className="block text-[11px] text-stone-500 leading-snug">{ps.effort}</span>}</div>
+                  <div className="min-w-0"><span className="text-[12px] font-semibold text-amber-300">{ps.name}</span><span className="mono text-[11px] text-stone-400"> · {ps.reps} reps{ps.weight ? ` at ${ps.weight} ${words.unit}` : ''}</span>{ps.effort && <span className="block text-[11px] text-stone-500 leading-snug">{ps.effort}</span>}</div>
                   {ps.rest > 0 && <button onClick={() => startRest(ps.rest)} className="shrink-0 mono text-[11px] text-stone-300 border border-stone-700 rounded px-2 py-1 flex items-center gap-1"><Clock size={11} /> Rest {schemeRestText(ps.rest)}</button>}
                 </div>
               )}
@@ -33629,12 +33874,12 @@ function StrengthTrend() {
                 <button onClick={() => setOpen(open === n ? null : n)} className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
                   <span className="text-sm text-stone-200 truncate">{n}</span>
                   <span className="flex items-center gap-2 shrink-0">
-                    <span className="mono tabular text-sm text-stone-100">~{last} lb</span>
+                    <span className="mono tabular text-sm text-stone-100">~{last} <span className="text-[11px] text-stone-400">{exWeightByName(n).unit}</span></span>
                     <span className={`mono text-[11px] ${diff > 0 ? 'text-emerald-400' : diff < 0 ? 'text-rose-400' : 'text-stone-500'}`}>{diff > 0 ? '+' : ''}{diff}</span>
                     <ChevronDown size={14} className={`text-stone-500 transition-transform ${open === n ? 'rotate-180' : ''}`} />
                   </span>
                 </button>
-                {open === n && <div className="px-3 pb-3 border-t border-stone-800 pt-2"><MiniChart data={d} label={`${n}: estimated 1RM, ${d.length} sessions since ${fmtDate(d[0].date)}`} unit=" lb" color="#fbbf24" /></div>}
+                {open === n && <div className="px-3 pb-3 border-t border-stone-800 pt-2"><MiniChart data={d} label={`${n}: estimated 1RM in ${exWeightByName(n).unit}, ${d.length} sessions since ${fmtDate(d[0].date)}`} unit=" lb" color="#fbbf24" /></div>}
               </div>
             );
           })}
