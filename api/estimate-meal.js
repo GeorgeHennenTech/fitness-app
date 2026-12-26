@@ -3,6 +3,7 @@
 //
 // Accepts ONE of:
 //   { text: "Cava bowl with white rice, double chicken, hummus, ..." }
+//   { text, weighed: [{ name, grams }] }  — a weighed list; weights are kept as given
 //   { base64, mimeType }  — a screenshot (restaurant app order, menu, a
 //                           nutrition panel) or a photo of the meal
 // Returns: { name, cal, protein, carbs, fat, note, confidence, items[], micros }
@@ -144,6 +145,8 @@ export default async function handler(req, res) {
   if (req.body?.mode === 'restaurant') return handleRestaurant(req, res);
 
   const { text, base64, mimeType, afterBase64 } = req.body || {};
+  // Weighed list (spoken in the app): the amounts are facts, not guesses.
+  const weighed = !base64 && Array.isArray(req.body?.weighed) ? req.body.weighed.slice(0, 30) : null;
   // Before/after mode: a second photo of the plate once the person has finished.
   const beforeAfter = !!(base64 && afterBase64);
   if (!text && !base64) {
@@ -177,6 +180,8 @@ export default async function handler(req, res) {
       ? `Estimate the macros for what the person ACTUALLY ATE: the food in photo 1 minus whatever remains in photo 2. For each component, estimate how much was served, subtract what is left, and report only the eaten amount as that item's grams and macros. Leave out components that were not touched. Totals and micros must cover only what was eaten. In "note", say roughly how much was eaten (for example "ate about 70% of the rice, all the chicken"). If the two photos do not look like the same meal, estimate the full meal from photo 1 and say so in "note".${ctx ? `\n\nThe person added this context — treat it as authoritative where it states portions, ingredients or cooking fats:\n\n${ctx}` : ''}`
       : base64 && ctx
       ? `Estimate the macros for the meal shown in this image, broken down by component. The person added this context about it — treat it as authoritative where it states portions, ingredients, cooking fats, or how much was eaten, and use the image for everything it doesn't cover:\n\n${ctx}`
+      : ctx && weighed
+        ? `The person weighed each food on a kitchen scale. Give the macros for exactly this list, overriding the item-count and hidden-fat rules above: return ONE item per line, in the SAME ORDER, with "grams" equal to the stated weight. Do not merge, split, skip or add foods, not even cooking oil. Treat meat, rice, pasta and grains as cooked unless the line says raw or dry; treat vegetables as raw unless it says cooked. For lines given by count, volume or without an amount, estimate the grams. These are spoken words turned into text, so read an obvious mishearing as the food that was meant, and say so in "note". If a first line without an amount names the dish, use it as "name".\n\n${ctx}`
       : ctx
         ? `Estimate the macros for this meal, broken down by component:\n\n${ctx}`
         : 'Estimate the macros for the meal shown in this image, broken down by component. Identify each food you can see, estimate its weight, and give its macros.',
@@ -192,7 +197,7 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: 'claude-opus-4-8',
-        max_tokens: 3500,
+        max_tokens: weighed ? 6000 : 3500,
         system: SYSTEM_PROMPT,
         messages: [{ role: 'user', content }],
       }),
@@ -222,7 +227,7 @@ export default async function handler(req, res) {
 
     const n = (v) => Math.max(0, Math.round(parseFloat(v) || 0));
 
-    const items = Array.isArray(parsed.items)
+    const read = Array.isArray(parsed.items)
       ? parsed.items
           .map((i) => ({
             name: String(i.name || '').trim(),
@@ -236,8 +241,9 @@ export default async function handler(req, res) {
             ...(String(i.brand || '').trim() ? { brand: String(i.brand).trim().slice(0, 60), product: String(i.product || '').trim().slice(0, 80), servings: Math.max(0, Math.round((parseFloat(i.servings) || 0) * 100) / 100) } : {}),
           }))
           .filter((i) => i.name)
-          .slice(0, 12)
+          .slice(0, weighed ? 30 : 12)
       : [];
+    const items = weighed ? keepWeights(read, weighed) : read;
 
     // Totals are the sum of the breakdown so the displayed math always
     // reconciles. Fall back to the model's stated totals only if no items.
@@ -483,6 +489,21 @@ async function handleRestaurant(req, res) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// A weighed food keeps the weight the person gave. If the model answered for a
+// different weight, its macros are scaled to the real one. Only when the reply
+// lines up one to one with the list; otherwise it is left as it came.
+export function keepWeights(items, weighed) {
+  if (!Array.isArray(weighed) || items.length !== weighed.length) return items;
+  return items.map((it, i) => {
+    const g = parseFloat(weighed[i]?.grams) || 0;
+    const name = String(weighed[i]?.name || '').trim().slice(0, 80);
+    if (!(g > 0)) return it;
+    const k = it.grams > 0 ? g / it.grams : 1;
+    const m = (v) => Math.round(v * (Math.abs(k - 1) > 0.02 ? k : 1));
+    return { ...it, name: it.name || name, grams: Math.round(g), portion: 'weighed', cal: m(it.cal), protein: m(it.protein), carbs: m(it.carbs), fat: m(it.fat) };
+  });
 }
 
 // The reply's text, skipping any non-text blocks (models that think first put

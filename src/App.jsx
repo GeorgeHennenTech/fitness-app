@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square
 } from 'lucide-react';
 import mammoth from 'mammoth';
 import { NOTIFY_TYPES, notifyClean, notifyPlan, notifyText, notifyQuiet, notifyInQuiet } from '../scripts/reminders/rules.mjs';
@@ -23633,7 +23633,7 @@ const TOUR_CHAPTERS = [
     { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
     { tab: 'food', target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
     { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'The meal tree: the rest of today\'s meals, each sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
-    { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods.' },
+    { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods. The mic beside it lets you say each weight while you use your scale.' },
     { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Vitamins, minerals and other micronutrients from what you logged. The ones you are lowest on show first.' },
   ] },
   { id: 'meals', title: 'Meal tree', about: 'How the day\'s meals are planned and sized', steps: [
@@ -38451,6 +38451,395 @@ function CalorieCheckCard({ bmr, onAccepted }) {
   );
 }
 
+// >>> VOICE FOOD
+// Turns "267g of rice, 302g ground beef, 82g onion" into a list. Pure text in,
+// list out; it is re-run on the whole phrase each time the phone hears more, so
+// it must give the same answer for the same words.
+// State: { items: [{ name, v, unit }], tail, loose: [names with no amount], name, dup }
+const VOICE_UNITS = {
+  g: 'g', gs: 'g', "g's": 'g', gram: 'g', grams: 'g', gramme: 'g', grammes: 'g', kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg',
+  oz: 'oz', ounce: 'oz', ounces: 'oz', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb', ml: 'ml', milliliter: 'ml', milliliters: 'ml', millilitres: 'ml',
+  cup: 'cup', cups: 'cup', tbsp: 'tbsp', tablespoon: 'tbsp', tablespoons: 'tbsp', tsp: 'tsp', teaspoon: 'tsp', teaspoons: 'tsp',
+  slice: 'slice', slices: 'slice', scoop: 'scoop', scoops: 'scoop', piece: 'piece', pieces: 'piece',
+};
+const VOICE_GRAMS = { g: 1, kg: 1000, oz: 28.35, lb: 453.6 };
+const VOICE_ONES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+const VOICE_TEENS = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const VOICE_TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const VOICE_JOIN = new Set(['and', 'then', 'plus', 'next', 'with', 'also']);
+const VOICE_LEAD = new Set("of the some a an uh um okay ok so now then and next plus also i i'm have got is was about we with alright it's its that's there's put add added adding let's see".split(' '));
+const VOICE_TRAIL = new Set("and then plus um uh etc etcetera next now ok okay so with please is was the of about at weighs weigh for i have got that's add".split(' '));
+const VOICE_FIX = /(?:^|\s)(?:actually|make (?:that|it)|change (?:that|it) to|no wait|no sorry|sorry|i mean)$/;
+const VOICE_EMPTY = { items: [], tail: '', loose: [], name: '', dup: 0 };
+
+function voiceTokens(text) {
+  const raw = String(text || '').toLowerCase().replace(/[’‘]/g, "'")
+    .replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/½/g, ' 1/2 ').replace(/¼/g, ' 1/4 ').replace(/¾/g, ' 3/4 ')
+    .replace(/\bper ?cent\b/g, '%').replace(/\bet cetera\b/g, 'etc').replace(/\bthat's (?:it|all)\b|\ball done\b/g, ' ')
+    .replace(/([a-z])-(?=[a-z])/g, '$1 ')
+    .match(/\d+\/\d+|\d*\.\d+|\d+|%|[a-zà-ÿ][a-zà-ÿ'&]*|[,.;:\n]/g) || [];
+  // 1. Numbers, written or said ("two hundred sixty seven", "two sixty seven").
+  const out = [];
+  let i = 0;
+  const half = () => { // "... and a half", "and a quarter"
+    const m = raw.slice(i, i + 3).join(' ').match(/^and a (half|quarter)$/);
+    if (!m) return 0;
+    i += 3; return m[1] === 'half' ? 0.5 : 0.25;
+  };
+  while (i < raw.length) {
+    const w = raw[i];
+    if (/^\d+\/\d+$/.test(w)) {
+      const [a, b] = w.split('/').map(Number);
+      i++;
+      if (a < b && b <= 8) {
+        const p = out[out.length - 1];
+        if (p?.num != null && Number.isInteger(p.num) && !p.frac) { p.num += a / b; p.frac = true; } else out.push({ num: a / b, frac: true });
+      } else out.push({ w });
+      continue;
+    }
+    if (/^[\d.]*\d$/.test(w)) { i++; let n = parseFloat(w); n += half(); out.push({ num: n }); continue; }
+    if (w === 'half' || (w === 'quarter' && VOICE_UNITS[raw[i + 2]])) { i++; if (raw[i] === 'a' || raw[i] === 'an') i++; out.push({ num: w === 'half' ? 0.5 : 0.25, frac: true }); continue; }
+    const small = (x) => VOICE_ONES[x] ?? VOICE_TEENS[x] ?? VOICE_TENS[x];
+    const aHundred = w === 'a' && raw[i + 1] === 'hundred';
+    if (small(w) != null || aHundred) {
+      let n;
+      const under100 = () => {
+        if (VOICE_TENS[raw[i]] != null) { let t = VOICE_TENS[raw[i++]]; if (VOICE_ONES[raw[i]] > 0) t += VOICE_ONES[raw[i++]]; return t; }
+        return VOICE_TEENS[raw[i]] != null ? VOICE_TEENS[raw[i++]] : VOICE_ONES[raw[i++]];
+      };
+      if (aHundred) { n = 1; i++; } else n = under100();
+      if (raw[i] === 'hundred') {
+        i++; n *= 100;
+        if (raw[i] === 'and' && small(raw[i + 1]) != null) i++;
+        if (small(raw[i]) != null) n += under100();
+      } else if (n > 0 && n < 10 && (VOICE_TENS[raw[i]] != null || VOICE_TEENS[raw[i]] != null)) n = n * 100 + under100();
+      else if (n > 0 && n < 10 && (raw[i] === 'oh' || raw[i] === 'o') && VOICE_ONES[raw[i + 1]] > 0) { n = n * 100 + VOICE_ONES[raw[i + 1]]; i += 2; } // "three oh two"
+      if (raw[i] === 'point' && VOICE_ONES[raw[i + 1]] != null) { n += VOICE_ONES[raw[i + 1]] / 10; i += 2; }
+      n += half();
+      out.push({ num: n }); continue;
+    }
+    if (w === 'point' && VOICE_ONES[raw[i + 1]] != null) { out.push({ num: VOICE_ONES[raw[i + 1]] / 10 }); i += 2; continue; }
+    if ((w === 'a' || w === 'an') && VOICE_UNITS[raw[i + 1]]) { out.push({ num: 1 }); i++; continue; }
+    // "40g ketchup some pickles": "some" starts another food, one with no weight.
+    if (w === 'some' && out[out.length - 1]?.w && !/^(making|make|made|building|having|of|and)$/.test(out[out.length - 1].w)) out.push({ sep: true });
+    out.push(/^[,.;:\n]$/.test(w) ? { sep: true } : { w }); i++;
+  }
+  // 2. "93%", "80 20" and "93 7" describe the beef; they are not weights.
+  const t = [];
+  for (let k = 0; k < out.length; k++) {
+    const a = out[k], b = out[k + 1], c = out[k + 2];
+    if (a.num != null && b?.w === '%') { t.push({ w: `${a.num}%` }); k++; continue; }
+    if (a.num != null && b?.num != null && a.num >= 50 && a.num + b.num === 100 && !VOICE_UNITS[c?.w]) { t.push({ w: `${a.num}/${b.num}` }); k++; continue; }
+    t.push(a);
+  }
+  // 3. Pair numbers with units. A bare number counts only where a new item can start.
+  const seq = [];
+  for (let k = 0; k < t.length; k++) {
+    const a = t[k], prev = t[k - 1], next = t[k + 1];
+    if (a.num == null) { seq.push(a); continue; }
+    if (a.num <= 0) continue;
+    const u = VOICE_UNITS[next?.w];
+    const words = []; for (let j = k - 1; j >= 0 && t[j].w; j--) words.unshift(t[j].w);
+    if (u) { seq.push({ amt: { v: a.num, unit: u }, of: t[k + 2]?.w === 'of' }); k++; continue; }
+    if (VOICE_FIX.test(words.join(' '))) { seq.push({ amt: { v: a.num, unit: null } }); continue; }
+    const fresh = !prev || prev.sep || VOICE_JOIN.has(prev.w);
+    if (fresh || (a.num >= 20 && prev.w)) { seq.push({ amt: { v: a.num, unit: a.num >= 20 ? 'g' : '' }, bare: true }); continue; }
+    seq.push({ w: String(a.num) });
+  }
+  return seq;
+}
+function voiceName(words) {
+  const w = [...words];
+  while (w.length && VOICE_LEAD.has(w[0])) w.shift();
+  while (w.length && VOICE_TRAIL.has(w[w.length - 1])) w.pop();
+  return w.join(' ');
+}
+const voiceAmount = (it) => (it.v == null ? 'no weight' : `${+(+it.v).toFixed(2)}${it.unit ? ` ${it.unit}${it.v > 1 && ['cup', 'slice', 'scoop', 'piece'].includes(it.unit) ? 's' : ''}` : '×'}`);
+const voiceGrams = (it) => (it.v != null && VOICE_GRAMS[it.unit] ? Math.round(it.v * VOICE_GRAMS[it.unit] * 10) / 10 : null);
+
+function voiceChunk(state, text) {
+  const s = { ...state, items: [...state.items], loose: [...state.loose], tail: '' };
+  const seq = voiceTokens(`${state.tail} ${text}`);
+  // Split into: names[0] amts[0] names[1] amts[1] ... each name as its comma-separated parts.
+  const names = [[[]]], amts = [];
+  for (const x of seq) {
+    if (x.amt) { amts.push(x); names.push([[]]); }
+    else if (x.sep) names[names.length - 1].push([]);
+    else { const g = names[names.length - 1]; g[g.length - 1].push(x.w); }
+  }
+  // Corrections ("actually 290", "make that 290 grams") belong to the item before.
+  const fix = names.map((g) => {
+    const flat = g.flat().join(' ');
+    if (!VOICE_FIX.test(flat)) return false;
+    const last = [...g].reverse().find((p) => p.length);
+    last.splice(0, last.length, ...last.join(' ').replace(VOICE_FIX, '').split(' ').filter(Boolean));
+    return true;
+  });
+  const clean = names.map((g) => g.map(voiceName).filter(Boolean));
+  const loose = (n) => { if (n && !s.loose.includes(n) && !s.items.some((i) => i.name === n)) s.loose.push(n); };
+  const push = (name, amt) => {
+    if (s.items.some((i) => i.name === name && i.v === amt.v && i.unit === amt.unit)) { s.dup++; return; } // phones sometimes repeat a whole phrase
+    s.items.push({ name, v: amt.v, unit: amt.unit || '' });
+    s.loose = s.loose.filter((n) => n !== name);
+  };
+  // "I'm making a big mac bowl" names the meal.
+  const intro = names[0].flat().join(' ').match(/\b(?:making|make|made|building|this is|having) (?:a|an|my|the|some) (.+)$/);
+  if (intro) {
+    const first = names[0].map((p) => p.join(' ')).find((p) => /\b(?:making|make|made|building|this is|having) (?:a|an|my|the|some) ./.test(p));
+    s.name = voiceName((first || intro[0]).replace(/^.*?\b(?:making|make|made|building|this is|having) (?:a|an|my|the|some) /, '').split(' ')) || s.name;
+    clean[0] = [];
+  }
+  if (!amts.length) { clean[0].forEach(loose); return s; }
+  const last = clean.length - 1;
+  const commaAfter = names[1].length > 1 && !names[1][0].length;
+  const nameFirst = clean[0].length > 0 && !fix[0] && !amts.some((a) => a.of) && (!clean[last].length || commaAfter);
+  if (nameFirst) { // "rice 267 grams, ground beef 302 grams"
+    amts.forEach((a, i) => { const g = clean[i]; if (g.length) { g.slice(0, -1).forEach(loose); push(g[g.length - 1], a.amt); } });
+    clean[last].forEach(loose);
+    return s;
+  }
+  clean[0].forEach(loose);
+  amts.forEach((a, i) => {
+    const [name, ...rest] = clean[i + 1];
+    const prev = s.items[s.items.length - 1];
+    if (fix[i] && prev && (!name || name === prev.name)) s.items[s.items.length - 1] = { ...prev, v: a.amt.v, unit: a.amt.unit ?? prev.unit };
+    else if (name) push(name, { v: a.amt.v, unit: a.amt.unit ?? (a.amt.v >= 20 ? 'g' : '') });
+    else if (i === amts.length - 1 && !fix[i]) s.tail = `${a.amt.v} ${a.bare ? '' : a.amt.unit}`.trim(); // the food may come after a pause
+    rest.forEach(loose);
+  });
+  return s;
+}
+function voiceApply(state, text) {
+  if (!String(text || '').trim()) return state;
+  // "Scratch that" drops the last thing said.
+  const parts = String(text).split(/\b(?:scratch|undo|delete|remove) that\b[,.]?/i);
+  let s = state;
+  parts.forEach((p, i) => {
+    if (i > 0) s = s.tail ? { ...s, tail: '' } : { ...s, items: s.items.slice(0, -1) };
+    if (p.trim()) s = voiceChunk(s, p);
+  });
+  return s;
+}
+// One session's results as a single phrase. Some phones send each result with
+// the earlier words still in it, so a result that starts with the last one replaces it.
+function voiceJoin(results) {
+  const out = [];
+  for (const r of Array.from(results || [])) {
+    const t = String(r?.[0]?.transcript || '').trim();
+    if (!t) continue;
+    const p = out[out.length - 1];
+    if (p && t.toLowerCase().startsWith(p.toLowerCase())) out[out.length - 1] = t; else out.push(t);
+  }
+  return out.join(' ');
+}
+// What the estimate endpoint gets: the list in words, plus the exact grams it must keep.
+function voiceEstimateBody(items, name) {
+  const line = (it) => `${it.name}: ${it.v == null ? 'amount not given, assume a typical amount' : voiceAmount(it).replace('×', ' (count)')}`;
+  return {
+    text: `${name ? `${name}\n` : ''}${items.map(line).join('\n')}`,
+    weighed: items.map((it) => ({ name: capFirst(it.name), grams: voiceGrams(it) || 0 })),
+  };
+}
+// <<< VOICE FOOD
+
+const VOICE_DRAFT = 'voiceFoodDraft';
+function voiceDraftLoad() {
+  try { const d = JSON.parse(localStorage.getItem(VOICE_DRAFT) || 'null'); if (d?.items?.length && Date.now() - d.at < 12 * 3600e3) return { ...VOICE_EMPTY, ...d.state, items: d.items }; } catch {}
+  return VOICE_EMPTY;
+}
+function voiceDraftSave(state) {
+  try {
+    if (state?.items?.length) localStorage.setItem(VOICE_DRAFT, JSON.stringify({ at: Date.now(), items: state.items, state: { name: state.name, loose: state.loose } }));
+    else localStorage.removeItem(VOICE_DRAFT);
+  } catch {}
+}
+
+// Keeps the phone's speech recognition going for as long as you're weighing.
+// It ends by itself every so often, so it is restarted until you tap stop.
+function useVoiceListen({ onText, onCommit }) {
+  const [status, setStatus] = useState('off'); // off | starting | on | blocked
+  const [hint, setHint] = useState('');
+  const cb = useRef({}); cb.current = { onText, onCommit };
+  const r = useRef({ want: false, rec: null, text: '', quick: 0, heardAt: 0, waiters: [] });
+  const commit = () => { const t = r.current.text; r.current.text = ''; if (t) cb.current.onCommit(t); };
+  const settle = () => { const w = r.current.waiters; r.current.waiters = []; w.forEach((f) => f()); };
+  const open = () => {
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const x = r.current;
+    if (!R) { x.want = false; setStatus('blocked'); setHint("This browser can't listen by itself."); return; }
+    const rec = new R();
+    let begun = Date.now(), heard = false, over = false;
+    rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true;
+    x.rec = rec; x.text = '';
+    const mine = () => x.rec === rec;
+    rec.onstart = () => { if (!mine()) return; begun = Date.now(); if (x.want) setStatus('on'); };
+    rec.onresult = (e) => { if (!mine()) return; heard = true; x.heardAt = Date.now(); x.text = voiceJoin(e.results); setHint(''); cb.current.onText(x.text); };
+    rec.onerror = (e) => {
+      if (!mine() || e.error === 'no-speech' || e.error === 'aborted') return;
+      x.want = false; setStatus('blocked');
+      setHint(e.error === 'not-allowed' ? 'The microphone is blocked for this app.' : e.error === 'service-not-allowed' ? "Your phone won't let this app use speech recognition." : e.error === 'network' ? 'Speech recognition needs a connection.' : "The microphone didn't work.");
+    };
+    rec.onend = () => {
+      if (over || !mine()) return; over = true;
+      x.rec = null; commit(); settle();
+      if (!x.want) { setStatus((s) => (s === 'blocked' ? s : 'off')); return; }
+      x.quick = !heard && Date.now() - begun < 1500 ? x.quick + 1 : 0;
+      if (x.quick >= 4) { x.want = false; setStatus('off'); setHint('Listening keeps stopping. Tap the mic to try again.'); return; }
+      if (Date.now() - x.heardAt > 3 * 60e3) { x.want = false; setStatus('off'); setHint('Paused after 3 quiet minutes. Tap the mic to go on.'); return; }
+      setTimeout(() => { if (x.want && !x.rec) open(); }, 350);
+    };
+    try { rec.start(); } catch { x.rec = null; x.want = false; setStatus('off'); setHint('Could not start listening. Tap the mic to try again.'); }
+  };
+  const start = () => { const x = r.current; if (x.want) return; x.want = true; x.quick = 0; x.heardAt = Date.now(); setHint(''); setStatus('starting'); if (!x.rec) open(); };
+  // Resolves once the last words are in, or after 1.2 s if the phone never says it stopped.
+  const stop = () => new Promise((done) => {
+    const x = r.current; x.want = false; setStatus((s) => (s === 'blocked' ? s : 'off'));
+    if (!x.rec) { done(); return; }
+    const rec = x.rec;
+    x.waiters.push(done);
+    try { rec.stop(); } catch {}
+    setTimeout(() => { if (x.rec === rec) { x.rec = null; try { rec.abort(); } catch {} commit(); } settle(); }, 1200);
+  });
+  // Some phones hang without an error, so offer the other way in if nothing is heard.
+  useEffect(() => {
+    if (status !== 'starting' && status !== 'on') return undefined;
+    const t = setInterval(() => { if (Date.now() - r.current.heardAt > 12000) setHint((h) => h || 'quiet'); }, 1000);
+    return () => clearInterval(t);
+  }, [status]);
+  // Keep the screen awake while listening; stop when the app is left.
+  useEffect(() => {
+    if (status !== 'on') return undefined;
+    let lock = null, gone = false;
+    navigator.wakeLock?.request?.('screen').then((l) => { if (gone) l.release().catch(() => {}); else lock = l; }).catch(() => {});
+    const hide = () => { if (document.hidden) stop(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => { gone = true; lock?.release?.().catch(() => {}); document.removeEventListener('visibilitychange', hide); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+  useEffect(() => () => { const x = r.current; x.want = false; const rec = x.rec; x.rec = null; try { rec?.abort(); } catch {} }, []);
+  return { status, hint, start, stop };
+}
+
+// Talk while you weigh: the list fills in as you speak. Mic or keyboard dictation, same list.
+function VoiceFoodPanel({ autoStart, onBack, onEstimate }) {
+  const [base, setBase] = useState(voiceDraftLoad);
+  const baseRef = useRef(base);
+  const [live, setLive] = useState('');   // heard but not settled yet
+  const [typed, setTyped] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [edit, setEdit] = useState(null); // { i, v, unit, name }
+  const [busy, setBusy] = useState(false);
+  const put = (next) => { baseRef.current = next; setBase(next); };
+  const { status, hint, start, stop } = useVoiceListen({
+    onText: setLive,
+    onCommit: (t) => { put(voiceApply(baseRef.current, t)); setLive(''); },
+  });
+  const listening = status === 'on' || status === 'starting';
+  const view = useMemo(() => voiceApply(base, live || typed), [base, live, typed]);
+  useEffect(() => { voiceDraftSave(view); }, [view]);
+  const top = useRef(null);
+  useEffect(() => { top.current?.scrollIntoView({ block: 'start' }); }, []);
+  const started = useRef(false);
+  useEffect(() => { if (autoStart && !started.current) { started.current = true; start(); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (status === 'blocked') setTyping(true); }, [status]);
+  // Settle everything heard or typed so far, then change the list.
+  const settled = async () => {
+    await stop();
+    if (typed.trim()) { put(voiceApply(baseRef.current, typed)); setTyped(''); }
+    return baseRef.current;
+  };
+  const change = async (fn) => { const was = listening; const s = await settled(); put(fn(s)); if (was) start(); };
+  const remove = (i) => change((s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }));
+  const openEdit = async (i) => { const s = await settled(); const it = s.items[i]; if (it) setEdit({ i, v: it.v == null ? '' : String(it.v), unit: it.v == null ? 'g' : it.unit, name: it.name }); };
+  const saveEdit = () => {
+    const v = parseFloat(edit.v);
+    const name = edit.name.trim();
+    if (name) put({ ...baseRef.current, items: baseRef.current.items.map((it, j) => (j === edit.i ? { name, v: v > 0 ? v : null, unit: v > 0 ? edit.unit : '' } : it)) });
+    setEdit(null);
+  };
+  const done = async () => { setBusy(true); const s = await settled(); setBusy(false); if (s.items.length) onEstimate(voiceEstimateBody(s.items, s.name), s.name); };
+  const total = view.items.reduce((a, it) => a + (voiceGrams(it) || 0), 0);
+  const field = 'bg-stone-950 border border-stone-700 rounded-md px-2 py-2 text-base text-stone-100 focus:border-amber-400 focus:outline-none';
+  return (
+    <div ref={top} data-voice-food={status} style={{ scrollMarginTop: 'calc(env(safe-area-inset-top, 0px) + 84px)' }}>
+      <button onClick={async () => { await settled(); onBack(); }} className="text-[13px] text-stone-400 mb-3 flex items-center gap-1 min-h-[32px]"><ChevronLeft size={14} /> Back to search</button>
+      <div className="flex items-center gap-3 mb-3">
+        <button onClick={() => (listening ? stop() : (setTyping(false), start()))} data-voice-mic aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Start listening'}
+          className={`shrink-0 w-16 h-16 rounded-full flex items-center justify-center border-2 ${listening ? 'bg-amber-400 border-amber-400 text-stone-950' : 'bg-stone-800 border-stone-600 text-stone-100'}`}>
+          {status === 'starting' ? <Loader2 size={26} className="animate-spin" /> : listening ? <Square size={22} fill="currentColor" /> : <Mic size={26} />}
+        </button>
+        <div className="min-w-0 flex-1" aria-live="polite">
+          <div className="text-[15px] font-semibold text-stone-100">{status === 'starting' ? 'Starting…' : listening ? 'Listening' : view.items.length ? 'Paused' : 'Talk while you weigh'}</div>
+          <div className="text-[13px] text-stone-400 leading-snug" data-voice-live>
+            {live ? `“${live.length > 90 ? `…${live.slice(-90)}` : live}”` : listening ? 'Say the weight, then the food: “267 grams rice”' : 'Tap the mic, then say each weight and food'}
+          </div>
+        </div>
+      </div>
+      {hint && (
+        <div className="text-[13px] text-stone-300 bg-stone-950/60 border border-stone-700 rounded-lg px-3 py-2 mb-3 leading-snug" data-voice-hint>
+          {hint === 'quiet' ? "Can't hear anything yet." : hint} {!typing && <button onClick={async () => { await stop(); setTyping(true); }} className="underline underline-offset-2 text-stone-100">Use your keyboard's mic instead</button>}
+        </div>
+      )}
+      {typing && (
+        <div className="mb-3">
+          <label htmlFor="voice-typed" className="block text-[13px] text-stone-300 mb-1.5 leading-snug">Tap the box, then the mic on your phone's keyboard. Typing works too.</label>
+          <textarea id="voice-typed" value={typed} onChange={(e) => setTyped(e.target.value)} onFocus={() => { if (listening) stop(); }} rows={3} data-voice-typed
+            placeholder="267g rice, 302g ground beef, 82g onion" className={`${field} w-full resize-none`} />
+        </div>
+      )}
+      {view.items.length > 0 && (
+        <div className="border border-stone-800 rounded-lg divide-y divide-stone-800 mb-3" data-voice-list>
+          {view.items.map((it, i) => [it, i]).reverse().map(([it, i]) => (edit?.i === i ? (
+            <div key={i} className="p-2.5 space-y-2" data-voice-edit>
+              <div className="flex gap-2">
+                <input value={edit.v} onChange={(e) => setEdit({ ...edit, v: e.target.value })} inputMode="decimal" aria-label="Amount" className={`${field} w-24`} />
+                <select value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} aria-label="Unit" className={`${field} flex-1`}>
+                  {['g', 'oz', 'lb', 'kg', 'ml', 'cup', 'tbsp', 'tsp', 'slice', 'scoop', 'piece', ''].map((u) => <option key={u} value={u}>{u || 'count'}</option>)}
+                </select>
+              </div>
+              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Food" className={`${field} w-full`} />
+              <button onClick={saveEdit} className="w-full rounded-md py-2.5 text-sm font-semibold bg-stone-700 text-stone-100">Save</button>
+            </div>
+          ) : (
+            <div key={i} className="flex items-center" data-voice-row>
+              <button onClick={() => openEdit(i)} className="flex-1 min-w-0 flex items-baseline gap-3 text-left px-3 py-2.5">
+                <span className={`w-20 shrink-0 text-right tabular text-[15px] font-semibold ${it.v == null ? 'text-stone-500' : 'text-stone-100'}`}>{voiceAmount(it)}</span>
+                <span className="min-w-0 text-[15px] text-stone-200 break-words">{capFirst(it.name)}</span>
+              </button>
+              <button onClick={() => remove(i)} aria-label={`Remove ${it.name}`} className="w-11 h-11 shrink-0 flex items-center justify-center text-stone-500"><X size={16} /></button>
+            </div>
+          )))}
+          {total > 0 && <div className="px-3 py-2 text-[13px] text-stone-400 tabular">{view.items.length} {view.items.length === 1 ? 'food' : 'foods'}, {Math.round(total)} g weighed</div>}
+        </div>
+      )}
+      {view.tail && <div className="text-[13px] text-stone-400 mb-3">{view.tail} of what? Say the food.</div>}
+      {view.loose.length > 0 && (
+        <div className="mb-3" data-voice-loose>
+          <div className="text-[13px] text-stone-400 mb-1.5">Heard without a weight. Tap to add, or ignore:</div>
+          <div className="flex flex-wrap gap-2">
+            {view.loose.slice(-4).map((n) => (
+              <button key={n} onClick={() => change((s) => ({ ...s, loose: s.loose.filter((x) => x !== n), items: [...s.items, { name: n, v: null, unit: '' }] }))}
+                className="rounded-full border border-stone-700 bg-stone-800 px-3 py-2 text-[13px] text-stone-200 max-w-full truncate">{capFirst(n)}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {view.dup > 0 && <div className="text-[13px] text-stone-500 mb-3">Heard the same food and weight twice, so it was counted once.</div>}
+      {view.items.length > 0 ? (
+        <>
+          <button onClick={done} disabled={busy || !!edit} data-voice-done className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-3 text-[15px] disabled:opacity-40">Work out the macros</button>
+          <div className="flex items-start justify-between gap-3 mt-2">
+            <span className="text-[12px] text-stone-500 leading-snug">Meat, rice and pasta count as cooked unless you say “raw”.</span>
+            <button onClick={async () => { await stop(); setTyped(''); setEdit(null); setLive(''); put(VOICE_EMPTY); }} className="shrink-0 text-[13px] text-stone-400 underline underline-offset-2 py-1">Clear list</button>
+          </div>
+        </>
+      ) : (
+        <div className="text-[12px] text-stone-500 leading-snug">Take your time between foods. Say “scratch that” to drop the last one, or “make that 290” to fix it.</div>
+      )}
+    </div>
+  );
+}
+
 function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   useSchedule(); // subscribe to schedule swaps
   const goals = useGoals();
@@ -38559,6 +38948,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   };
 
   const runMealEstimate = async (body) => {
+    voiceLogged.current = !!body.weighed;
     setEstimateMode('working');
     setEstimateError(null);
     setEstimateNote('');
@@ -38611,7 +39001,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       setEstimateText('');
       // Packaged foods: swap the AI's guess for the product's label numbers.
       // Not for restaurant lookups or a label that was just read.
-      if (body.mode !== 'restaurant' && !data.label && Array.isArray(data.items)) matchBranded(data.items);
+      if (body.mode !== 'restaurant' && !body.weighed && !data.label && Array.isArray(data.items)) matchBranded(data.items);
     } catch (e) {
       setEstimateError(e.message || 'Estimate failed');
       setEstimateMode('error');
@@ -38672,7 +39062,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   // Unified Add sheet: one entry point for every way to log food. Replaces the
   // old split of two quick-add buttons + a separate "Log custom meal" block.
   const [addOpen, setAddOpen] = useState(false);
-  const [addTab, setAddTab] = useState('saved'); // 'saved' | 'search' | 'custom'
+  const [addTab, setAddTab] = useState('saved'); // 'saved' | 'search' | 'custom' | 'voice'
+  const voiceLogged = useRef(false); // the estimate on screen came from the spoken list
   const [search, setSearch] = useState('');
   const [expandedItem, setExpandedItem] = useState(null); // id of food being configured for servings
   // Delete-from-picker: two-tap confirm pattern. First tap turns the trash
@@ -38862,6 +39253,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     }
     const next = [...entries, entry];
     save(next);
+    if (voiceLogged.current) { voiceDraftSave(null); voiceLogged.current = false; }
     setMeal({ name: '', cal: '', protein: '', carbs: '', fat: '' });
     setEstimateNote('');
     setEstimateItems([]);
@@ -39100,7 +39492,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     return () => window.removeEventListener('sft:meal-add', h);
   }, [dateForKey]);
   const closeAdd = () => {
-    setAddTo(null); addOpenRef.current = false;
+    setAddTo(null); addOpenRef.current = false; voiceLogged.current = false;
     setAddOpen(false);
     setSearch('');
     setExpandedItem(null);
@@ -39218,13 +39610,19 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       )}
       {/* Add food — one entry point for every logging method. */}
       {!addOpen && (
-        <button
-          onClick={() => { setAddOpen(true); setAddTab('saved'); }}
-          data-tour="food-add"
-          className="w-full flex items-center justify-center gap-2 py-3 mb-4 rounded-lg bg-amber-400 text-stone-950 font-semibold mono text-xs hover:bg-amber-300"
-        >
-          <Plus size={16} /> Add food
-        </button>
+        <div className="flex gap-2 mb-4">
+          <button
+            onClick={() => { setAddOpen(true); setAddTab('saved'); }}
+            data-tour="food-add"
+            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg bg-amber-400 text-stone-950 font-semibold mono text-xs hover:bg-amber-300"
+          >
+            <Plus size={16} /> Add food
+          </button>
+          <button onClick={() => { setAddOpen(true); setAddTab('voice'); }} data-voice-open aria-label="Say what you're weighing"
+            className="shrink-0 w-14 flex items-center justify-center rounded-lg bg-stone-800 border border-stone-700 text-stone-100 hover:bg-stone-700">
+            <Mic size={18} />
+          </button>
+        </div>
       )}
       {!addOpen && <EatingOutPanel date={dateForKey} tree={treeNow} onLog={(items) => { let cur = entries; for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur; }} />}
 
@@ -39255,7 +39653,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                 onChange={(e) => { setSearch(e.target.value); if (addTab !== 'saved') setAddTab('saved'); }}
                 placeholder="Search any food…"
                 className="bg-stone-950 border border-stone-800 rounded-lg pl-8 pr-2 py-2 text-sm w-full focus:border-amber-400 focus:outline-none"
-                autoFocus
+                autoFocus={addTab !== 'voice'}
               />
             </div>
             <button
@@ -39285,9 +39683,17 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
           </div>
 
           <div className="p-3">
+            {addTab === 'voice' && (
+              <VoiceFoodPanel autoStart={!voiceLogged.current} onBack={() => setAddTab('saved')}
+                onEstimate={(body, name) => { if (name) setMeal((m) => ({ ...m, name: capFirst(name) })); setAddTab('custom'); runMealEstimate(body); }} />
+            )}
             {/* ── SAVED: one merged list of your meals + foods ──────────────── */}
             {addTab === 'saved' && (
               <div>
+                <button onClick={() => setAddTab('voice')} data-voice-row-open
+                  className="w-full flex items-center gap-2.5 rounded-lg border border-stone-700 bg-stone-800 px-3 py-2.5 mb-2 text-left text-[14px] text-stone-100">
+                  <Mic size={16} className="shrink-0" /> Talk while you weigh
+                </button>
                 {(missingMicros.length > 0 || savedMicro) && (
                   <div className="flex items-center justify-between gap-2 mb-2 bg-stone-950/60 border border-stone-800 rounded px-2.5 py-1.5">
                     <span className="mono text-[11px] text-stone-400 leading-snug">
@@ -39531,9 +39937,15 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             {/* ── CUSTOM: AI estimate + manual macro entry ──────────────────── */}
             {addTab === 'custom' && (
               <div>
+                {voiceLogged.current ? (
+                  <button onClick={() => { setEstimateMode(null); setAddTab('voice'); }} disabled={estimateMode === 'working'} data-voice-return className="text-[13px] text-stone-400 mb-2 flex items-center gap-1 disabled:opacity-40">
+                    <ChevronLeft size={14} /> Back to your spoken list
+                  </button>
+                ) : (
                 <button onClick={() => setAddTab('saved')} className="mono text-[11px] text-stone-500 hover:text-stone-300 mb-2 flex items-center gap-1">
                   <ChevronLeft size={12} /> Back to search
                 </button>
+                )}
                 <input
                   ref={mealAfterRef}
                   type="file"
