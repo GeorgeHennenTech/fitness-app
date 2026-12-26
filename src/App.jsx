@@ -494,6 +494,8 @@ function stepsSettingsClean(v) { return { baseline: v?.baseline !== '' && v?.bas
 // Worth offering: enough days, and at least 250 steps away from the baseline in use.
 function stepsAverageDiffers(avg, baseline) { return !!avg?.ready && Math.abs(avg.steps - (Number(baseline) || 0)) >= 250; }
 // The line under the calorie ring. A day that isn't over is never a warning.
+// A label with its first letter in capitals; anything that isn't text passes through.
+function capFirst(t) { return typeof t === 'string' && t ? t[0].toUpperCase() + t.slice(1) : t; }
 function bmrFloorStatus(cal, bmr, finished) {
   const c = Math.round(Number(cal) || 0);
   if (!(bmr > 0)) return null;
@@ -3073,6 +3075,19 @@ const bigStore = (() => {
   };
 })();
 
+// >>> SET HOLES
+// Filling in set 3 before set 1 used to save the skipped sets as null, which
+// broke every reader that looks at a set's reps. A hole is a blank set.
+function fillSetHoles(list) {
+  return Array.isArray(list) ? Array.from(list, (s) => s || { weight: '', reps: '' }) : list;
+}
+function healWorkout(w) {
+  if (!w || typeof w !== 'object' || !w.sets || typeof w.sets !== 'object') return w;
+  if (!Object.values(w.sets).some((l) => Array.isArray(l) && Array.from(l).some((s) => !s))) return w;
+  return { ...w, sets: Object.fromEntries(Object.entries(w.sets).map(([k, l]) => [k, fillSetHoles(l)])) };
+}
+// <<< SET HOLES
+
 const storage = {
   lastError: null,
   // Use localStorage with a prefix to namespace this app's data
@@ -3134,7 +3149,7 @@ const storage = {
     try {
       const raw = await this.getRaw(key);
       if (raw === null || raw === undefined) return null;
-      try { return JSON.parse(raw); } catch { return raw; }
+      try { const v = JSON.parse(raw); return key.startsWith('workout:') ? healWorkout(v) : v; } catch { return raw; }
     } catch (e) {
       console.warn('storage.get failed:', key, e);
       return null;
@@ -7023,7 +7038,7 @@ function ExercisePicker({ title, addedNames, onAdd, onClose, items = null, group
       <div className="px-4 pb-2 border-b border-stone-800" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <div className="min-w-0">
-            <div className="text-[12px] text-amber-300 mono first-letter:uppercase">{heading}</div>
+            <div className="text-[12px] text-amber-300 mono">{capFirst(heading)}</div>
             <div className="text-sm text-stone-100 truncate">{title}</div>
           </div>
           <button onClick={onClose} data-picker-done className="bg-amber-400 text-stone-950 font-semibold rounded-lg px-4 py-2 text-sm shrink-0">Done{count ? ` · ${count} added` : ''}</button>
@@ -7407,9 +7422,9 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                       {isOpen && (
                         <div className="px-2.5 pb-3 space-y-3" data-plan-ex-options>
                           <input list="plan-exercise-names" value={ex.name || ''} onChange={(e) => set((r) => { r.name = e.target.value; })} placeholder="Exercise" aria-label="Exercise" data-plan-ex-name className={field} />
-                          {!ex.scheme && <div className="flex items-end gap-2">
+                          {!ex.scheme && <div className="flex flex-wrap items-end gap-2">
                             <label className="block"><span className={label}>Sets</span><PlanStepper value={ex.sets} onChange={(v) => set((r) => { r.sets = v; })} aria-label="Sets" data-plan-ex-sets /></label>
-                            <label className="block flex-1 min-w-0"><span className={label}>Reps or time</span><input value={ex.reps ?? ''} onChange={(e) => set((r) => { r.reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className={`${field} mono`} /></label>
+                            <label className={`block min-w-0 ${String(ex.reps ?? '').length > 6 ? 'order-last basis-full' : 'flex-1'}`}><span className={label}>Reps or time</span><input value={ex.reps ?? ''} onChange={(e) => set((r) => { r.reps = e.target.value; })} placeholder="8-10" aria-label="Reps" data-plan-ex-reps className={`${field} mono`} /></label>
                             <label className="block w-16"><span className={label}>RIR</span><RirInput rpe={ex.rpe} onChange={(v) => set((r) => { r.rpe = v; })} className={`${field} mono text-center`} /></label>
                           </div>}
 
@@ -8654,7 +8669,7 @@ function PreferencesPanel() {
   );
   const Group = ({ title, children }) => (
     <div className="mb-4">
-      <div className="text-[12px] text-stone-500 mono mb-1 first-letter:uppercase">{title}</div>
+      <div className="text-[12px] text-stone-500 mono mb-1">{capFirst(title)}</div>
       <div className="bg-stone-900 border border-stone-800 rounded-xl px-3">{children}</div>
     </div>
   );
@@ -13560,7 +13575,7 @@ function PriceCheckCard({ receipts, title, showLines }) {
   const overall = sum.pct > PRICE_CHECK.band ? 'over' : sum.pct < -PRICE_CHECK.band ? 'under' : 'typical';
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-3" data-price-check={sum.lines.length}>
-      <div className="text-[12px] text-stone-500 mono first-letter:uppercase">{title}</div>
+      <div className="text-[12px] text-stone-500 mono">{capFirst(title)}</div>
       {!hasPrices ? (
         <div className="text-[12px] text-stone-400 mt-1.5 leading-snug">No reference prices yet. Open Settings → Food and prices → Ingredient prices and tap "Refresh current prices".</div>
       ) : sum.lines.length === 0 ? (
@@ -15444,7 +15459,7 @@ function MealPlanner({ pantryItems, recipes, targetDate, onClose, onAccepted }) 
                         }`}>
                           {totals[m.key]}{m.key !== 'cal' ? 'g' : ''}
                         </div>
-                        <div className="mono text-[12px] text-stone-500 first-letter:uppercase">{m.label}</div>
+                        <div className="mono text-[12px] text-stone-500">{capFirst(m.label)}</div>
                         <div className="mono text-[12px] text-stone-500 mt-0.5">target {targets[m.key]}{m.key !== 'cal' ? 'g' : ''}</div>
                         <div className="h-0.5 bg-stone-800 rounded-full mt-1 overflow-hidden">
                           <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
@@ -16459,7 +16474,7 @@ function RecipeForm({ recipe, onSave, onCancel, tagColors = {} }) {
             { label: 'fat', value: fat, set: setFat, color: 'text-emerald-300' },
           ].map((m) => (
             <div key={m.label}>
-              <div className="text-[12px] mono text-stone-500 mb-0.5 first-letter:uppercase">{m.label}</div>
+              <div className="text-[12px] mono text-stone-500 mb-0.5">{capFirst(m.label)}</div>
               <input
                 type="number"
                 value={m.value}
@@ -22108,7 +22123,7 @@ function WeekReviewCard({ todos, setTodos, date, checkins, goals, areas, onDone,
     onDone();
   };
   const prompt = (k, label, ph) => <label className="block"><span className="block text-[12px] text-stone-300 mb-0.5">{label}</span><textarea value={notes[k]} onChange={(e) => setNotes({ ...notes, [k]: e.target.value })} rows={2} placeholder={ph} data-week-review-note={k} className={`${DAY_FIELD} text-[13px]`} /></label>;
-  const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[12px] text-stone-500 first-letter:uppercase">{label}</div></div>;
+  const stat = (n, label) => <div className="rounded-lg bg-stone-950 border border-stone-800 px-2 py-1.5 text-center"><div className="mono text-[15px] text-stone-100 tabular">{n ?? '—'}</div><div className="text-[12px] text-stone-500">{capFirst(label)}</div></div>;
   const starBtn = (t) => <button onClick={() => setTodo(t.id, (x) => ({ ...x, star: !x.star }))} aria-pressed={!!t.star} aria-label={`${t.star ? 'Unstar' : 'Star'} ${t.text}`} data-week-review-star className={`shrink-0 p-1 ${t.star ? 'text-amber-300' : 'text-stone-500'}`}><Star size={14} fill={t.star ? 'currentColor' : 'none'} /></button>;
   return (
     <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 mb-3" data-week-review>
@@ -24595,6 +24610,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
     if (!next[exName]) next[exName] = [];
     if (!next[exName][setIdx]) next[exName][setIdx] = { weight: '', reps: '' };
     next[exName][setIdx] = { ...next[exName][setIdx], [field]: value };
+    next[exName] = fillSetHoles(next[exName]);
     save(next);
 
     // Auto-start rest timer when reps goes from empty → non-empty on today's
@@ -34804,7 +34820,7 @@ function ProgChart({ series, unit = 'lb', title = 'Weight' }) {
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 mb-4" data-prog-chart>
       <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="text-[12px] text-stone-500 mono first-letter:uppercase">{title}</div>
+        <div className="text-[12px] text-stone-500 mono">{capFirst(title)}</div>
         {spanAll > 35 && (
           <div className="flex gap-1" role="radiogroup" aria-label="How far back">
             {[[30, '1M'], [90, '3M'], [0, 'All']].filter(([d]) => !d || spanAll > d).map(([d, l]) => (
@@ -34917,7 +34933,7 @@ function ProgressOverview({ go }) {
           const tone = !t.ch || t.ch.n < 2 || d === 0 ? 'text-stone-500' : Math.sign(d) === t.good ? 'text-emerald-400' : 'text-rose-400';
           return (
             <button key={t.id} onClick={() => go(t.to)} data-prog-tile={t.id} className="bg-stone-900 border border-stone-800 rounded-xl p-3 text-left flex flex-col justify-start min-h-[84px]">
-              <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{t.label}</div>
+              <div className="text-[12px] mono text-stone-500">{capFirst(t.label)}</div>
               {t.ch ? (
                 <>
                   <div className="flex items-baseline gap-1.5 mt-0.5"><span className="display text-2xl font-semibold tabular">{Math.round(t.ch.last * 10) / 10}</span><span className="text-[12px] mono text-stone-500">{t.unit}</span></div>
@@ -35510,7 +35526,7 @@ function MeasurementsView({ openAdd = false }) {
 function LabeledInput({ label, type = 'text', value, onChange, placeholder }) {
   return (
     <div className="min-w-0">
-      <div className="text-[12px] mono text-stone-500 mb-1 first-letter:uppercase">{label}</div>
+      <div className="text-[12px] mono text-stone-500 mb-1">{capFirst(label)}</div>
       <input
         type={type}
         value={value}
@@ -36216,7 +36232,7 @@ IMPORTANT:
 function ScanMetric({ label, value, unit, delta, positiveIsGood, staleDate }) {
   if (value == null) return (
     <div className="bg-stone-900 rounded-lg p-3">
-      <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
+      <div className="text-[12px] mono text-stone-500">{capFirst(label)}</div>
       <div className="text-stone-500 mono">—</div>
     </div>
   );
@@ -36225,7 +36241,7 @@ function ScanMetric({ label, value, unit, delta, positiveIsGood, staleDate }) {
   return (
     <div className="bg-stone-900 rounded-lg p-3">
       <div className="flex items-baseline justify-between gap-1 mb-1">
-        <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
+        <div className="text-[12px] mono text-stone-500">{capFirst(label)}</div>
         {staleDate && (
           <div className="text-[12px] mono text-stone-500 tabular">{fmtDate(staleDate)}</div>
         )}
@@ -36364,7 +36380,7 @@ function ScanScrubber({ scans, selectedIndex, onChange }) {
               if (cur == null || prev == null) {
                 return (
                   <div key={label} className="text-center">
-                    <div className="text-stone-500 text-[12px] first-letter:uppercase">{label}</div>
+                    <div className="text-stone-500 text-[12px]">{capFirst(label)}</div>
                     <div className="text-stone-500">—</div>
                   </div>
                 );
@@ -36374,7 +36390,7 @@ function ScanScrubber({ scans, selectedIndex, onChange }) {
               const color = d === 0 ? 'text-stone-500' : isGood ? 'text-emerald-400' : 'text-rose-400';
               return (
                 <div key={label} className="text-center">
-                  <div className="text-stone-500 text-[12px] first-letter:uppercase">{label}</div>
+                  <div className="text-stone-500 text-[12px]">{capFirst(label)}</div>
                   <div className={`${color} tabular`}>{d > 0 ? '+' : ''}{d.toFixed(1)}{unit}</div>
                 </div>
               );
@@ -36446,7 +36462,7 @@ function CompRow({ color, label, value, pct }) {
     <div className="flex items-center gap-2">
       <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
       <div className="flex-1 min-w-0">
-        <div className="text-[12px] mono text-stone-500 truncate first-letter:uppercase">{label}</div>
+        <div className="text-[12px] mono text-stone-500 truncate">{capFirst(label)}</div>
         <div className="text-xs mono tabular text-stone-200">
           {value.toFixed(1)} lb <span className="text-stone-500">· {pct.toFixed(1)}%</span>
         </div>
@@ -36522,7 +36538,7 @@ function BodySilhouette({ title, leftArm, rightArm, trunk, leftLeg, rightLeg, co
   // Body silhouette as SVG paths (simplified human form)
   return (
     <div className="bg-stone-950/50 rounded-lg p-3">
-      <div className="text-[12px] mono text-stone-400 text-center mb-2 first-letter:uppercase">{title}</div>
+      <div className="text-[12px] mono text-stone-400 text-center mb-2">{capFirst(title)}</div>
       <svg viewBox="0 0 120 180" className="w-full h-auto" style={{ maxHeight: '200px' }}>
         {/* Head */}
         <circle cx="60" cy="18" r="11" fill="#3A3A3C" stroke="#636366" strokeWidth="0.5" />
@@ -36785,7 +36801,7 @@ function ZoneBar({ label, value, unit, zones, rangeMin, rangeMax, zoneLabel, zon
   const valuePct = Math.max(0, Math.min(100, ((value - rangeMin) / range) * 100));
   return (
     <div className="bg-stone-950/50 rounded-lg p-3">
-      <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
+      <div className="text-[12px] mono text-stone-500">{capFirst(label)}</div>
       <div className="flex items-baseline gap-1.5 mb-2">
         <div className="display text-2xl font-semibold tabular text-stone-100">{value.toFixed(1)}</div>
         <div className="text-[12px] mono text-stone-500">{unit}</div>
@@ -36905,7 +36921,7 @@ function ScanMetricsChart({ scans }) {
           const data = scans.filter((s) => s[m.key] != null).map((s) => ({ date: s.date, value: s[m.key] }));
           if (data.length < 2) return (
             <div key={m.key} className="bg-stone-950/50 rounded p-2">
-              <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{m.label}</div>
+              <div className="text-[12px] mono text-stone-500">{capFirst(m.label)}</div>
               <div className="text-stone-500 text-xs mono mt-2">Need 2+ scans</div>
             </div>
           );
@@ -36934,7 +36950,7 @@ function MiniChart({ data, label, unit, color }) {
   return (
     <div className="bg-stone-950/50 rounded p-2">
       <div className="flex items-baseline justify-between mb-1">
-        <div className="text-[12px] mono text-stone-500 first-letter:uppercase">{label}</div>
+        <div className="text-[12px] mono text-stone-500">{capFirst(label)}</div>
       </div>
       <div className="flex items-baseline gap-1">
         <span className="text-sm mono font-semibold tabular" style={{ color }}>{latest}{unit}</span>
@@ -40568,7 +40584,7 @@ function FoodsLibrary({ externalQuery = '', compact = false } = {}) {
                   const items = MICRONUTRIENTS.filter((m) => m.group === grp.id);
                   return (
                     <div key={grp.id}>
-                      <div className="text-[12px] mono text-stone-500 mb-1.5 first-letter:uppercase">{grp.label}</div>
+                      <div className="text-[12px] mono text-stone-500 mb-1.5">{capFirst(grp.label)}</div>
                       <div className="grid grid-cols-2 gap-2">
                         {items.map((m) => (
                           <div key={m.key}>
@@ -41964,7 +41980,7 @@ function PhotosView() {
             <img src={p.dataUrl} className="w-full aspect-[3/4] object-cover rounded" />
             <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 rounded-b">
               <div className="text-[12px] mono text-stone-200 tabular">{fmtDate(p.date)}</div>
-              <div className="text-[12px] mono text-stone-400 first-letter:uppercase">{p.angle}</div>
+              <div className="text-[12px] mono text-stone-400">{capFirst(p.angle)}</div>
             </div>
             <button
               onClick={() => deletePhoto(p.key)}
