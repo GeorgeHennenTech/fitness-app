@@ -20758,6 +20758,92 @@ async function widgetSet(mode) {
   widgetLast = { json: '', at: 0 };
   await widgetSync();
 }
+// ---- Symptom log: ratings tapped on a second Home Screen widget, kept on the server (api/_symptoms.js) ----
+// The app reads them when it opens. Sleep is shared with the morning check-in, both ways.
+// >>> SYMPTOM LOG (pure; tests/symptoms.test.mjs reads this block)
+// Check-ins whose sleep the log has changed. A day with no check-in is left alone: only you can start
+// a day, so the log's hours wait in the form instead (sleep on its own would tick Wake up).
+function symptomsToCheckins(days, checkins, pending) {
+  const out = [];
+  for (const d of days || []) {
+    const ci = checkins?.[d.date];
+    if (!ci || typeof d.sleep !== 'number' || d.sleep === ci.sleep || pending?.[d.date] !== undefined) continue;
+    out.push([d.date, { ...ci, sleep: d.sleep }]);
+  }
+  return out;
+}
+// The average of each rating over the last n days up to today, with how many days had one.
+function symptomsAverages(days, todayStr, n = 7) {
+  const from = new Date(Date.parse(`${todayStr}T12:00:00Z`) - (n - 1) * 86400000).toISOString().slice(0, 10), sum = {};
+  for (const d of days || []) {
+    if (d.date < from || d.date > todayStr) continue;
+    for (const [k, v] of Object.entries(d)) if (typeof v === 'number') { const s = (sum[k] ||= { t: 0, n: 0 }); s.t += v; s.n++; }
+  }
+  return Object.fromEntries(Object.entries(sum).map(([k, s]) => [k, { avg: Math.round((s.t / s.n) * 10) / 10, n: s.n }]));
+}
+// <<< SYMPTOM LOG
+const symptomsUrl = (id) => `${window.location.origin}/api/weekly-review?symptoms=${id}`;
+const symptomsPost = (symptomLog) => apiJson('/api/weekly-review', { symptomLog });
+async function symptomsSyncNow() {
+  let cfg = await storage.get('symptoms:settings'); if (!cfg) return;
+  // A deleted log whose delete didn't reach the server yet.
+  if (cfg.gone?.length) {
+    const left = [];
+    for (const id of cfg.gone) { try { await symptomsPost({ id, off: true }); } catch { left.push(id); } }
+    cfg = { ...(await storage.get('symptoms:settings')), gone: left };
+    await storage.set('symptoms:settings', cfg);
+  }
+  if (!cfg.on || !cfg.id) return;
+  if (!cfg.made) { await symptomsPost({ id: cfg.id, on: true, start: cfg.start }); await symptomsPatch(cfg.id, { made: true }); }
+  // Sleep typed in the check-in goes up first, so the older hours don't come back down over it.
+  const sent = (await storage.get('symptoms:pending')) || {};
+  if (Object.keys(sent).length) {
+    await symptomsPost({ id: cfg.id, set: Object.entries(sent).map(([date, value]) => ({ date, metric: 'sleep', value })) });
+    const now = (await storage.get('symptoms:pending')) || {};
+    await storage.set('symptoms:pending', Object.fromEntries(Object.entries(now).filter(([d, v]) => sent[d] !== v)));
+  }
+  let r;
+  try { r = await fetch(`${symptomsUrl(cfg.id)}&days=400`); } catch { throw new Error('No connection. Check your signal and try again.'); }
+  const got = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(got.error || `Symptom log error ${r.status}`);
+  // Deleted while this was loading: don't bring it back.
+  if ((await storage.get('symptoms:settings'))?.id !== cfg.id) return;
+  const was = await storage.get('symptoms:log'), log = { days: got.days || [], labels: got.labels || {} };
+  if (JSON.stringify(was) !== JSON.stringify(log) && !(await storage.set('symptoms:log', log))) throw new Error('Could not save the symptom log on this phone.');
+  for (const [date, ci] of symptomsToCheckins(log.days, await loadCheckins(), (await storage.get('symptoms:pending')) || {})) await storage.set(`checkin:${date}`, ci);
+  await symptomsPatch(cfg.id, { synced: Date.now(), err: '' });
+}
+async function symptomsPatch(id, patch) { const c = await storage.get('symptoms:settings'); if (c?.on && c.id === id) await storage.set('symptoms:settings', { ...c, ...patch }); }
+let symptomsChain = Promise.resolve(), symptomsTimer = null;
+function symptomsSync() {
+  symptomsChain = symptomsChain.then(symptomsSyncNow).catch(async (e) => { const c = await storage.get('symptoms:settings'); if (c?.on) await symptomsPatch(c.id, { err: e.message }); });
+  return symptomsChain;
+}
+function symptomsSoon(ms = 1500) { clearTimeout(symptomsTimer); symptomsTimer = setTimeout(symptomsSync, ms); }
+// The check-in's sleep, for the log. Kept on this phone until it is sent.
+async function symptomsSleep(date, hours) {
+  if (hours == null || !(await storage.get('symptoms:settings'))?.on) return;
+  await storage.set('symptoms:pending', { ...((await storage.get('symptoms:pending')) || {}), [date]: hours });
+  symptomsSoon(300);
+}
+async function symptomsSet(on) {
+  const c = (await storage.get('symptoms:settings')) || {}, gone = [...(c.gone || []), ...(c.id ? [c.id] : [])];
+  await storage.set('symptoms:settings', on ? { on: true, id: widgetNewId(), start: today(), gone } : { on: false, gone });
+  await storage.set('symptoms:log', { days: [], labels: {} }); await storage.set('symptoms:pending', {});
+  await symptomsSync();
+}
+function useSymptoms() {
+  const [s, setS] = useState({ cfg: null, log: null });
+  useEffect(() => {
+    let on = true;
+    const load = async () => { const [cfg, log] = await Promise.all([storage.get('symptoms:settings'), storage.get('symptoms:log')]); if (on) setS({ cfg: cfg || { on: false }, log: log || { days: [], labels: {} } }); };
+    load();
+    const h = (ev) => { if (ev.detail === 'symptoms:settings' || ev.detail === 'symptoms:log') load(); };
+    window.addEventListener('sft:write', h);
+    return () => { on = false; window.removeEventListener('sft:write', h); };
+  }, []);
+  return s;
+}
 async function remindSub() { try { const reg = await navigator.serviceWorker.getRegistration('/'); return reg ? await reg.pushManager.getSubscription() : null; } catch { return null; } }
 async function remindSync(extra = []) {
   const cfg = await storage.get('reminders:settings');
@@ -20885,6 +20971,35 @@ function DayWidget({ state }) {
             <button onClick={() => setSure(true)} disabled={!!busy} data-day-widget-reset className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'reset' ? 'Resetting…' : 'Reset'}</button>
             <button onClick={() => run('off')} disabled={!!busy} data-day-widget-off className="flex-1 text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">{busy === 'off' ? 'Turning off…' : 'Turn off'}</button>
           </div>}
+        </>)}
+      </div>
+    </div>
+  );
+}
+function DaySymptoms() {
+  const { cfg, log } = useSymptoms();
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState('');
+  const [sure, setSure] = useState(false);
+  if (!cfg) return null;
+  const run = async (on) => { setBusy(true); setSure(false); setCopied(''); await symptomsSet(on); setBusy(false); };
+  const copy = async () => { try { await navigator.clipboard.writeText(symptomsUrl(cfg.id)); setCopied('Copied'); } catch { setCopied('Hold the address to copy it'); } };
+  const avg = Object.entries(symptomsAverages(log.days, today()));
+  return (
+    <div className="mb-4" data-day-symptoms>
+      <div className="flex items-center gap-1.5 text-[12px] mono text-stone-400 mb-1.5"><Activity size={13} /> Symptom log<span className={`ml-auto normal-case tracking-normal rounded-full px-2 py-0.5 text-[12px] ${cfg.on ? 'bg-emerald-400/15 text-emerald-300' : 'bg-stone-800 text-stone-400'}`}>{cfg.on ? 'On' : 'Off'}</span></div>
+      <div className="rounded-xl border border-stone-800 bg-stone-900 p-3 space-y-2.5">
+        {!cfg.on ? (<>
+          <div className="text-[12px] text-stone-400 leading-snug">Makes a private address for your symptom widget. What you tap there is saved to it, and sleep fills in your morning check-in.</div>
+          <button onClick={() => run(true)} disabled={busy} data-day-symptoms-on className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm disabled:opacity-40">{busy ? 'Turning on…' : 'Turn on'}</button>
+        </>) : (<>
+          <button onClick={copy} data-day-symptoms-copy className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-2 text-sm">{copied || 'Copy address'}</button>
+          <div className="mono text-[12px] text-stone-200 break-all select-all rounded-md border border-stone-800 bg-stone-950 px-2.5 py-2" data-day-symptoms-url>{symptomsUrl(cfg.id)}</div>
+          <div className="text-[12px] text-stone-500 leading-snug">Anyone with this address can see and change your ratings, so treat it like a password.{cfg.synced ? ` Updated ${remindClock(cfg.synced)}.` : ''}</div>
+          {cfg.err && <div className="text-[12px] text-rose-300 leading-snug" data-day-symptoms-err>{cfg.err}</div>}
+          {avg.length > 0 && <div className="divide-y divide-stone-800" data-day-symptoms-avg><div className="text-[12px] text-stone-400 pb-1.5">Last 7 days, average</div>{avg.map(([k, v]) => <div key={k} className="flex items-baseline gap-2 py-1.5 text-[13px]"><span className="flex-1 min-w-0 truncate text-stone-200">{log.labels[k] || (k === 'sleep' ? 'Sleep' : k)}</span><span className="text-[12px] text-stone-500">{v.n} {v.n === 1 ? 'day' : 'days'}</span><span className="mono w-14 text-right text-stone-50">{v.avg}{k === 'sleep' ? ' h' : ''}</span></div>)}</div>}
+          {sure ? <div className="space-y-2"><div className="text-[12px] text-stone-200 leading-snug">This deletes every rating in the log, here and on the server. It can't be undone.</div><div className="flex gap-2"><button onClick={() => run(false)} data-day-symptoms-off-go className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-rose-300">Delete the log</button><button onClick={() => setSure(false)} className="px-4 text-[13px] text-stone-400">Cancel</button></div></div>
+          : <button onClick={() => setSure(true)} disabled={busy} data-day-symptoms-off className="w-full text-[13px] rounded-lg py-2 border border-stone-800 text-stone-300 disabled:opacity-50">Turn off and delete</button>}
         </>)}
       </div>
     </div>
@@ -21320,6 +21435,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const [note, setNote] = useState('');
   const [showDone, setShowDone] = useState(false);
   const ck = useCheckins();
+  const symptoms = useSymptoms();
   const [justDone, setJustDone] = useState(null); // the item just ticked: it pops, then joins the done stack
   // What the meal plan on Food has each meal sized to, so meal rows can show it.
   const bodyGoals = useGoals();
@@ -21380,6 +21496,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const conds = routineConds(dayType, L.workout || 'on', { done: workoutDoneNow, rough: checkinRough(ciToday, ck.goal), wake: ciToday?.wake ? routineMin(ciToday.wake) : null, weekday: routineWeekday(date), date });
   const items = routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), ciToday?.wake || tpl.start, L.delays);
   const ci = ck.map?.[date] || null;
+  const loggedSleep = symptoms.log?.days.find((d) => d.date === date)?.sleep; // rated on the symptom widget
   // Before you're up (no check-in, and earlier than the wake time), now sits above Wake up.
   const wakeMin = ci?.wake ? routineMin(ci.wake) : routineMin(tpl.start);
   const beforeWake = isToday && !ci && wakeMin != null && now < wakeMin;
@@ -21538,6 +21655,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const startDay = async (vals) => {
     const c = checkinClean({ ...vals, at: ci?.at || Date.now() }); if (!c) return;
     await storage.set(`checkin:${date}`, c);
+    if (c.sleep !== (ci?.sleep ?? loggedSleep)) await symptomsSleep(date, c.sleep);
   };
   const cmp = checkinCompare(ck.map || {}, Object.fromEntries(Object.entries({ ...past, [date]: L }).map(([d, l]) => [d, l?.score]).filter(([, v]) => v)), ck.goal);
   // Done items fold into one "n done" row (the one just ticked stays a moment, so you see it land).
@@ -21676,7 +21794,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
               </div>
               {isOpen && (
                 <div className="pb-4 pl-1" data-day-panel>
-                  <StartDayCard embedded date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} onClose={() => setOpen(null)} />
+                  <StartDayCard embedded date={date} isToday={isToday} ci={ci} goal={ck.goal} slept={loggedSleep} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} onClose={() => setOpen(null)} />
                 </div>
               )}
             </div>
@@ -21894,11 +22012,11 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
 }
 
 // Start my day: a quick check-in (when you woke, how you slept, energy), then the day at a glance.
-function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab, onSave, embedded, onClose }) {
+function StartDayCard({ date, isToday, ci, goal, slept, session, dayType, todos, goTab, onSave, embedded, onClose }) {
   const bodyGoals = useGoals();
   const nowHHMM = () => { const d = new Date(); return routineHHMM(Math.min(23 * 60 + 55, Math.round((d.getHours() * 60 + d.getMinutes()) / 5) * 5)); };
   // Opened from the Wake up row with no check-in yet: the form, straight away.
-  const [draft, setDraft] = useState(() => (embedded && !ci ? { wake: nowHHMM(), sleep: goal, energy: 3 } : null)); // the form, while it is open
+  const [draft, setDraft] = useState(() => (embedded && !ci ? { wake: nowHHMM(), sleep: slept ?? goal, energy: 3 } : null)); // the form, while it is open
   const [open, setOpen] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [streaks, setStreaks] = useState(null);
@@ -21906,7 +22024,7 @@ function StartDayCard({ date, isToday, ci, goal, session, dayType, todos, goTab,
   useEffect(() => { if (shownDate.current !== date) { shownDate.current = date; setDraft(null); } }, [date]);
   useEffect(() => { if (!ci || !isToday) return undefined; let on = true; computeAllStreaks().then((r) => { if (on) setStreaks(r); }); return () => { on = false; }; }, [ci?.at, ci?.sleep, isToday]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!isToday && !ci) return null;
-  const begin = () => setDraft({ wake: ci?.wake || nowHHMM(), sleep: ci?.sleep ?? goal, energy: ci?.energy ?? 3 });
+  const begin = () => setDraft({ wake: ci?.wake || nowHHMM(), sleep: ci?.sleep ?? slept ?? goal, energy: ci?.energy ?? 3 });
   const save = async () => { await onSave(draft); setDraft(null); setOpen(true); };
 
   if (draft) {
@@ -23526,6 +23644,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
       <div className="mb-4" data-day-settings>
       <DayReminders />
       <DayWidget state={state} />
+      <DaySymptoms />
       <DayPlace />
 
       <div className="mb-4" data-day-look>
@@ -23864,9 +23983,9 @@ export default function FitnessTracker() {
   // whenever the app opens or the Day changes (no-op until reminders are turned on).
   useEffect(() => {
     try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch {}
-    remindSoon(1500); widgetSoon(1200);
+    remindSoon(1500); widgetSoon(1200); symptomsSoon();
     const h = (ev) => { const k = String(ev.detail || ''); if (/^(routine:|checkin:|nutrition:2|mealtree:2|workout:2|supplements:|steps:|pantry:|goals:active|training:phase|schedule:active|cycle:anchor|notify:settings)/.test(k)) remindSoon(); if (/^(routine:(state|day:)|checkin:|mealtree:2|workout:2|supplements:|steps:2|schedule:active|cycle:anchor)/.test(k)) widgetSoon(); };
-    const v = () => { if (document.visibilityState === 'visible') { remindSoon(1000); widgetSoon(200); } };
+    const v = () => { if (document.visibilityState === 'visible') { remindSoon(1000); widgetSoon(200); symptomsSoon(100); } };
     window.addEventListener('sft:write', h); document.addEventListener('visibilitychange', v);
     return () => { window.removeEventListener('sft:write', h); document.removeEventListener('visibilitychange', v); };
   }, []);
