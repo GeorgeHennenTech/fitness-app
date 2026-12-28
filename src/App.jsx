@@ -1749,13 +1749,13 @@ function overloadOneSide(ex) {
   return /\b(single|one)[- ]?(arm|leg)\b|\bcable lateral|\bconcentration curl/i.test(String(ex?.name || '')) || /\beach\b|per (side|arm|leg)/i.test(String(ex?.reps || ''));
 }
 function overloadSession(h, opts = {}) {
-  const sets = (Array.isArray(h?.sets) ? h.sets : []).map((s) => ({ w: parseFloat(s?.weight) || 0, r: parseInt(s?.reps) || 0 })).filter((s) => s.w > 0 && s.r > 0);
+  const sets = (Array.isArray(h?.sets) ? h.sets : []).map((s) => ({ w: parseFloat(s?.weight) || 0, r: parseInt(s?.reps) || 0, both: s?.l || s?.r ? [s.l, s.r].reduce((t, x) => t + (parseFloat(x?.weight) || 0) * (parseInt(x?.reps) || 0), 0) : null })).filter((s) => s.w > 0 && s.r > 0);
   if (!sets.length) return null;
   const e1rm = Math.max(...sets.map((s) => (s.r === 1 ? s.w : s.w * (1 + Math.min(12, s.r) / 30))));
   const top = Math.max(...sets.map((s) => s.w));
   const atTop = sets.filter((s) => s.w === top).map((s) => s.r).sort((a, b) => b - a);
   const sides = opts.oneSide ? 2 : 1;
-  return { date: h.date, e1rm: Math.round(e1rm * 10) / 10, top, repsAtTop: atTop[0], atTop, work: Math.round(sets.reduce((t, s) => t + s.w * s.r, 0) * sides), sets: sets.length };
+  return { date: h.date, e1rm: Math.round(e1rm * 10) / 10, top, repsAtTop: atTop[0], atTop, work: Math.round(sets.reduce((t, s) => t + (s.both ?? s.w * s.r * sides), 0)), sets: sets.length };
 }
 // Oldest first. history is newest first, as Today keeps it.
 function overloadSeries(history, opts) { return (history || []).map((h) => overloadSession(h, opts)).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); }
@@ -1920,7 +1920,7 @@ function weightSwap(entry, changes, back) {
   let n = 0;
   for (const c of changes) {
     const row = sets[c.name]?.[c.i], was = back ? c.to : c.from;
-    if (row && Math.abs((parseFloat(row.weight) || 0) - was) < 0.01) { row.weight = String(back ? c.from : c.to); n++; }
+    if (row && Math.abs((parseFloat(row.weight) || 0) - was) < 0.01) { row.weight = String(back ? c.from : c.to); for (const k of ['l', 'r']) if (parseFloat(row[k]?.weight) > 0) row[k] = { ...row[k], weight: String(Math.round(parseFloat(row[k].weight) * (back ? c.from / c.to : c.to / c.from) * 100) / 100) }; n++; }
   }
   return { entry: next, n };
 }
@@ -3087,6 +3087,46 @@ function healWorkout(w) {
   return { ...w, sets: Object.fromEntries(Object.entries(w.sets).map(([k, l]) => [k, fillSetHoles(l)])) };
 }
 // <<< SET HOLES
+// >>> SET SIDES
+// Lifts done one arm (or leg) at a time can keep each side: set.l and set.r are
+// { weight, reps }. set.weight and set.reps stay the number everything else reads
+// (suggestions, records, volume), and hold the weaker side, so a lift only moves
+// up once both sides are there. A set with no l/r did the same on both.
+function setSide(set, side) {
+  const x = set?.[side];
+  return x ? { weight: x.weight ?? '', reps: x.reps ?? '' } : { weight: set?.weight ?? '', reps: set?.reps ?? '' };
+}
+function setSidesMain(l, r) {
+  const did = [l, r].filter((x) => parseInt(x.reps) > 0);
+  if (!did.length) return { weight: l.weight || r.weight || '', reps: '' };
+  if (did.length === 1) return { weight: did[0].weight, reps: did[0].reps };
+  const lw = parseFloat(l.weight) || 0, rw = parseFloat(r.weight) || 0;
+  if (lw !== rw) return lw < rw ? { ...l } : { ...r };
+  return parseInt(l.reps) <= parseInt(r.reps) ? { ...l } : { ...r };
+}
+// field: 'weight' | 'reps' for both sides together, or 'l.weight', 'r.reps'… for one.
+function setWrite(set, field, value) {
+  const [side, f] = field.split('.');
+  const { l: _l, r: _r, ...rest } = set || { weight: '', reps: '' };
+  if (!f) return { ...rest, [field]: value };
+  const l = setSide(set, 'l'), r = setSide(set, 'r');
+  const me = side === 'l' ? l : r, other = side === 'l' ? r : l;
+  // The other side usually uses the same weight, so it follows until you change it.
+  if (f === 'weight' && (other.weight === '' || (other.weight === me.weight && !(parseInt(other.reps) > 0)))) other.weight = value;
+  me[f] = value;
+  return { ...rest, ...setSidesMain(l, r), l, r };
+}
+// Done for the rest timer: one side at a time rests after the second side.
+function setLogged(set) { return set?.l || set?.r ? parseInt(set.l?.reps) > 0 && parseInt(set.r?.reps) > 0 : !!set?.reps; }
+// "20×12", or "20×12 L / 10 R" when the sides differ.
+function setText(set) {
+  const one = (x) => `${x.weight || '—'}×${x.reps || '—'}`;
+  if (!set?.l && !set?.r) return one(set || {});
+  const l = setSide(set, 'l'), r = setSide(set, 'r');
+  if (String(l.weight) === String(r.weight)) return String(l.reps) === String(r.reps) ? one(l) : `${l.weight || '—'}×${l.reps || '—'} L / ${r.reps || '—'} R`;
+  return `${one(l)} L / ${one(r)} R`;
+}
+// <<< SET SIDES
 
 const storage = {
   lastError: null,
@@ -7669,7 +7709,7 @@ function PlanBuilder({ entry, folders, isActive, onSave, onCancel }) {
                                   </div>
                                 </div>
                                 <div className="col-span-2 text-[12px] text-stone-500 leading-snug -mt-0.5">
-                                  {side ? 'A set means both sides done. ' : ''}
+                                  {side ? 'A set means both sides done. You can log left and right apart on the workout screen. ' : ''}
                                   {sty === 'reps' ? 'Progress counts more reps at the same weight; flagged after 5 sessions and 4 weeks without any.' : 'Expected to add weight; flagged after 3 sessions and 2 weeks without a new best.'}
                                   {(typeof ex.oneArm !== 'boolean' || !ex.style) && ' Set for you from the exercise until you change it.'}
                                 </div>
@@ -24604,18 +24644,17 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
   };
 
   const updateSet = (exName, setIdx, field, value, restSec, holdRest) => {
-    const prevReps = log[exName]?.[setIdx]?.reps;
+    const wasLogged = setLogged(log[exName]?.[setIdx]);
 
     const next = { ...log };
     if (!next[exName]) next[exName] = [];
-    if (!next[exName][setIdx]) next[exName][setIdx] = { weight: '', reps: '' };
-    next[exName][setIdx] = { ...next[exName][setIdx], [field]: value };
+    next[exName][setIdx] = setWrite(next[exName][setIdx], field, value);
     next[exName] = fillSetHoles(next[exName]);
     save(next);
 
     // Auto-start rest timer when reps goes from empty → non-empty on today's
     // workout. Backfilling a previous day's reps shouldn't trigger it.
-    if (PREFS.restAuto && !holdRest && field === 'reps' && !prevReps && parseInt(value) > 0 && isToday) {
+    if (PREFS.restAuto && !holdRest && field.endsWith('reps') && !wasLogged && setLogged(next[exName][setIdx]) && parseInt(value) > 0 && isToday) {
       startRest(restSec > 0 ? restSec : PREFS.restSec); // a set scheme brings its own rest time
     }
   };
@@ -24629,7 +24668,8 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
       if (!next[exName][i]) next[exName][i] = { weight: '', reps: '' };
       const w = Array.isArray(weight) ? weight[i] : weight; // a set scheme has a weight per set
       if (w == null || w === '') continue;
-      next[exName][i] = { ...next[exName][i], weight: String(w) };
+      const was = next[exName][i];
+      next[exName][i] = { ...was, weight: String(w), ...(was.l || was.r ? { l: { ...setSide(was, 'l'), weight: String(w) }, r: { ...setSide(was, 'r'), weight: String(w) } } : {}) };
     }
     save(next);
   };
@@ -24938,8 +24978,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
 
       {/* Blocks */}
       {session.blocks.map((block) => (
-        <div key={block.name} className="mb-6" data-tour="wk-block">
-          <div className="text-[17px] font-medium text-stone-50 mb-2">{block.name}</div>
+        <WorkoutBlock key={block.name} block={block} completed={completed}>
           {planSupersetGroups(block.exercises).map((group) => {
             const cards = group.map((i, k) => {
               const slot = block.exercises[i];
@@ -24975,7 +25014,7 @@ function TodayView({ day, setDay, reassignDay, onSkip, onUndoSkip, activeDate, s
               </div>
             );
           })}
-        </div>
+        </WorkoutBlock>
       ))}
 
       </div>
@@ -33700,6 +33739,24 @@ function firstRpeText(rpe) {
   return `RIR ${rir} (${rir} ${rir === '1' ? 'rep' : 'reps'} left in the tank)`;
 }
 
+// One part of the day's session. The warm-up folds, and stays how you left it.
+const WARMUP_BLOCK = /warm[-\s]?up/i;
+function WorkoutBlock({ block, completed, children }) {
+  const folds = WARMUP_BLOCK.test(block.name || '');
+  const [open, setOpen] = useState(() => { try { return window.localStorage.getItem('sft:ui:warmupOpen') !== '0'; } catch { return true; } });
+  const toggle = () => { const v = !open; setOpen(v); try { window.localStorage.setItem('sft:ui:warmupOpen', v ? '1' : '0'); } catch { /* private mode */ } };
+  if (!folds) return <div className="mb-6" data-tour="wk-block"><div className="text-[17px] font-medium text-stone-50 mb-2">{block.name}</div>{children}</div>;
+  const list = block.exercises || [], did = list.filter((e) => completed?.[e.name]).length;
+  return (
+    <div className={open ? 'mb-6' : 'mb-4'} data-tour="wk-block" data-warmup={open ? 'open' : 'closed'}>
+      <button onClick={toggle} aria-expanded={open} data-warmup-toggle className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left">
+        <span className="text-[17px] font-medium text-stone-50">{block.name}</span>
+        <span className="flex items-center gap-2 shrink-0 text-[13px] text-stone-400 tabular">{did} of {list.length}<ChevronDown size={18} className={`text-stone-500 transition-transform ${open ? 'rotate-180' : ''}`} /></span>
+      </button>
+      {open && children}
+    </div>
+  );
+}
 // "Did it as: …" under a lift's title, and the sheet to change it.
 function DidItAs({ slot, current, versions, logged, onVersion }) {
   const [open, setOpen] = useState(false);
@@ -33744,6 +33801,7 @@ function DidItAs({ slot, current, versions, logged, onVersion }) {
 function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion, exercise, log, history, onUpdate, onFillWeight, completed, onToggleComplete, phase = 'recomp' }) {
   const words = exWeight(exercise);
   const [whyOpen, setWhyOpen] = useState(false); // the (i) line under the weight header
+  const sides = useLiftSides(exercise);
   const [expanded, setExpanded] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -33930,7 +33988,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
                 <div className="mono tabular text-xs text-stone-300">
                   {rec.lastSessionSets
                     .filter((s) => parseFloat(s.weight) > 0)
-                    .map((s) => `${s.weight}×${s.reps || '—'}`)
+                    .map(setText)
                     .join('  ·  ') || `${rec.lastSet.weight}×${rec.lastSet.reps}`}
                 </div>
                 <div className="mono text-[12px] text-stone-500">{fmtDate(rec.lastSet.date)}</div>
@@ -33972,8 +34030,16 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
             )
           )}
 
+          {sides.can && (
+            <div className="flex gap-1.5 mb-2" role="group" aria-label="How to log each side" data-sides={sides.split ? 'split' : 'same'}>
+              {[[true, 'Left and right'], [false, `Both ${sides.noun} the same`]].map(([v, text]) => (
+                <button key={text} onClick={() => sides.pick(v)} aria-pressed={sides.split === v} data-sides-pick={v ? 'split' : 'same'}
+                  className={`flex-1 text-[13px] py-2 rounded-lg border ${sides.split === v ? 'border-stone-500 bg-stone-800 text-stone-100' : 'border-stone-800 text-stone-400'}`}>{text}</button>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5 text-[12px] mono text-stone-500">
-            <div className="w-6">Set</div>
+            <div className={sides.split ? 'w-8' : 'w-6'}>Set</div>
             <button onClick={() => setWhyOpen(!whyOpen)} aria-expanded={whyOpen} aria-label={`${words.head}. What number to enter`} data-weight-head data-weight-kind={words.kind}
               className="flex items-center gap-1 text-left normal-case tracking-normal leading-tight text-stone-400 py-1.5 -my-1.5"><span>{words.head}</span><Info size={12} className="text-stone-300 shrink-0" /></button>
             <div>Reps</div>
@@ -33995,7 +34061,6 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
             const setLog = log[i] || { weight: '', reps: '' };
             const ps = plan?.sets[i] || null;
             const targetReps = ps ? ps.repMax : exercise.repMax;
-            const hitTop = targetReps && parseInt(setLog.reps) >= targetReps;
             const newGroup = ps && (i === 0 || plan.sets[i - 1].group !== ps.group);
             const failSet = !!exercise.toFailure && i === setsArr.length - 1; // the last set runs until you cannot get another clean rep
             return (
@@ -34006,27 +34071,37 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
                   {ps.rest > 0 && <button onClick={() => startRest(ps.rest)} className="shrink-0 mono text-[12px] text-stone-300 border border-stone-700 rounded px-2 py-1 flex items-center gap-1"><Clock size={11} /> Rest {schemeRestText(ps.rest)}</button>}
                 </div>
               )}
-              <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5" data-wk-set={i}>
-                <div className="w-6 text-[13px] tabular text-stone-500">{i + 1}</div>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  value={setLog.weight}
-                  onChange={(e) => onUpdate(i, 'weight', e.target.value)}
-                  placeholder={ps ? (ps.weight || '—') : (rec?.targetWeight || '—')}
-                  className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5 text-[16px] mono tabular w-full focus:border-amber-400 focus:outline-none"
-                />
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  value={setLog.reps}
-                  onChange={(e) => onUpdate(i, 'reps', e.target.value, ps?.rest)}
-                  placeholder={failSet ? 'max' : ps ? ps.reps : (exercise.reps.split('-')[0] || '—')}
-                  className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5 text-[16px] mono tabular w-full focus:border-amber-400 focus:outline-none"
-                />
-                <div className="w-6 flex justify-center">
-                  {hitTop && <Check size={14} className="text-emerald-400" />}
-                </div>
+              <div className={sides.split ? 'mb-3' : undefined} data-wk-set={i}>
+              {(sides.split ? ['l', 'r'] : ['']).map((side) => {
+                const v = side ? setSide(setLog, side) : setLog, at = side ? `${side}.` : '';
+                const who = side ? `, ${side === 'l' ? 'left' : 'right'}` : '';
+                return (
+                  <div key={side} className="grid grid-cols-[auto_1fr_1fr_auto] gap-2 items-center mb-1.5" data-wk-side={side || undefined}>
+                    <div className={`${side ? 'w-8 flex justify-between' : 'w-6'} text-[13px] tabular text-stone-500`}>{side ? <><span>{side === 'l' ? i + 1 : ''}</span><span className="text-stone-300">{side === 'l' ? 'L' : 'R'}</span></> : i + 1}</div>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={v.weight}
+                      onChange={(e) => onUpdate(i, `${at}weight`, e.target.value)}
+                      aria-label={`Set ${i + 1}${who}, weight`}
+                      placeholder={ps ? (ps.weight || '—') : (rec?.targetWeight || '—')}
+                      className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5 text-[16px] mono tabular w-full focus:border-amber-400 focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={v.reps}
+                      onChange={(e) => onUpdate(i, `${at}reps`, e.target.value, ps?.rest)}
+                      aria-label={`Set ${i + 1}${who}, reps`}
+                      placeholder={failSet ? 'max' : ps ? ps.reps : (exercise.reps.split('-')[0] || '—')}
+                      className="bg-stone-950 border border-stone-800 rounded-lg px-3 py-2.5 text-[16px] mono tabular w-full focus:border-amber-400 focus:outline-none"
+                    />
+                    <div className="w-6 flex justify-center">
+                      {targetReps && parseInt(v.reps) >= targetReps ? <Check size={14} className="text-emerald-400" /> : null}
+                    </div>
+                  </div>
+                );
+              })}
               </div>
               {failSet && <div className="text-[12px] text-rose-300/90 leading-snug -mt-0.5 mb-1.5 pl-8" data-failure-hint>To failure: keep going until you cannot finish another rep with good form, then log how many you got.</div>}
               </React.Fragment>
@@ -34051,7 +34126,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
                 <div key={i} className="flex items-center gap-2 text-[12px] mono text-stone-400 mb-0.5">
                   <span className="text-stone-500 w-12">{fmtDate(h.date)}</span>
                   <span className="tabular">
-                    {h.sets.map((s) => `${s.weight || '—'}×${s.reps || '—'}`).join('  ·  ')}
+                    {h.sets.map(setText).join('  ·  ')}
                   </span>
                 </div>
               ))}
@@ -34061,7 +34136,7 @@ function ExerciseCard({ slot = null, versions = [], otherHistory = [], onVersion
             <div key={o.name} className="mt-2.5" data-version-history={o.name}>
               <div className="text-[12px] mono text-stone-500 mb-1">{o.name}{exEquipName(o.name) ? ` · ${exEquipName(o.name)}` : ''}</div>
               {o.history.slice(0, 2).map((h, i) => (
-                <div key={i} className="flex items-center gap-2 text-[12px] mono text-stone-400 mb-0.5"><span className="text-stone-500 w-12">{fmtDate(h.date)}</span><span className="tabular">{(Array.isArray(h.sets) ? h.sets : []).filter(Boolean).map((s) => `${s.weight || '—'}×${s.reps || '—'}`).join('  ·  ')}</span></div>
+                <div key={i} className="flex items-center gap-2 text-[12px] mono text-stone-400 mb-0.5"><span className="text-stone-500 w-12">{fmtDate(h.date)}</span><span className="tabular">{(Array.isArray(h.sets) ? h.sets : []).filter(Boolean).map(setText).join('  ·  ')}</span></div>
               ))}
             </div>
           ))}
@@ -34089,6 +34164,21 @@ function useLiftNotes() {
   const change = (fn) => { const next = fn(_liftNotes || {}); _liftNotes = next; storage.set('lift:notes', next).catch(() => {}); _liftNoteListeners.forEach((f) => f(next)); };
   return [all, change];
 }
+// Left and right logged apart, or one number for both. Kept per lift in lift:sides;
+// arm lifts done one side at a time start split, leg lifts start together.
+let _liftSides = null; const _liftSidesListeners = new Set();
+function useLiftSides(ex) {
+  const [all, setAll] = useState(_liftSides || {});
+  useEffect(() => {
+    _liftSidesListeners.add(setAll);
+    if (!_liftSides) storage.get('lift:sides').then((v) => { _liftSides = v && typeof v === 'object' ? v : {}; _liftSidesListeners.forEach((fn) => fn(_liftSides)); }).catch(() => {});
+    return () => { _liftSidesListeners.delete(setAll); };
+  }, []);
+  const can = exOneSide(ex), leg = WEIGHT_LEG_LIFT.test(String(ex?.name || ''));
+  const split = can && (typeof all[ex.name] === 'boolean' ? all[ex.name] : !leg);
+  const pick = (v) => { _liftSides = { ...(_liftSides || {}), [ex.name]: v }; storage.set('lift:sides', _liftSides).catch(() => {}); _liftSidesListeners.forEach((f) => f(_liftSides)); };
+  return { can, split, pick, noun: leg ? 'legs' : 'arms' };
+}
 // The next-time reminders, one line under the lift's name.
 function LiftNextLine({ name }) {
   const [all] = useLiftNotes();
@@ -34101,13 +34191,18 @@ function LiftNotes({ name }) {
   const [kind, setKind] = useState('next');
   const [text, setText] = useState('');
   const [research, setResearch] = useState(false);
+  const [open, setOpen] = useState(false); // starts folded; "Next time" reminders still show under the lift's name
   const notes = liftNotesFor(all, name);
   const pinned = new Set(notes.map((x) => x.src).filter(Boolean));
   const studies = liftStudies(name).filter((st) => !pinned.has(liftStudyUrl(st)));
   const add = () => { if (!text.trim()) return; change((a) => liftNotesAdd(a, name, { kind, text, added: today() })); setText(''); };
   return (
-    <div className="mb-3 rounded-md border border-stone-800 bg-stone-950/60 px-2.5 py-2" data-lift-notes={name}>
-      <div className="mono text-[12px] text-stone-500 mb-1">Your notes</div>
+    <div className="mb-3 rounded-md border border-stone-800 bg-stone-950/60 px-2.5" data-lift-notes={name}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} data-lift-notes-toggle className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left text-[13px] text-stone-300">
+        <span>Your notes{notes.length > 0 && <span className="text-stone-500 tabular"> · {notes.length}</span>}</span>
+        <ChevronDown size={16} className={`text-stone-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="pb-2.5">
       {notes.length > 0 && (
         <div className="space-y-1.5 mb-2">
           {notes.map((n) => (
@@ -34148,6 +34243,7 @@ function LiftNotes({ name }) {
           )}
         </div>
       )}
+      </div>}
     </div>
   );
 }
