@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAY ROUTINE'), b = src.indexOf('// <<< DAY ROUTINE');
 assert.ok(a >= 0 && b > a, 'could not find the DAY ROUTINE block');
-const R = new Function(`${src.slice(a, b)}\nreturn { dayBarBlocks, routineToAnytime, routineToTimed, routineAnyState, routineLine, routineAnys, routineRepeatClean, routineRepeatOn, routineRepeatDates, routineRepeatText, routineTodosDueOn, routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
+const R = new Function(`${src.slice(a, b)}\nreturn { routineTodoLane, routineTodoWhy, routineBigTasks, routinePutOff, routineCalLayout, routineDayParts, routineSlipped, routineOpenTimes, routineHold, routineFreeAt, routineSay, dayBarBlocks, routineToAnytime, routineToTimed, routineAnyState, routineLine, routineAnys, routineRepeatClean, routineRepeatOn, routineRepeatDates, routineRepeatText, routineTodosDueOn, routineIconOk, routineIconsClean, routineIconFromReply, routineItemClean, routineBuild, routineBuildClean, routineTimes, routineClock, routineEditParts, routineDaysText, routineItemExtras, routineRuleGroups, routineRuleParts, routineRuleOn, routineRuleClean, ROUTINE_CONDS, ROUTINE_RULE_GROUPS, routineTodoMove, routineSuggest, routineTodosClean, routineDateAdd, routineTodoTick, routineTodoDue, routineEnergyFit, routineTodoSections, routineTodoSize, routineTodoWhen, routineTodoFocus, routineAreasClean, routineAreaNew, ROUTINE_AREAS_DEFAULT, routineGoalProgress, routineGoalNext, routineGoalTodo, routineGoalTodoDone, routineGoalTimeLog, routineReviewSave, routineReviewsClean, routineReviewLast, routineWeekTrends, routineWeekSummary, routineReviewWeek, routineMin, routineHHMM, routineClock, routineSpan, routineWeekday, routineItemClean, routineTplClean, routineRuleClean, routineStarter, routineStateClean, routineGoalsClean, routineTodosClean, routineTplFor, routineConds, routineDayItems, routineTimes, routineNow, routineMealSizes, routineRuleText, routineSuggest, routineStreak, routineReview, routineDailySync, routineAddParts, routinePairs, routinePlace, routineGuards, routineRuleOn, routineFlow, routineLook, routineStepsDone, routineTypeClean, routineLookClean, routineNotesClean, routineNotesFor, routineNoteReminders, routineNotesPrune, routineNoteOn, ROUTINE_MEAL_TIMES, routineMealOdd, routineGaps, routineAddAt, routineIndexFor, routinePlaceNew, routineMoveTo, routineQuickAdd, routineBedtime, routineShape, PLACE, placeHomeClean, placeDist, placeAt, placeFor };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -864,5 +864,78 @@ test('day bar: blocks sit where their time is, and skipped, divider and untimed 
   assert.ok(Math.abs(bar.blocks[0].left - 60 / 660 * 100) < 1e-9); assert.ok(Math.abs(bar.blocks[1].left + bar.blocks[1].width - 100) < 1e-9);
   assert.equal(R.dayBarBlocks(rows, 500).from, 480); // up late: the bar still starts at the first item
   assert.equal(R.dayBarBlocks([], 420), null);
+});
+
+const MON = '2026-12-28'; // a Monday
+const td = (id, more = {}) => ({ id, text: id, ...more });
+test('Big 3: due today beats a star, a star beats the rest', () => {
+  const T = [td('garage', { when: 'someday' }), td('star-someday', { star: true, when: 'someday' }), td('pack', { due: '2026-12-29' }), td('star', { star: true }), td('passport', { star: true, due: '2026-12-30' }), td('bill', { due: MON }), td('late', { due: '2026-12-20' }), td('gone', { done: MON })];
+  assert.deepEqual(R.routineTodoFocus(T, MON).map((t) => t.id), ['late', 'bill', 'passport', 'star', 'star-someday', 'pack', 'garage']);
+  assert.equal(R.routineTodoWhy(T[4], MON), 'Starred · due Wednesday'); assert.equal(R.routineTodoWhy(T[6], MON), 'Overdue by 8 days');
+  assert.equal(R.routineTodoWhy(td('a'), MON), 'No date, no star'); assert.equal(R.routineTodoWhy(td('a', { due: '2027-01-15' }), MON), 'Due 1/15');
+  assert.deepEqual(R.routineTodoFocus([td('hard', { star: true, energy: 'high' }), td('easy', { star: true, energy: 'low' })], MON, 1).map((t) => t.id), ['easy', 'hard']);
+});
+test('Big 3: the pick stays for the day, done or not, and refills if deleted', () => {
+  const T = [td('a', { star: true }), td('bill', { due: MON })], big = [{ id: 'a', text: 'a' }];
+  assert.deepEqual(R.routineBigTasks(T, big, 1, MON).map((t) => t.id), ['a']);
+  assert.deepEqual(R.routineBigTasks(T, big, 2, MON).map((t) => t.id), ['a', 'bill']);
+  assert.deepEqual(R.routineBigTasks([td('a', { done: MON }), T[1]], big, 1, MON).map((t) => t.id), ['a']);
+  assert.deepEqual(R.routineBigTasks([td('a', { done: '2026-12-27' }), T[1]], big, 1, MON).map((t) => t.id), ['bill']);
+  assert.deepEqual(R.routineBigTasks([T[1]], big, 1, MON).map((t) => t.id), ['bill']); assert.deepEqual(R.routineBigTasks([], big, 1, MON), []);
+  const logs = { '2026-12-25': { big }, '2026-12-26': { big }, '2026-12-27': { big: [{ id: 'a', text: 'old name' }] }, [MON]: { big } };
+  assert.equal(R.routinePutOff(T[0], logs, MON), 2);
+});
+test('calendar: real size, short things get room, the clock stays right', () => {
+  const rows = [{ id: 'gym', start: 1020, end: 1080 }, { id: 'pill', start: 1080, end: 1085 }, { id: 'eat', start: 1110, end: 1170 }];
+  const c = R.routineCalLayout(rows, 1020, 1200, { perHour: 60, minOf: () => 40 });
+  assert.deepEqual(c.blocks, { gym: { top: 0, h: 60 }, pill: { top: 60, h: 40 }, eat: { top: 125, h: 60 } });
+  assert.deepEqual(c.gaps.map((g) => [g.start, g.end, g.h]), [[1085, 1110, 25], [1170, 1200, 30]]);
+  assert.equal(c.height, 215); assert.equal(c.y(1050), 30); assert.equal(c.y(1110), 125); assert.equal(c.y(1140), 155); assert.equal(c.y(5000), 215);
+  // two that clash still sit one under the other
+  const d = R.routineCalLayout([{ id: 'a', start: 60, end: 120 }, { id: 'b', start: 90, end: 100 }], 60, 120, { perHour: 60 });
+  assert.equal(d.blocks.b.top, 60); assert.equal(d.blocks.b.h, 40);
+  assert.equal(R.routineCalLayout([], 60, 120, { perHour: 60 }).height, 60);
+});
+test('parts, slipped and open times', () => {
+  const tm = [{ id: 'm', kind: 'task', start: 480, end: 540 }, { id: 'f0', kind: 'free', start: 540, end: 600 }, { id: 'l', kind: 'meal', start: 720, end: 750 }, { id: 'gym', kind: 'workout', start: 1020, end: 1095 }, { id: 'free', kind: 'free', start: 1110, end: 1170 }, { id: 'bed', kind: 'task', start: 1320, end: 1350 }];
+  assert.deepEqual(R.routineDayParts(tm).map((p) => p.rows.length), [2, 1, 3]);
+  assert.deepEqual(R.routineSlipped(tm, 1030, { l: true }).map((x) => x.id), ['m']);
+  assert.deepEqual(R.routineOpenTimes(tm, 1032, 15), [{ at: 1095, end: 1110 }, { at: 1110, end: 1170, in: 'free', off: 0 }, { at: 1170, end: 1320 }, { at: 1350, end: 1380 }]);
+  assert.deepEqual(R.routineOpenTimes(tm, 1032, 90), [{ at: 1170, end: 1320 }]);
+});
+test('moving something missed keeps the rest of the day where it was', () => {
+  const T = { ...tpl, items: [it('a', 'A', 60), it('snack', 'Snack', 15), it('b', 'B', 60), it('free', 'Free', 60, { kind: 'free' }), it('c', 'C', 30)] };
+  const run = (log) => R.routineTimes(R.routineFlow(R.routineDayItems(T, log, [], R.routineConds('rest', 'on'), 'rest'), T.start, log.delays), T.start, log.delays);
+  const at = (xs) => Object.fromEntries(xs.map((x) => [x.id, x.start]));
+  const before = run({}); assert.deepEqual(at(before), { a: 360, snack: 420, b: 435, free: 495, c: 555 });
+  const moved = { at: { snack: { at: '08:15', in: 'free' } } }, hold = R.routineHold(before, ['snack'], 440, run(moved)); assert.deepEqual(hold, { from: 'b', mins: 15, hold: 'snack' });
+  const after = run({ at: { snack: { at: '08:15', in: 'free' } }, delays: [hold] });
+  assert.deepEqual(at(after), { a: 360, b: 435, snack: 495, free: 510, c: 555 });
+  assert.equal(after.find((x) => x.id === 'free').mins, 45);
+  assert.deepEqual(at(run({ skip: { snack: true }, delays: [hold] })).c, 555);
+  assert.equal(R.routineHold(before, ['b'], 430, run({ skip: { b: true } })), null); // still ahead: skipping it frees the time
+  // skipping several, with a fixed time among them, lands the next one exactly where it was
+  const T2 = { ...tpl, items: [it('a', 'A', 60), it('lunch', 'Lunch', 30, { kind: 'meal', lock: true, at: '12:30' }), it('free', 'Free', 90, { kind: 'free' }), it('c', 'C', 30)] };
+  const run2 = (log) => R.routineTimes(R.routineFlow(R.routineDayItems(T2, log, [], R.routineConds('rest', 'on'), 'rest'), T2.start, log.delays), T2.start, log.delays);
+  const b2 = run2({}), sk = { skip: { a: true, lunch: true } }; assert.equal(at(b2).free, 780);
+  const h2 = R.routineHold(b2, ['a', 'lunch'], 800, run2(sk)); assert.equal(at(run2({ ...sk, delays: [h2] })).free, 780);
+  // a to-do given a time sits in the free block and hands back what it doesn't use
+  const p = run({ plan: [{ id: 'p1', todo: 't1', title: 'Call', mins: 20, at: '08:15', in: 'free' }] });
+  assert.deepEqual(at(p), { a: 360, snack: 420, b: 435, p1: 495, free: 515, c: 555 }); assert.equal(p.find((x) => x.id === 'p1').kind, 'todo');
+  // in the middle of it: the block splits, and what follows stays put
+  const mid = R.routineFreeAt(before, 515, 20); assert.deepEqual(mid, { in: 'free', off: 20 });
+  const q = run({ plan: [{ id: 'p1', todo: 't1', title: 'Call', mins: 20, at: '08:35', ...mid }] });
+  assert.deepEqual(at(q), { a: 360, snack: 420, b: 435, free: 495, p1: 515, 'free~1': 535, c: 555 });
+  assert.deepEqual(R.routineFreeAt(q, 540, 10), { in: 'free', off: 45 }); assert.deepEqual(R.routineFreeAt(q, 550, 30), {});
+  assert.ok(!run({ plan: [{ id: 'p1', todo: 't1', title: 'Call', mins: 60, at: '08:15', in: 'free' }] }).some((x) => x.id === 'free'));
+});
+test('Add anything understands late, dates, times and lengths', () => {
+  const say = (t) => R.routineSay(t, MON, 17 * 60);
+  assert.deepEqual(say("I'm running 30 minutes late"), { late: 30 }); assert.deepEqual(say('running an hour behind'), { late: 60 }); assert.deepEqual(say("I'm running late"), { late: 0 }); assert.deepEqual(say("I'm fifteen minutes late"), { late: 15 });
+  assert.deepEqual(say('Pay car insurance tomorrow'), { text: 'Pay car insurance', due: '2026-12-29' });
+  assert.deepEqual(say('Call the dentist today at 6 for 10 minutes'), { text: 'Call the dentist', mins: 10, at: '18:00', due: MON });
+  assert.deepEqual(say('Return package by Friday'), { text: 'Return package', due: '2027-01-01' }); assert.equal(say('Gym bag on monday').due, '2027-01-04');
+  assert.deepEqual(say('Renew passport, important'), { text: 'Renew passport', star: true }); assert.equal(say('Meet Sam at 7:15 am').at, '07:15');
+  assert.deepEqual(say('Pay the late fee'), { text: 'Pay the late fee' }); assert.deepEqual(say('today'), { text: 'today' }); assert.deepEqual(say('Meet at 24'), { text: 'Meet at 24' });
 });
 console.log(`\n${n} day routine tests passed`);

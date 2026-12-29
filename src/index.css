@@ -344,7 +344,7 @@ input[type='checkbox']:focus-visible {
 }
 
 /* The rest timer sits above Food's add bar instead of over it. */
-body:has([data-food-dock]) [data-rest-bar] { margin-bottom: 66px; }
+body:has([data-food-dock], [data-day-dock]) [data-rest-bar] { margin-bottom: 66px; }
 /* Listening: bars that move a little while waiting and more while words come in. */
 .voice-wave i, .voice-wave-loud i { width: 3px; height: var(--h); border-radius: 2px; background: currentColor; transform: scaleY(0.3); animation: voice-bar 1.6s ease-in-out infinite alternate; }
 .voice-wave-loud i { animation-duration: 0.45s; }

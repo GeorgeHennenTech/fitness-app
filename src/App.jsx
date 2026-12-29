@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square, ChefHat, Refrigerator, Send, Pill } from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square, ChefHat, Refrigerator, Send, Pill, Ellipsis, RotateCcw } from 'lucide-react';
 import mammoth from 'mammoth';
 import { NOTIFY_TYPES, notifyClean, notifyPlan, notifyText, notifyQuiet, notifyInQuiet } from '../scripts/reminders/rules.mjs';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
@@ -553,7 +553,9 @@ function skipMissed(rows) {
 //         at? ('HH:MM' for woke-after), days? ([1..7] for weekday), anchor? (item name for before/after) }
 // one day (routine:day:{date}): { tpl?, done: { id: { at, title } }, swap: { id: altId }, skip: { id: true }, order: [ids],
 //         workout: 'on'|'moved'|'off', after: id, delays: [{ from: id, mins }], picks: { id: [ids] }, review: { note, at },
-//         steps: { itemId: [stepIds ticked] } }
+//         steps: { itemId: [stepIds ticked] }, big: [{ id, text }] (the to-dos in the Big 3),
+//         at: { itemId: { at: 'HH:MM', in? (the free block it uses), off? (minutes into it) } } (moved, today only),
+//         plan: [{ id, todo, title, mins, at, in?, off? }] (to-dos given a time) }
 const ROUTINE_KINDS = [['task', 'Task'], ['meal', 'Meal'], ['workout', 'Workout'], ['supps', 'Supplements'], ['stepslog', 'Log steps'], ['free', 'Free time'], ['divider', 'Divider (a heading)']];
 const ROUTINE_PARTS = [['Morning', 0], ['Afternoon', 720], ['Evening', 1020]];
 const ROUTINE_CONDS = [['workout-on', 'the workout is at its usual time'], ['workout-moved', 'the workout is moved later'], ['workout-off', "I can't work out today"], ['workout-done', 'the workout is done'], ['lift-day', "it's a lift day"], ['cardio-day', "it's a cardio day"], ['rest-day', "it's a rest day"], ['rough-morning', 'my morning check-in was rough'], ['woke-after', 'I woke up after…'], ['weekday', "it's one of these days…"]];
@@ -571,7 +573,8 @@ const ROUTINE_ICONS = [['task', 'Task'], ['meal', 'Meal'], ['coffee', 'Coffee'],
 // Colours for your own types, as 'r g b'. No yellow: it can't be read on the light theme.
 const ROUTINE_COLORS = [['gray', '142 142 147'], ['teal', '20 184 166'], ['orange', '249 115 22'], ['violet', '139 92 246'], ['blue', '10 132 255'], ['green', '48 209 88'], ['red', '255 69 58'], ['pink', '236 72 153']];
 const ROUTINE_KIND_LOOK = { task: ['task', 'gray'], meal: ['meal', 'teal'], workout: ['workout', 'orange'], supps: ['supps', 'violet'], free: ['free', 'gray'] };
-const ROUTINE_ROWS = [['compact', 'Compact'], ['comfy', 'Comfortable'], ['cards', 'Cards']];
+const ROUTINE_ROWS = [['compact', 'Compact'], ['comfy', 'Normal'], ['cards', 'Roomy']]; // how tall an hour is on Today
+const ROUTINE_ROW_PX = { compact: 56, comfy: 74, cards: 96 };
 const ROUTINE_GOAL_KINDS = [['long', 'Long-term goals'], ['short', 'Short-term goals'], ['win', 'Small wins']];
 const ROUTINE_SUGGEST = { todo: 15, win: 15, short: 30, long: 45, minUse: 5, lookBack: 120 };
 function routineUid(p = 'r') { return `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; }
@@ -1062,11 +1065,43 @@ function routineTodoSections(todos, by, areas, todayStr) {
     : [...(areas || []).map((a) => [a.id, a.name]), ['', 'No area']];
   return keys.map(([k, label]) => ({ k, label, items: open.filter((t) => routineTodoKey(t, by, todayStr, ids) === k) })).filter((x) => x.items.length);
 }
-// Open to-dos, starred first, then due soonest, then Today, then your order.
-function routineTodoFocus(todos, todayStr) {
-  const rank = { today: 0, week: 1, someday: 2 };
+// How pressing an open to-do is. A star means it matters, a due date means it can't wait:
+// 0 overdue or due today, 1 starred and due within a week, 2 starred, 3 due in the next 2 days or marked Today, 4 the rest.
+function routineTodoLane(t, todayStr) {
+  const d = t?.due ? routineDaysUntil(t.due, todayStr) : null;
+  if (d != null && d <= 0) return 0;
+  if (t?.star) return d != null && d <= 6 ? 1 : 2;
+  return (d != null && d <= 2) || (d == null && t?.when === 'today') ? 3 : 4;
+}
+// Open to-dos, most pressing first: by lane, then due soonest, starred, Today, what suits your energy, your order.
+function routineTodoFocus(todos, todayStr, energy) {
+  const rank = { today: 0, week: 1, someday: 2 }, heavy = (t) => (routineEnergyFit(t, energy) === 'heavy' ? 1 : 0);
   return (todos || []).map((t, i) => ({ t, i })).filter(({ t }) => !t.done).sort((a, b) =>
-    (b.t.star ? 1 : 0) - (a.t.star ? 1 : 0) || (a.t.due || '9999').localeCompare(b.t.due || '9999') || rank[routineTodoWhen(a.t, todayStr)] - rank[routineTodoWhen(b.t, todayStr)] || a.i - b.i).map(({ t }) => t);
+    routineTodoLane(a.t, todayStr) - routineTodoLane(b.t, todayStr) || (a.t.due || '9999').localeCompare(b.t.due || '9999') || (b.t.star ? 1 : 0) - (a.t.star ? 1 : 0)
+    || rank[routineTodoWhen(a.t, todayStr)] - rank[routineTodoWhen(b.t, todayStr)] || heavy(a.t) - heavy(b.t) || a.i - b.i).map(({ t }) => t);
+}
+// Why a to-do sits where it does: "Starred · due Wednesday".
+function routineTodoWhy(t, todayStr) {
+  const d = t?.due ? routineDaysUntil(t.due, todayStr) : null, out = [];
+  if (t?.star) out.push('starred');
+  if (d != null) out.push(d < 0 ? `overdue by ${-d} day${d === -1 ? '' : 's'}` : d === 0 ? 'due today' : d === 1 ? 'due tomorrow' : d <= 6 ? `due ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][routineIsoDay(t.due) - 1]}` : `due ${+t.due.slice(5, 7)}/${+t.due.slice(8)}`);
+  else if (t?.when === 'today') out.push('marked for today');
+  else if (t?.when === 'someday') out.push('someday');
+  if (!out.length) out.push('no date, no star');
+  const s = out.join(' · ');
+  return s[0].toUpperCase() + s.slice(1);
+}
+// The to-dos in the Big 3. big: [{ id, text }] picked earlier today; those stay put (also once done),
+// and the most pressing open ones fill what is left.
+function routineBigTasks(todos, big, need, todayStr, energy) {
+  const kept = (big || []).map((b) => (todos || []).find((t) => t.id === b.id)).filter((t) => t && (!t.done || t.done === todayStr));
+  const ids = new Set(kept.map((t) => t.id));
+  return [...kept, ...routineTodoFocus(todos, todayStr, energy).filter((t) => !ids.has(t.id))].slice(0, Math.max(0, need));
+}
+// On how many earlier days a to-do was in the Big 3 (under this name) and not done.
+const ROUTINE_PUTOFF = 3;
+function routinePutOff(todo, logs, todayStr) {
+  return Object.entries(logs || {}).filter(([d, l]) => d < todayStr && (l?.big || []).some((b) => b.id === todo?.id && b.text === todo.text)).length;
 }
 // Moves an open to-do up (-1), down (+1) or to the top ('top') among those sharing its key
 // (its section in the current view); done ones and other sections stay put.
@@ -1233,6 +1268,14 @@ function routineGuards(timed, { workoutOk } = {}) {
   }
   return out;
 }
+// A free block with something put in it: what is left before and after. uses: [{ off (minutes in), mins }]
+function routineFreeSplit(x, uses) {
+  const out = []; let at = 0;
+  const piece = (a, b) => { if (b > a) out.push({ ...x, id: out.length ? `${x.id}~${out.length}` : x.id, base: x.id, off0: a, mins: b - a }); };
+  for (const u of [...uses].sort((a, b) => a.off - b.off)) { piece(at, Math.min(u.off, x.mins || 0)); at = Math.max(at, u.off + u.mins); }
+  piece(at, x.mins || 0);
+  return out;
+}
 // Today's list: rules show or hide things, swaps and skips apply, your order for today,
 // then the workout (with what sticks to it) moved after the item you chose.
 function routineDayItems(tpl, log, rules, conds, dayType) {
@@ -1253,8 +1296,16 @@ function routineDayItems(tpl, log, rules, conds, dayType) {
     const x = alt ? { ...it, kind: it.kind === 'free' ? 'free' : 'task', title: alt.title, mins: alt.mins || it.mins, swappedFrom: it.title, altId: alt.id } : { ...it };
     if (x.kind !== 'meal') delete x.slot;
     if (log?.skip?.[it.id]) x.skipped = true;
+    const mv = log?.at?.[it.id];
+    if (mv && routineMin(mv.at) != null) { Object.assign(x, { lock: true, block: true, at: mv.at, moved: true }); delete x.stick; delete x.pair; }
     return x;
   });
+  // To-dos you gave a time today, and free time used up by them or by something you moved into it.
+  items = [...items, ...(log?.plan || []).filter((p) => routineMin(p.at) != null).map((p) => ({ id: p.id, kind: 'todo', title: p.title, mins: routineMins(p.mins) || ROUTINE_SUGGEST.todo, lock: true, block: true, at: p.at, todo: p.todo, ...(log?.skip?.[p.id] ? { skipped: true } : {}) }))];
+  const used = {}, use = (e, mins) => { if (e?.in) (used[e.in] = used[e.in] || []).push({ off: Math.max(0, Math.round(Number(e.off)) || 0), mins }); };
+  for (const p of log?.plan || []) if (!log?.skip?.[p.id]) use(p, routineMins(p.mins) || ROUTINE_SUGGEST.todo);
+  for (const [id, mv] of Object.entries(log?.at || {})) if (!log?.skip?.[id]) use(mv, items.find((x) => x.id === id)?.mins || 0);
+  if (Object.keys(used).length) items = items.flatMap((x) => (used[x.id] && x.kind === 'free' ? routineFreeSplit(x, used[x.id]) : [x]));
   // Anytime items leave here, so nothing below (your order, a moved workout, rules that place things) sees them.
   const anys = routineAnys(items); items = routineLine(items);
   if (Array.isArray(log?.order) && log.order.length) {
@@ -1335,6 +1386,98 @@ function routineTimes(items, start, delays) {
     const nx = all.slice(i + 1).find((y) => y.kind !== 'divider');
     return nx ? { ...x, start: nx.start, end: nx.start } : x;
   });
+}
+// ---- The day as a real-size calendar ----
+const ROUTINE_CAL = { perHour: 74, min: 40, now: 92, gap: 20, back: 60 };
+// Lays rows out top to bottom at `perHour` pixels an hour. Short ones get at least `min` pixels, and
+// everything after moves down with them, so nothing overlaps and the clock down the side stays right.
+// → { height, y(minute), blocks: { id: { top, h } }, gaps: [{ start, end, top, h }], hours: [{ min, y }] }
+function routineCalLayout(rows, from, to, { perHour = ROUTINE_CAL.perHour, minOf = () => ROUTINE_CAL.min } = {}) {
+  const k = perHour / 60, pts = [[from, 0]], blocks = {}, gaps = []; let t = from, y = 0;
+  const open = (e) => { if (e <= t) return; const h = (e - t) * k; gaps.push({ start: t, end: e, top: y, h }); t = e; y += h; pts.push([t, y]); };
+  for (const x of [...(rows || [])].sort((a, b) => a.start - b.start)) {
+    open(x.start);
+    const e = Math.max(x.end, t), h = Math.max(minOf(x), (e - t) * k);
+    blocks[x.id] = { top: y, h }; y += h; t = e; pts.push([t, y]);
+  }
+  open(to);
+  const at = (m) => {
+    if (m <= pts[0][0]) return 0;
+    for (let i = 1; i < pts.length; i++) if (m <= pts[i][0] && pts[i][0] > pts[i - 1][0]) return pts[i - 1][1] + ((m - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0])) * (pts[i][1] - pts[i - 1][1]);
+    return y;
+  };
+  const hours = []; for (let h = Math.ceil(from / 60) * 60; h <= Math.max(t, to); h += 60) hours.push({ min: h, y: at(h) });
+  return { height: y, y: at, blocks, gaps, hours };
+}
+// Morning, afternoon and evening, each with the rows that start in it.
+function routineDayParts(rows) {
+  return ROUTINE_PARTS.map(([name, from], i) => {
+    const to = ROUTINE_PARTS[i + 1]?.[1] ?? Infinity;
+    return { name, from, to, rows: (rows || []).filter((x) => x.kind !== 'divider' && x.start >= from && x.start < to) };
+  });
+}
+// What you meant to do by now and didn't tick. Free time can't be missed.
+function routineSlipped(timed, now, done) {
+  return (timed || []).filter((x) => !x.skipped && !x.anytime && x.kind !== 'divider' && x.kind !== 'free' && x.end <= now && !done?.[x.id]);
+}
+// Open time from now on that `mins` fits in: gaps, free blocks, and after the last thing. → [{ at, end, in?, off? }]
+function routineOpenTimes(timed, now, mins, skipId, last = 1380) {
+  const out = []; let t = Math.ceil(now / 5) * 5;
+  const add = (s, e, f) => { if (e - s >= Math.max(5, mins)) out.push({ at: s, end: e, ...(f ? { in: f.base || f.id, off: (f.off0 || 0) + s - f.start } : {}) }); };
+  for (const x of (timed || []).filter((q) => !q.skipped && !q.anytime && q.kind !== 'divider' && q.id !== skipId && q.end > now).sort((a, b) => a.start - b.start)) {
+    if (x.start > t) add(t, x.start);
+    if (x.kind === 'free') add(Math.max(t, x.start), x.end, x);
+    t = Math.max(t, x.end);
+  }
+  if (t < last) add(t, last);
+  return out;
+}
+// The free block a time falls in, with room for `mins`. → { in, off } or {}
+function routineFreeAt(timed, at, mins) {
+  const f = (timed || []).find((x) => x.kind === 'free' && !x.skipped && x.start <= at && at + mins <= x.end);
+  return f ? { in: f.base || f.id, off: (f.off0 || 0) + at - f.start } : {};
+}
+// Taking something out of the day (moved or skipped) would pull what follows earlier. For the part of
+// it that has already gone by, this holds the next thing in place. timed: the day before, after: the
+// day once it is out. → a delay to add, or null
+function routineHold(timed, ids, now, after) {
+  const mine = new Set(ids), group = (timed || []).filter((x) => mine.has(x.id) && !x.skipped);
+  if (!group.length) return null;
+  const next = timed.slice(timed.indexOf(group[group.length - 1]) + 1).find((x) => !mine.has(x.id) && !x.skipped && x.kind !== 'divider' && !(x.lock && x.at));
+  const then = next && (after || []).find((x) => x.id === next.id);
+  if (!then) return null;
+  const gone = group.every((x) => x.end <= now) ? Infinity : group.reduce((n, x) => n + Math.min(x.end - x.start, Math.max(0, now - x.start)), 0);
+  const mins = Math.min(next.start - then.start, gone);
+  return mins > 0 ? { from: next.id, mins, hold: group[0].id } : null;
+}
+// Something typed or said in "Add anything".
+// → { late: minutes (0 when you didn't say how much) } or { text, due?, at? ('HH:MM'), mins?, star? }
+const ROUTINE_NUMS = { five: 5, ten: 10, fifteen: 15, twenty: 20, 'twenty five': 25, thirty: 30, 'forty five': 45, forty: 40, sixty: 60 };
+function routineSay(raw, todayStr, now = 0) {
+  let t = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (/\b(running|i'?m|i am|be)\b.*\b(late|behind)\b/i.test(t) && !/\blate (fee|charge|payment)/i.test(t)) {
+    const l = t.toLowerCase().replace(/half an hour/, '30 min').replace(/\b(an|one) hour\b/, '60 min').replace(/[-]/g, ' ');
+    const m = /(\d{1,3})\s*(h|hours?)?\b/.exec(l), w = Object.keys(ROUTINE_NUMS).sort((a, b) => b.length - a.length).find((k) => l.includes(k));
+    return { late: m ? +m[1] * (m[2] ? 60 : 1) : w ? ROUTINE_NUMS[w] : 0 };
+  }
+  const out = {}; let go = true;
+  const cut = (re, fn) => { const m = re.exec(t); if (!m || !m.index) return; const v = fn(m); if (v === false) return; t = t.slice(0, m.index).trim(); go = true; };
+  while (go) {
+    go = false;
+    if (!out.star) cut(/[,.]?\s+(?:it'?s |this is )?(?:really |very )?important[.!]?$/i, () => { out.star = true; });
+    if (!out.mins) cut(/,?\s+(?:for\s+|takes\s+)?~?(\d{1,3})\s*(?:m|mins?|minutes)$/i, (m) => { out.mins = +m[1]; });
+    if (!out.at) cut(/,?\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/i, (m) => {
+      let h = +m[1]; const mm = +(m[2] || 0), ap = (m[3] || '')[0]?.toLowerCase();
+      if (mm > 59 || h > 23 || (ap && (h < 1 || h > 12)) || (!ap && !m[2] && (h < 1 || h > 12))) return false;
+      if (ap) h = (h % 12) + (ap === 'p' ? 12 : 0); else if (h < 12 && (h * 60 + mm <= now || h < 6)) h += 12;
+      out.at = routineHHMM(h * 60 + mm); return undefined;
+    });
+    if (!out.due) cut(/,?\s+(?:due\s+)?(?:by\s+|on\s+|next\s+)?(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i, (m) => {
+      const w = m[1].toLowerCase(), i = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].indexOf(w);
+      out.due = i < 0 ? routineDateAdd(todayStr, w === 'tomorrow' ? 1 : 0, 'day') : routineDateAdd(todayStr, ((i + 1 - routineIsoDay(todayStr) + 6) % 7) + 1, 'day');
+    });
+  }
+  return { text: t, ...out };
 }
 // Where you are: the item running now, the next one, and how far through the day you are.
 function routineNow(timed, nowMin, done) {
@@ -1423,8 +1566,8 @@ function routineSuggest(mins, goals, todos, todayStr, workedToday, energy, place
     else if (p.fit === 'heavy') { score -= 1.5; why.push('hard on a low-energy day'); }
     const dd = dayN(p.due);
     if (dd != null) {
-      if (dd < 0) { score += 4; why.push('overdue'); }
-      else if (dd <= 2) { score += 3; why.push(dd === 0 ? 'due today' : dd === 1 ? 'due tomorrow' : 'due in 2 days'); }
+      if (dd < 0) { score += 6.5; why.push('overdue'); }
+      else if (dd <= 2) { score += dd === 0 ? 6 : 3; why.push(dd === 0 ? 'due today' : dd === 1 ? 'due tomorrow' : 'due in 2 days'); }
       else if (dd <= 7) { score += 1.5; why.push(`due in ${dd} days`); }
     }
     score += Math.min(1, use / Math.max(1, mins));
@@ -21286,13 +21429,13 @@ function DayView({ activeDate, setActiveDate, day, goTab }) {
   if (!state) return <div className="text-stone-500 text-sm py-10 text-center">Loading your day…</div>;
   return (
     <div data-day-view>
-      <div className="flex items-center gap-5 mb-4 border-b border-stone-800" role="tablist" aria-label="Day sections" data-tour="day-sections">
-        {[['today', 'Today'], ['goals', 'Goals & notes'], ['routines', 'Routines & rules']].map(([id, text]) => (
-          <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} data-day-tab={id}
-            className={`-mb-px pb-2 pt-0.5 text-[14px] border-b-2 ${view === id ? 'border-amber-400 text-stone-50 font-semibold' : 'border-transparent text-stone-500'}`}>{text}</button>
-        ))}
-      </div>
-      {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} tickTodo={tickTodo} areas={areas} setAreas={setAreas} notes={notes} setNotes={setNotes} goTab={goTab} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
+      {view !== 'today' && (
+        <div className="flex items-center gap-1 mb-3 -ml-2" data-day-tab={view} aria-selected="true">
+          <button onClick={() => setView('today')} data-day-tab="today" aria-label="Back to your day" className="min-h-11 pr-3 flex items-center text-[15px] text-stone-300"><ChevronLeft size={20} strokeWidth={1.75} />Day</button>
+          <span className="text-[17px] font-semibold text-stone-50">{view === 'goals' ? 'Goals & notes' : 'Routines & rules'}</span>
+        </div>
+      )}
+      {view === 'today' && <DayToday date={date} setActiveDate={setActiveDate} day={day} state={state} setState={setState} goals={goals} setGoals={setGoals} todos={todos} setTodos={setTodos} tickTodo={tickTodo} areas={areas} setAreas={setAreas} notes={notes} setNotes={setNotes} goTab={goTab} onView={(v) => { if (v === 'routines') setEditTpl(null); setView(v); window.scrollTo(0, 0); }} onEdit={(id) => { setEditTpl(id); setView('routines'); }} />}
       {view === 'goals' && <DayGoalsNotes notes={notes} setNotes={setNotes} goals={goals} setGoals={setGoals} areas={areas} todos={todos} addGoalTodo={addGoalTodo} />}
       {view === 'routines' && <DayRoutines state={state} setState={setState} editTpl={editTpl} setEditTpl={setEditTpl} />}
     </div>
@@ -21341,7 +21484,114 @@ function DayAnytime({ anys, st, done, log, types, tpl, onTick, onStep, onSkip, o
     </div>
   );
 }
-function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, tickTodo, areas, setAreas, notes, setNotes, goTab, onEdit }) {
+// A sheet over Day. `top` keeps it at the top of the screen, clear of the keyboard.
+function DaySheet({ label, top, onClose, children }) {
+  useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
+  return createPortal(
+    <div className="fixed inset-0 z-40 text-stone-100 font-sans" role="dialog" aria-modal="true" aria-label={label} data-day-sheet>
+      <button onClick={onClose} aria-label="Close" tabIndex={-1} className="absolute inset-0 w-full bg-black/60" />
+      <div className="absolute inset-x-0 bottom-0 max-w-md mx-auto bg-stone-900 border-t border-stone-700 rounded-t-[26px] overflow-y-auto overscroll-contain px-4 pt-4" style={{ ...(top ? { top: 'calc(env(safe-area-inset-top, 0px) + 48px)' } : { maxHeight: '86vh' }), paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }}>
+        <div className="flex items-start gap-3 mb-3"><span className="flex-1 min-w-0 text-[20px] leading-7 font-semibold text-stone-50 break-words">{label}</span><button onClick={onClose} aria-label="Close" data-day-sheet-close className="w-11 h-11 -mr-2.5 -mt-2 flex items-center justify-center text-stone-400 shrink-0"><X size={20} strokeWidth={1.75} /></button></div>
+        {children}
+      </div>
+    </div>, document.body);
+}
+// One of the Big 3: tap it to open, tap the circle to tick it.
+function DayBigTile({ t }) {
+  const Icon = t.icon;
+  return (
+    <div className="relative rounded-2xl bg-stone-900 border border-stone-800 min-w-0" data-day-big-tile={t.task ? 'task' : t.id} data-day-big-done={t.done ? '1' : undefined}>
+      <button onClick={t.onOpen} className="w-full h-full px-2.5 pt-2.5 pb-3 text-left flex flex-col">
+        <Icon size={20} className="shrink-0" strokeWidth={1.75} style={{ color: `rgb(${t.tone})` }} />
+        <span className={`mt-2 text-[13px] leading-[17px] font-semibold break-words line-clamp-2 ${t.done ? 'text-stone-500' : 'text-stone-50'}`}>{t.title}</span>
+        <span className="block w-full text-[12px] leading-4 mt-0.5 mb-2 text-stone-400 truncate tabular">{t.sub}</span>
+        <span className="block w-full shrink-0 h-1 mt-auto rounded-full bg-stone-800 overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${Math.min(100, t.pct)}%`, background: `rgb(${t.tone})` }} /></span>
+      </button>
+      <button onClick={t.onTick} role="checkbox" aria-checked={t.done} aria-label={`${t.title} done`} data-day-big-tick className="absolute top-0 right-0 w-11 h-11 flex items-center justify-center"><DayTick on={t.done} /></button>
+    </div>
+  );
+}
+// Why a to-do is in the Big 3, and what else could be.
+function DayBigSheet({ t, ranked, date, off, planned, onUse, onTick, onTime, onRename, onDrop, onAll, onClose }) {
+  const [small, setSmall] = useState(null);
+  const lane = routineTodoLane(t, date), others = ranked.slice(0, 4);
+  const why = ["It can't wait, so it goes first.", 'You starred it and it is due this week.', 'You starred it, and nothing starred is due sooner.', 'It is coming up soon, and nothing starred is waiting.', 'Nothing on your list is starred or due soon.'][lane];
+  const row = 'min-h-14 flex items-center gap-3 border-t border-stone-800';
+  return (
+    <DaySheet label={t.text} onClose={onClose} top={small != null}>
+      <div data-day-big-sheet>
+        <div className="text-[14px] text-stone-400 leading-snug mb-3"><span className="text-stone-200" data-day-big-why>{routineTodoWhy(t, date)}.</span> {t.done ? 'Done. Anything else today is extra.' : why}{planned ? ` On your calendar at ${routineClock(routineMin(planned.at))}.` : ''}</div>
+        {!t.done && off >= ROUTINE_PUTOFF && (
+          <div className="mb-3 rounded-xl bg-stone-800 p-3" data-day-putoff>
+            <div className="text-[14px] text-stone-100 leading-snug">You've put this off {off} times. Do it today, make it smaller, or let it go.</div>
+            {small != null ? (
+              <div className="flex gap-2 mt-2"><input autoFocus value={small} onChange={(e) => setSmall(e.target.value)} aria-label="A smaller first step" placeholder="A first step you could do in 5 minutes" data-day-smaller-text className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[16px]`} /><button onClick={() => small.trim() && onRename(small.trim())} data-day-smaller-save className="h-11 px-4 rounded-xl bg-amber-400 text-stone-950 text-[14px] font-semibold">Save</button></div>
+            ) : (
+              <div className="flex gap-2 mt-2"><button onClick={() => setSmall('')} data-day-smaller className="flex-1 h-10 rounded-xl bg-stone-700 text-[13px] text-stone-50">Make it smaller</button><button onClick={onDrop} data-day-drop className="flex-1 h-10 rounded-xl bg-stone-700 text-[13px] text-stone-50">Let it go</button></div>
+            )}
+          </div>
+        )}
+        <div className="flex gap-2 mb-4">
+          <button onClick={onTick} data-day-big-do className={`flex-1 h-12 rounded-xl text-[15px] font-semibold ${t.done ? 'bg-stone-800 text-stone-200' : 'bg-amber-400 text-stone-950'}`}>{t.done ? 'Not done yet' : 'Done'}</button>
+          {!t.done && onTime && <button onClick={onTime} data-day-big-time className="flex-1 h-12 rounded-xl bg-stone-800 text-[15px] text-stone-100">{planned ? 'Change the time' : 'Give it a time'}</button>}
+        </div>
+        {others.length > 0 && <div className="text-[13px] text-stone-400 mb-1">{t.done ? 'Next up, if you have time' : 'Or do one of these instead'}</div>}
+        {others.map((o) => <div key={o.id} className={row} data-day-big-other={o.id}><span className="flex-1 min-w-0"><span className="block text-[15px] text-stone-50 truncate">{o.text}</span><span className="block text-[13px] text-stone-400 truncate">{routineTodoWhy(o, date)}</span></span><button onClick={() => onUse(o)} data-day-big-use className="shrink-0 h-10 px-3 rounded-xl bg-stone-800 text-[14px] text-stone-100">Use this</button></div>)}
+        <button onClick={onAll} data-day-big-all className="w-full h-12 border-t border-stone-800 text-left text-[15px] text-stone-300">See all to-dos</button>
+      </div>
+    </DaySheet>
+  );
+}
+// Add anything: type it or say it. Dates, times, lengths and "running late" are picked out of the words.
+function DayAddSheet({ date, now, mic, canLate, onAdd, onLate, onClose }) {
+  const [text, setText] = useState('');
+  const [mine, setMine] = useState({}); // what you set by hand wins over what the words say
+  const before = useRef('');
+  const v = useVoiceListen({ onText: (p) => setText([before.current, p.join(' ')].filter(Boolean).join(' ')), onCommit: (p) => { before.current = [before.current, p.join(' ')].filter(Boolean).join(' '); } });
+  useEffect(() => { if (mic) v.start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const on = v.status === 'on' || v.status === 'starting';
+  const said = routineSay(text, today(), date === today() ? now : 0), isLate = canLate && said.late != null;
+  const words = said.late != null && !canLate ? { text: text.trim() } : said;
+  const f = { ...words, ...mine };
+  const due = f.due || (f.at ? date : '');
+  const pickDue = (d) => setMine((m) => ({ ...m, due: due === d ? '' : d, ...(due === d ? { at: '' } : {}) }));
+  const submit = async () => {
+    if (on) await v.stop();
+    if (isLate) { onLate(said.late); return; }
+    const t = routineTodoClean({ text: f.text, due: due || undefined, star: !!f.star, mins: f.mins, added: today() });
+    if (t) onAdd(t, f.at || '');
+  };
+  const chip = (x) => `h-10 px-3.5 rounded-full border text-[14px] ${x ? 'border-stone-300 bg-stone-700 text-stone-50' : 'border-stone-700 text-stone-300'}`;
+  const field = `${DAY_FIELD_FIT} h-11 text-[16px]`;
+  return (
+    <DaySheet label="Add anything" top onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); submit(); }} data-day-add-sheet>
+        <div className="flex gap-2">
+          <input autoFocus={!mic} value={text} onChange={(e) => { setText(e.target.value); before.current = e.target.value; }} placeholder={on ? 'Listening…' : 'Pay car insurance tomorrow'} aria-label="What to add" data-day-add-text className={`${field} h-12 flex-1 min-w-0`} />
+          <button type="button" onClick={() => (on ? v.stop() : (before.current = text, v.start()))} aria-label={on ? 'Stop listening' : 'Say it'} aria-pressed={on} data-day-add-mic className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${on ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-stone-100'}`}>{on ? <Square size={18} fill="currentColor" /> : <Mic size={20} strokeWidth={1.75} />}</button>
+        </div>
+        {v.hint && <div className="text-[13px] text-stone-400 mt-1.5" data-day-add-hint>{v.hint === 'quiet' ? "I can't hear anything yet. You can type instead." : v.hint}</div>}
+        {isLate ? <div className="mt-4 text-[15px] text-stone-200 leading-snug" data-day-add-late>{said.late ? `Push the rest of today back ${routineSpan(said.late)}.` : 'Push the rest of today back. You pick how far next.'}</div> : (
+          <div className="mt-4 space-y-4">
+            {f.text && f.text !== text.trim() && <div className="text-[15px] text-stone-50" data-day-add-name>{f.text}</div>}
+            <div className="flex flex-wrap items-center gap-2">
+              {[[today(), 'Today'], [addDays(today(), 1), 'Tomorrow']].map(([d, l]) => <button key={d} type="button" onClick={() => pickDue(d)} aria-pressed={due === d} data-day-add-due={l} className={chip(due === d)}>{l}</button>)}
+              <button type="button" onClick={() => setMine((m) => ({ ...m, star: !f.star }))} aria-pressed={!!f.star} data-day-add-star className={`${chip(f.star)} inline-flex items-center gap-1.5`}><Star size={14} fill={f.star ? 'currentColor' : 'none'} />Important</button>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block"><span className={DAY_LABEL}>Due</span><input type="date" value={due} onChange={(e) => { const x = e.target.value; setMine((m) => ({ ...m, due: x })); }} data-day-add-date className={field} /></label>
+              <label className="block"><span className={DAY_LABEL}>At</span><input type="time" value={f.at || ''} onChange={(e) => { const x = e.target.value; setMine((m) => ({ ...m, at: x })); }} data-day-add-time className={`${field} w-[124px]`} /></label>
+              <label className="block"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={f.mins ?? ''} onChange={(e) => { const x = e.target.value; setMine((m) => ({ ...m, mins: x ? +x : undefined })); }} data-day-add-mins className={`${field} w-20`} /></label>
+            </div>
+            <div className="text-[13px] text-stone-400 leading-snug">{f.at ? `Goes on your calendar at ${routineClock(routineMin(f.at) ?? 0)}.` : 'Goes on your to-do list. Set a time to put it on your calendar.'}</div>
+          </div>
+        )}
+        <button type="submit" disabled={!isLate && !f.text} data-day-add-save className="w-full h-12 mt-5 rounded-xl bg-amber-400 text-stone-950 text-[16px] font-semibold disabled:opacity-40">{isLate ? 'Push it back' : 'Add it'}</button>
+      </form>
+    </DaySheet>
+  );
+}
+function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, todos, setTodos, tickTodo, areas, setAreas, notes, setNotes, goTab, onEdit, onView }) {
   const isToday = date === today();
   const here = usePlace();
   const [log, setLogRaw] = useState(null);
@@ -21354,10 +21604,14 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const [past, setPast] = useState({});
   const [open, setOpen] = useState(null);
   const [now, setNow] = useState(dayNowMin);
-  const [lateOpen, setLateOpen] = useState(false);
+  const [pop, setPop] = useState(null); // the sheet that is open: { k: 'late'|'add'|'menu'|'supps'|'move'|'big'|'gap', … }
+  const [partOpen, setPartOpen] = useState({}); // parts of the day you opened or folded yourself
+  const [earlier, setEarlier] = useState(false); // show what ended a while ago
+  const [slipAll, setSlipAll] = useState(false);
+  const [toast, setToast] = useState(null); // { text, undo }
+  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
   const [altDraft, setAltDraft] = useState({ title: '', mins: '' });
   const [note, setNote] = useState('');
-  const [showDone, setShowDone] = useState(false);
   const ck = useCheckins();
   const [justDone, setJustDone] = useState(null); // the item just ticked: it pops, then joins the done stack
   // What the meal plan on Food has each meal sized to, so meal rows can show it.
@@ -21381,7 +21635,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   useEffect(() => { const t = setInterval(() => setNow(dayNowMin()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => {
     let on = true;
-    setLogRaw(null); setOpen(null); setLateOpen(false);
+    setLogRaw(null); setOpen(null); setPop(null); setPartOpen({}); setArrange(false); setEarlier(false); setSlipAll(false); setToast(null);
     (async () => {
       const [l, mt, wo, sl, sd] = await Promise.all([storage.get(`routine:day:${date}`), storage.get(`mealtree:${date}`), storage.get(`workout:${date}`), storage.get('supplements:list'), storage.get(`supplements:log:${date}`)]);
       const from = addDays(date, -ROUTINE_SUGGEST.lookBack);
@@ -21410,7 +21664,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     return () => window.removeEventListener('sft:widget', h);
   }, [date]);
 
-  const L = log || {};
+  // To-dos you gave a time and then deleted leave the calendar too.
+  const L = log?.plan ? { ...log, plan: log.plan.filter((p) => log.done?.[p.id] || todos.some((t) => t.id === p.todo)) } : log || {};
   const tpl = routineTplFor(state, date, L);
   const session = SCHEDULE[day];
   const dayType = session?.type || 'rest';
@@ -21419,26 +21674,17 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const conds = routineConds(dayType, L.workout || 'on', { done: workoutDoneNow, rough: checkinRough(ciToday, ck.goal), wake: ciToday?.wake ? routineMin(ciToday.wake) : null, weekday: routineWeekday(date), date });
   const items = routineFlow(routineDayItems(tpl, L, state.rules, conds, dayType), ciToday?.wake || tpl.start, L.delays);
   const ci = ck.map?.[date] || null;
-  // Before you're up (no check-in, and earlier than the wake time), now sits above Wake up.
   const wakeMin = ci?.wake ? routineMin(ci.wake) : routineMin(tpl.start);
-  const beforeWake = isToday && !ci && wakeMin != null && now < wakeMin;
   const look = state.look || routineLookClean(null);
-  const compact = look.rows === 'compact';
-  // Between two items: a line across the list with the time on it.
-  const nowMark = (
-    <div className="absolute left-0 right-0 top-0 z-10 pointer-events-none" data-day-now-line>
-      <span className="absolute left-0 right-0 h-px" style={{ background: 'rgb(var(--accent))' }} />
-      <span className="absolute left-0 -top-2 pr-2 bg-stone-950 text-[12px] leading-4 text-stone-50 font-medium tabular">{routineClock(now)}</span>
-    </div>
-  );
-  const wakeRow = true; // Wake up: always the first row, and the morning check-in
   // The day starts when you said you woke up; locked items keep their time.
   const timed = routineLine(routineTimes(items, ci?.wake || tpl.start, L.delays));
   const anys = routineAnys(items);
   const both = [...timed, ...anys];
   const stepsToday = Math.round(Number(fuel?.steps?.steps) || 0);
   const linkedDone = (x) => !!((x.kind === 'meal' && x.slot && linked.meals[x.slot]) || (x.kind === 'workout' && linked.workout === 'done') || (x.kind === 'supps' && linked.supps) || (x.kind === 'stepslog' && stepsToday > 0));
-  const done = {}; for (const x of both) if (L.done?.[x.id] || linkedDone(x)) done[x.id] = true;
+  // A to-do on the calendar is done when the to-do is.
+  const todoDone = (x) => { const t = todos.find((y) => y.id === x.todo); return t ? !!t.done : !!L.done?.[x.id]; };
+  const done = {}; for (const x of both) if (x.todo ? todoDone(x) : L.done?.[x.id] || linkedDone(x)) done[x.id] = true;
   const anySt = routineAnyState(anys, done);
   // Anytime items count in the ring, but never as what's on now or next.
   const nwLine = routineNow(timed, isToday ? now : -1, done);
@@ -21448,10 +21694,10 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const sizesKey = JSON.stringify(sizes);
 
   // Done elsewhere (a meal logged on Meals, the workout on Today) counts here too, for streaks and the review.
-  const syncKey = log ? both.filter((x) => linkedDone(x) && !L.done?.[x.id]).map((x) => x.id).join(',') : '';
+  const syncKey = log ? both.filter((x) => (linkedDone(x) || (x.todo && todoDone(x))) && !L.done?.[x.id]).map((x) => x.id).join(',') : '';
   useEffect(() => {
     if (!syncKey) return;
-    saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of both) if (linkedDone(x) && !d[x.id]) d[x.id] = { at: Date.now(), title: x.title, auto: true }; return { ...cur, done: d }; });
+    saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of both) if ((linkedDone(x) || (x.todo && todoDone(x))) && !d[x.id]) d[x.id] = { at: Date.now(), title: x.title, auto: true }; return { ...cur, done: d }; });
   }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The workout has a "not started by" time and it has passed: move it after what you're on now.
   const wItem = timed.find((t) => t.kind === 'workout' && !t.skipped);
@@ -21484,6 +21730,17 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     })();
     return () => { on = false; };
   }, [sizesKey, !!log, date]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The Big 3: today's workout, supplements, and the to-do that matters most (two on a rest day).
+  const suppNums = String(linked.suppN || '0/0').split('/').map(Number);
+  const bigWorkout = !!session && dayType !== 'rest' && L.workout !== 'off', bigSupps = suppNums[1] > 0;
+  const bigNeed = 3 - (bigWorkout ? 1 : 0) - (bigSupps ? 1 : 0);
+  const bigTasks = date < today() ? (L.big || []).map((q) => todos.find((t) => t.id === q.id)).filter(Boolean) : routineBigTasks(todos, L.big, bigNeed, date, ci?.energy);
+  const bigKey = log && isToday ? JSON.stringify(bigTasks.map((t) => ({ id: t.id, text: t.text }))) : '';
+  useEffect(() => {
+    if (!bigKey || bigKey === JSON.stringify(L.big || [])) return;
+    saveLog((cur) => ({ ...cur, big: JSON.parse(bigKey) }));
+  }, [bigKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mealPlan = useMemo(() => {
     if (!fuel) return null;
@@ -21522,6 +21779,13 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const wd = routineWeekday(date);
   const tick = (x) => {
     if (linkedDone(x) || x.skipped || x.kind === 'divider') return;
+    setToast(null);
+    if (x.todo) {
+      const on = !done[x.id];
+      if (todos.some((t) => t.id === x.todo)) tickTodo(x.todo, date);
+      saveLog((cur) => { const dn = { ...(cur.done || {}) }; if (on) dn[x.id] = { at: Date.now(), title: x.title }; else delete dn[x.id]; return { ...cur, done: dn }; });
+      return;
+    }
     const ticking = !done[x.id];
     if (ticking) { setJustDone(x.id); setTimeout(() => setJustDone((j) => (j === x.id ? null : j)), 1300); }
     // Ticked something that comes after the workout while it isn't done: you're doing it later.
@@ -21546,13 +21810,66 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
       return { ...cur, steps: st, done: d, undone: u };
     });
   };
-  const setWorkout = (w, after) => saveLog((cur) => { const n = { ...cur }; delete n.auto; if (w === 'on') { delete n.workout; delete n.after; } else { n.workout = w; if (w === 'moved' && after) n.after = after; else delete n.after; } return n; });
+  const setWorkout = (w, after) => saveLog((cur) => { const n = { ...cur }; delete n.auto;
+    const ws = both.filter((x) => x.kind === 'workout').map((x) => x.id); // a time you gave it today goes too
+    if (n.at) n.at = Object.fromEntries(Object.entries(n.at).filter(([k, e]) => !ws.includes(k) && !ws.includes(e.with)));
+    if (n.delays) n.delays = n.delays.filter((q) => !ws.includes(q.hold));
+    if (w === 'on') { delete n.workout; delete n.after; } else { n.workout = w; if (w === 'moved' && after) n.after = after; else delete n.after; } return n; });
   const undoAuto = () => saveLog((cur) => { const n = { ...cur }; if (n.auto === 'late') n.lateOff = true; delete n.auto; delete n.workout; delete n.after; return n; });
-  const guards = routineGuards(timed, { workoutOk: L.workout === 'moved' && !L.auto });
+  const wState = (x) => (L.workout === 'off' ? 'off' : L.at?.[x.id] || L.workout === 'moved' ? 'moved' : 'on');
+  const guards = routineGuards(timed, { workoutOk: (L.workout === 'moved' && !L.auto) || timed.some((x) => x.kind === 'workout' && L.at?.[x.id]) });
   const swap = (id, altId) => saveLog((cur) => { const s2 = { ...(cur.swap || {}) }; if (altId) s2[id] = altId; else delete s2[id]; return { ...cur, swap: s2 }; });
-  const skip = (id, on) => saveLog((cur) => { const s2 = { ...(cur.skip || {}) }; if (on) s2[id] = true; else delete s2[id]; return { ...cur, skip: s2 }; });
-  const late = (mins) => { if (!nw.first || mins <= 0) return; saveLog((cur) => ({ ...cur, delays: [...(cur.delays || []), { from: nw.first.id, mins: Math.round(mins) }] })); setLateOpen(false); };
-  const lateTotal = (L.delays || []).reduce((t, d2) => t + (d2.mins || 0), 0);
+  // Moving or skipping something whose time has gone by keeps the rest of the day where it is.
+  const retime = (l) => routineTimes(routineFlow(routineDayItems(tpl, l, state.rules, conds, dayType).filter((x) => !x.anytime), ci?.wake || tpl.start, l.delays), ci?.wake || tpl.start, l.delays);
+  // cur: the log with the change already in it.
+  const withHold = (cur, ids) => {
+    const n = { ...cur, delays: (cur.delays || []).filter((q) => !ids.includes(q.hold)) }, h = isToday && ids.length ? routineHold(timed, ids, now, retime(n)) : null;
+    if (h) n.delays = [...n.delays, h]; if (!n.delays.length) delete n.delays; return n;
+  };
+  const undoTo = (text) => { const was = log, wasTodos = todos; setToast({ text, undo: () => { saveLog(() => was); setTodos(() => wasTodos); setToast(null); } }); };
+  const skip = (id, on) => saveLog((cur) => { const s2 = { ...(cur.skip || {}) }; if (on) s2[id] = true; else delete s2[id]; const n = { ...cur, skip: s2 }; return on ? withHold(n, [id]) : { ...n, delays: (n.delays || []).filter((q) => q.hold !== id) }; });
+  // Running late pushes what is on now, or next, and everything after it. Your own fixed times stay;
+  // things you gave a time just for today go back with the rest.
+  const lateRows = isToday ? timed.filter((x) => !x.skipped && x.kind !== 'divider' && !done[x.id] && x.end > now) : [];
+  const dayOnly = (x) => !!(x.moved || x.todo), lateFrom = lateRows.find((x) => dayOnly(x) || !(x.lock && x.at));
+  const shiftAt = (cur, ids, mins) => {
+    const go = (e) => { const { in: _i, off: _o, ...k } = e; return { ...k, at: routineHHMM(Math.min(1435, Math.max(0, routineMin(e.at) + mins))) }; };
+    const n = { ...cur };
+    if (n.at) n.at = Object.fromEntries(Object.entries(n.at).map(([k, e]) => [k, ids.includes(k) ? go(e) : e]));
+    if (n.plan) n.plan = n.plan.map((q) => (ids.includes(q.id) ? go(q) : q));
+    return n;
+  };
+  const late = (mins) => {
+    if (!lateFrom || !(mins > 0)) return;
+    const m = Math.round(mins), ids = lateRows.filter(dayOnly).map((x) => x.id), from = lateRows.find((x) => !(x.lock && x.at))?.id || null;
+    undoTo(`Pushed back ${routineSpan(m)}`);
+    saveLog((cur) => ({ ...shiftAt(cur, ids, m), delays: [...(cur.delays || []), { from, mins: m, ...(ids.length ? { ids } : {}) }] })); setPop(null);
+  };
+  const lateUndo = () => { saveLog((cur) => { let n = cur; for (const q of cur.delays || []) if (!q.hold && q.ids) n = shiftAt(n, q.ids, -q.mins); n = { ...n, delays: (cur.delays || []).filter((q) => q.hold) }; if (!n.delays.length) delete n.delays; return n; }); setPop(null); };
+  const lateTotal = (L.delays || []).reduce((t, d2) => t + (d2.hold ? 0 : d2.mins || 0), 0);
+  const moveTo = (x, at, slot = {}) => {
+    const spot = { at: routineHHMM(at), ...(slot.in ? { in: slot.in, off: slot.off || 0 } : {}) };
+    undoTo(`${x.title} moved to ${routineClock(at)}`);
+    saveLog((cur) => withHold(x.todo ? { ...cur, plan: (cur.plan || []).map((p) => { if (p.id !== x.id) return p; const { in: _i, off: _o, ...r } = p; return { ...r, ...spot }; }) } : { ...cur, at: { ...(cur.at || {}), [x.id]: spot } }, [x.id]));
+    setPop(null); setOpen(null);
+  };
+  const unmove = (id) => saveLog((cur) => { const a2 = { ...(cur.at || {}) }; delete a2[id]; for (const k of Object.keys(a2)) if (a2[k].with === id) delete a2[k]; return { ...cur, at: a2, delays: (cur.delays || []).filter((q) => q.hold !== id) }; });
+  // The workout takes what is tied to it (the shake, the shower) along.
+  const workoutGroup = (x) => [x, ...timed.filter((q) => q.stick && !q.skipped)];
+  const moveWorkout = (x, at, slot = {}) => {
+    undoTo(`${x.title} moved to ${routineClock(at)}`);
+    const add = {}, ids = workoutGroup(x).map((q) => q.id); let t = 0;
+    for (const q of workoutGroup(x)) { add[q.id] = { at: routineHHMM(at + t), ...(slot.in ? { in: slot.in, off: (slot.off || 0) + t } : {}), ...(q === x ? {} : { with: x.id }) }; t += q.mins || 0; }
+    saveLog((cur) => { const n = { ...cur, at: { ...(cur.at || {}), ...add }, workout: 'on' }; delete n.auto; delete n.after; return withHold(n, ids); });
+    setPop(null); setOpen(null);
+  };
+  // A to-do gets a time today.
+  const planTodo = (t, at, slot = {}) => {
+    undoTo(`${t.text} at ${routineClock(at)}`);
+    saveLog((cur) => ({ ...cur, plan: [...(cur.plan || []).filter((p) => p.todo !== t.id), { id: routineUid('p'), todo: t.id, title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, at: routineHHMM(at), ...(slot.in ? { in: slot.in, off: slot.off || 0 } : {}) }] }));
+    setPop(null);
+  };
+  const unplan = (id) => { setOpen(null); saveLog((cur) => ({ ...cur, plan: (cur.plan || []).filter((p) => p.id !== id), delays: (cur.delays || []).filter((q) => q.hold !== id) })); };
   const pick = (blockId, ids, on, minsById = {}) => {
     if (goals.some((g) => g.track === 'time' && ids.includes(g.id))) setGoals((cur) => ids.reduce((gs, id) => routineGoalTimeLog(gs, id, date, on ? minsById[id] || 0 : 0, blockId), cur));
     pickLog(blockId, ids, on);
@@ -21579,13 +21896,245 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     await storage.set(`checkin:${date}`, c);
   };
   const cmp = checkinCompare(ck.map || {}, Object.fromEntries(Object.entries({ ...past, [date]: L }).map(([d, l]) => [d, l?.score]).filter(([, v]) => v)), ck.goal);
-  // Done items fold into one "n done" row (the one just ticked stays a moment, so you see it land).
-  const doneN = timed.filter((x) => x.kind !== 'divider' && done[x.id]).length;
-  const stackedIds = new Set(showDone ? [] : timed.filter((x) => x.kind !== 'divider' && done[x.id] && x.id !== open && x.id !== justDone && !(isToday && nw.cur?.id === x.id)).map((x) => x.id));
+  // ---- the calendar's rows ----
+  const infoOf = (x) => {
+          const orig = tpl.items.find((it) => it.id === x.id);
+          const at = x.kind === 'free' && isToday ? placeFor(here.place, x.start, x.end, now) : null;
+          const sug = x.kind === 'free' && !x.skipped ? routineSuggest(x.mins, goals, todos, date, worked, ci?.energy, at, anys.filter((y) => !y.skipped && !done[y.id])) : null;
+          const chosen = (L.picks?.[x.id] || []).map((id) => [...anys.map((y) => ({ id: y.id, src: 'any', title: y.title, done: !!done[y.id], mins: y.mins || ROUTINE_ANY.suggest })), ...todos.map((t) => ({ id: t.id, src: 'todo', title: t.text, done: t.done, mins: t.mins || ROUTINE_SUGGEST.todo })), ...goals.map((g) => ({ id: g.id, src: g.kind, title: g.title, done: g.done, mins: g.mins }))].find((c) => c.id === id)).filter(Boolean);
+          // One detail under the name, the most useful one.
+          const sub = [];
+          if (x.skipped) sub.push('skipped today');
+          else if (x.swappedFrom) sub.push(`instead of ${x.swappedFrom}`);
+          else if (x.moved || (x.kind === 'workout' && L.workout === 'moved')) sub.push('moved later');
+          else if (x.kind === 'workout' && session) sub.push(linked.woTotal ? `${session.name} · ${linked.workout === 'part' ? `${linked.woDone}/${linked.woTotal} done` : `${linked.woTotal} exercises`}` : session.name);
+          else if (x.kind === 'supps') sub.push(linked.suppN);
+          else if (x.kind === 'stepslog') sub.push(stepsToday > 0 ? `${stepsToday.toLocaleString()} steps logged` : 'How many steps today?');
+          else if (x.steps?.length) { const sd = routineStepsDone(x, L.steps?.[x.id]); sub.push(isDone ? 'all steps done' : `${sd.n}/${sd.total} steps`); }
+          else if (x.kind === 'meal' && x.slot && !look.kcal) sub.push(linked.meals[x.slot] ? 'logged' : null);
+          else if (x.kind === 'meal' && x.slot && (mealLine(x.slot) || (sizes[x.slot] && sizes[x.slot] !== 1))) sub.push([mealLine(x.slot), !linked.meals[x.slot] && sizes[x.slot] && sizes[x.slot] !== 1 ? `${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : null].filter(Boolean).join(' · '));
+          else if (x.kind === 'free' && chosen.length) sub.push(chosen.map((c) => c.title).join(', '));
+          else if (sug?.picks[0]) sub.push(`try: ${sug.picks[0].title}`);
+          const subText = sub.filter(Boolean)[0];
+          return { orig, at, sug, chosen, subText };
+  };
+  const wakeRow = { id: 'wake', kind: 'wake', title: 'Wake up', start: wakeMin ?? 420, end: wakeMin ?? 420 };
+  const isDone = (x) => (x.kind === 'wake' ? !!ci : !!done[x.id]);
+  const parts = routineDayParts([wakeRow, ...timed]);
+  const nowPart = isToday ? (nw.cur && parts.find((p) => p.rows.some((x) => x.id === nw.cur.id))) || parts.find((p) => now >= p.from && now < p.to) : null;
+  const openPart = nowPart && nowPart.rows.length ? nowPart : parts.find((p) => p.rows.length && (!nowPart || p.from > nowPart.from)) || parts.filter((p) => p.rows.length).pop();
+  const partIsOpen = (p) => partOpen[p.name] ?? p === openPart;
+  const slipped = isToday ? routineSlipped(timed, now, done) : [];
+  const slipShown = slipAll || slipped.length <= 3 ? slipped : slipped.slice(0, 2);
+  const slipSkipAll = () => { undoTo(`Skipped ${slipped.length}`); saveLog((cur) => withHold({ ...cur, skip: { ...(cur.skip || {}), ...Object.fromEntries(slipped.map((x) => [x.id, true])) } }, slipped.map((x) => x.id))); };
+  const nowUp = Math.ceil(now / 5) * 5;
+  // Where something can go: open time first, then right after what is on or next.
+  const moveOptions = (x) => {
+    const cur = nw.cur && nw.cur.id === x.id, group = x.kind === 'workout' ? workoutGroup(x) : [x], mine = group.map((q) => q.id);
+    const mins = group.reduce((n, q) => n + (q.mins || ROUTINE_SUGGEST.todo), 0), others = timed.filter((q) => !mine.includes(q.id));
+    const go = (at, slot) => (x.fresh ? planTodo(x.fresh, at, slot) : x.kind === 'workout' ? moveWorkout(x, at, slot) : moveTo(x, at, slot));
+    const free = routineOpenTimes(others, cur ? Math.max(now, x.end) : now, mins, x.id).slice(0, 3).map((o) => ({ at: o.at, label: routineClock(o.at), hint: o.end >= 1380 ? 'After everything else' : `Free until ${routineClock(o.end)}`, run: () => go(o.at, o) }));
+    const live = others.filter((q) => !q.skipped && q.kind !== 'divider' && q.kind !== 'free' && q.end > now), on = live.find((q) => q.start <= now), push = cur ? live[0] : on, at = push ? push.end : nowUp;
+    const hit = live.find((q) => q !== push && q.lock && q.at && q.start >= at && q.start < at + mins);
+    const extra = { at, label: push ? `Right after ${push.title}` : 'Now', hint: hit ? `${routineClock(at)}, runs into ${hit.title}` : `${routineClock(at)}, moves the rest back`, run: () => go(at) };
+    return [...free, ...(free.some((o) => o.at === at) || at >= 1440 ? [] : [extra])];
+  };
+  const swapBig = (from, to) => { saveLog((cur) => ({ ...cur, big: bigTasks.map((t) => (t.id === from ? { id: to.id, text: to.text } : { id: t.id, text: t.text })) })); setPop(null); };
+  const dueRest = routineTodosDueOn(todos, date).filter((t) => !bigTasks.some((q) => q.id === t.id) && !(L.plan || []).some((p) => p.todo === t.id));
+  const addThing = async (t, at) => {
+    setPop(null); undoTo(`Added ${t.text}`);
+    setTodos((cur) => [...cur, t]);
+    if (!at) return;
+    const row = { id: routineUid('p'), todo: t.id, title: t.text, mins: t.mins || ROUTINE_SUGGEST.todo, at };
+    if ((t.due || date) === date) saveLog((cur) => ({ ...cur, plan: [...(cur.plan || []), { ...row, ...routineFreeAt(timed, routineMin(at), row.mins) }] }));
+    else { const k = `routine:day:${t.due}`, o = await storage.get(k); await storage.set(k, { ...(o || {}), plan: [...(o?.plan || []), row] }); }
+  };
+  const openX = open && open !== 'wake' ? both.find((x) => x.id === open) : null;
+  const todosAt = () => { setPop(null); setTodoOpen(true); setTimeout(() => document.querySelector('[data-day-todos]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80); };
+
+  const wAny = timed.find((x) => x.kind === 'workout' && !x.skipped);
+  const wDone = linked.workout === 'done' || !!(wAny && done[wAny.id]), wNow = isToday && wAny && nw.cur?.id === wAny.id;
+  const tiles = [
+    ...(bigWorkout ? [{ id: 'workout', icon: dayType === 'cardio' ? Activity : Dumbbell, tone: DAY_KIND_TONE.workout, title: session.name.split(/ [—–+-] /)[0], done: wDone,
+      sub: wDone ? 'Done' : linked.woDone > 0 ? `${linked.woDone} of ${linked.woTotal} done` : wNow ? `${routineSpan(nw.cur.end - now)} left` : wAny ? routineClock(wAny.start) : 'Any time',
+      pct: wDone ? 100 : linked.woTotal ? (linked.woDone / linked.woTotal) * 100 : 0, onOpen: () => goTab('today'), onTick: () => (wAny && linked.workout !== 'done' ? tick(wAny) : goTab('today')) }] : []),
+    ...(bigSupps ? [{ id: 'supps', icon: Pill, tone: DAY_KIND_TONE.supps, title: 'Supplements', done: linked.supps, sub: linked.supps ? 'All taken' : `${suppNums[0]} of ${suppNums[1]}`, pct: (suppNums[0] / suppNums[1]) * 100, onOpen: () => setPop({ k: 'supps' }), onTick: () => setPop({ k: 'supps' }) }] : []),
+    ...bigTasks.map((t) => { const due2 = routineTodoDue(t, date > today() ? today() : date), off = isToday && !t.done ? routinePutOff(t, past, date) : 0; return { id: t.id, task: t, icon: ListChecks, tone: '239 140 60', title: t.text, done: !!t.done, sub: t.done ? 'Done' : off >= ROUTINE_PUTOFF ? `Put off ${off} times` : due2 ? capFirst(due2.text) : t.star ? 'Starred' : 'Your pick', pct: t.done ? 100 : 0, onOpen: () => setPop({ k: 'big', id: t.id }), onTick: () => tickTodo(t.id, date) }; }),
+  ];
+  const popX = pop?.k === 'move' ? pop.x : null;
+
+  // One part of the day at real size.
+  const calendar = (p) => {
+    const live = p.rows.filter((x) => !x.skipped), isNowPart = p === nowPart;
+    const old = isNowPart ? live.filter((x) => x.end <= now - ROUTINE_CAL.back && x.id !== justDone && !(x.kind === 'wake' && !ci)) : [];
+    const rows = old.length && !earlier && old.length < live.length ? live.filter((x) => !old.includes(x)) : live;
+    const skipped = p.rows.filter((x) => x.skipped);
+    const perHour = ROUTINE_ROW_PX[look.rows] || ROUTINE_CAL.perHour;
+    const actsOf = (x) => isToday && !isDone(x) && (x.kind === 'wake' ? now < 720 : nw.cur?.id === x.id && x.kind !== 'free');
+    const from = rows.length ? Math.floor(Math.min(rows[0].start, isNowPart ? Math.max(now, p.from) : Infinity) / 30) * 30 : p.from;
+    const lastEnd = Math.max(...rows.map((x) => x.end), isNowPart ? now : 0);
+    const c = routineCalLayout(rows, from, lastEnd, { perHour, minOf: (x) => (actsOf(x) ? ROUTINE_CAL.now : ROUTINE_CAL.min) });
+    const nowY = isNowPart && now >= from ? c.y(now) : null, pad = look.times ? 54 : 0;
+    const act = 'h-9 rounded-[10px] text-[13px] flex items-center justify-center px-2 whitespace-nowrap';
+    return (
+      <div className="pt-1 pb-3" data-day-cal={p.name}>
+        {old.length > 0 && old.length < live.length && <button onClick={() => setEarlier(!earlier)} aria-expanded={earlier} data-day-earlier className="min-h-9 mb-1 flex items-center gap-1 text-[13px] text-stone-400">{old.length} earlier, {earlier ? 'hide' : 'show'}<ChevronDown size={14} strokeWidth={1.75} className={earlier ? 'rotate-180' : ''} /></button>}
+        {rows.length > 0 && <div className="relative mt-2" style={{ height: c.height + 6 }}>
+          {look.times && c.hours.map((h) => (
+            <div key={h.min} className="absolute left-0 right-0 border-t border-stone-800/80" style={{ top: h.y }} aria-hidden="true">
+              {(nowY == null || Math.abs(nowY - h.y) > 17) && <span className="absolute left-0 -top-2 pr-1.5 bg-stone-950 text-[12px] leading-4 text-stone-500 tabular">{routineClock(h.min).replace(':00', ' ')}</span>}
+            </div>
+          ))}
+          {isToday && c.gaps.map((g) => {
+            const s0 = Math.max(g.start, isNowPart ? nowUp : g.start), top = c.y(s0), h = g.top + g.h - top;
+            if (g.end - s0 < ROUTINE_CAL.gap || g.end <= now || (!isNowPart && g.start < rows[0].start)) return null;
+            const best = routineSuggest(g.end - s0, [], todos, date, [...worked, ...(L.plan || []).map((q) => q.todo)], ci?.energy, placeFor(here.place, s0, g.end, now)).picks[0];
+            return <button key={g.start} onClick={() => setPop({ k: 'gap', start: s0, end: g.end })} data-day-gap className="absolute right-0 border border-dashed border-stone-700 bg-stone-950 px-3 text-[13px] text-stone-400 truncate" style={{ borderRadius: 10, left: pad, top: top + 2, height: h - 4 }}>{routineSpan(g.end - s0)} free{best ? ` · ${best.title} fits` : ''}</button>;
+          })}
+          {rows.map((x) => {
+            const b = c.blocks[x.id], dn = isDone(x), cur = isToday && nw.cur?.id === x.id, acts = actsOf(x), i2 = x.kind === 'wake' ? {} : infoOf(x);
+            const lk = routineLook(x, state.types), Icon = x.kind === 'wake' ? Sunrise : dayIcon(lk.icon), tone = x.kind === 'wake' ? DAY_KIND_TONE.task : lk.color, h = b.h - 4;
+            const sub = x.kind === 'wake' ? (ci ? [ci.sleep != null ? `slept ${ci.sleep} h` : null, ci.energy ? `energy ${ci.energy}/5` : null].filter(Boolean).join(' · ') : '') : cur && !dn ? `${routineSpan(x.end - now)} left` : (x.kind !== 'stepslog' && (h < 54 || acts) && x.kind === 'meal' ? i2.subText?.replace(/^about /, '').replace(/ protein$/, '') : x.kind !== 'stepslog' && i2.subText) || routineSpan(x.mins);
+            const free = x.kind === 'free', tall = h >= 54 && !acts, streak = !free && x.kind !== 'wake' && h >= 38 ? routineStreak(x.title, logsAll, date) : 0;
+            const canTick = x.kind !== 'wake' && !free;
+            const openIt = () => { if (x.kind === 'wake' && !isToday && !ci) return; setOpen(x.id); setAltDraft({ title: '', mins: '' }); };
+            return (
+              <div key={x.id} data-day-item={x.id} data-day-kind={x.kind} data-day-state={cur ? 'now' : dn ? 'done' : slipped.some((q) => q.id === x.id) ? 'overdue' : undefined} {...(x.kind === 'wake' ? { 'data-day-wake': ci ? 'done' : 'open' } : {})} {...(cur ? { 'data-day-now': '' } : {})}
+                className={`absolute right-0 overflow-hidden bg-stone-950 ${free ? 'border border-dashed border-stone-700' : ''}`}
+                style={{ left: pad, top: b.top + 2, height: h, borderRadius: 10, ...(free ? {} : { backgroundImage: (([c1]) => `linear-gradient(${c1}, ${c1})`)([acts ? 'rgb(var(--accent) / 0.16)' : `rgb(${tone} / ${dn ? 0.08 : 0.2})`]) }), ...(acts ? { boxShadow: 'inset 0 0 0 1px rgb(var(--accent))' } : {}) }}>
+                {!free && <span className="absolute left-0 top-0 bottom-0 w-1" style={{ background: acts ? 'rgb(var(--accent))' : `rgb(${tone})`, opacity: dn ? 0.4 : 1 }} aria-hidden="true" />}
+                <button onClick={openIt} data-day-open {...(x.kind === 'wake' ? { 'data-day-wake-open': '' } : {})} aria-expanded={open === x.id} className={`absolute inset-x-0 top-0 ${acts ? 'h-10' : 'bottom-0'} pl-3 ${canTick ? 'pr-11' : 'pr-3'} text-left flex flex-col ${tall ? 'pt-2' : 'justify-center'}`}>
+                  <span className="w-full flex items-center gap-2 min-w-0">
+                    {Icon && Icon !== Check && !free && <Icon size={16} strokeWidth={1.75} className={`shrink-0 ${dn ? 'text-stone-500' : 'text-stone-300'}`} />}
+                    <span className={`min-w-0 truncate ${free ? 'text-[13px] text-stone-400' : `text-[15px] leading-5 ${dn ? 'text-stone-500 line-through' : 'text-stone-50 font-medium'}`}`}>{free ? `${routineSpan(x.mins)} free${i2.subText ? ` · ${i2.subText}` : ''}` : x.title}</span>
+                    {!tall && !free && sub && <span className={`flex-1 basis-0 min-w-0 text-right truncate text-[13px] tabular ${acts ? 'text-stone-100' : 'text-stone-400'}`} data-day-sub {...(cur ? { 'data-day-now-left': '' } : {})}>{sub}</span>}
+                    {streak >= 2 && tall && <span className="ml-auto flex items-center gap-0.5 text-[12px] text-stone-400 shrink-0 tabular" data-day-streak><Flame size={13} strokeWidth={1.5} />{streak}</span>}
+                  </span>
+                  {tall && !free && <span className="w-full truncate text-[13px] text-stone-400 mt-0.5" data-day-sub>{sub}</span>}
+                  {x.clash > 0 && tall && <span className="w-full truncate text-[12px] text-rose-300">Overlaps what's before it by {routineSpan(x.clash)}</span>}
+                </button>
+                {canTick && <button onClick={() => tick(x)} role="checkbox" aria-checked={dn} aria-label={`${x.title} done`} data-day-check className="absolute right-0 top-0 w-11 h-10 flex items-center justify-center" style={!tall && !acts && h > 40 ? { top: (h - 40) / 2 } : undefined}><DayTick on={dn} now={cur} pop={justDone === x.id && dn} /></button>}
+                {acts && <div className="absolute left-3 right-2.5 top-11 flex gap-1.5" data-day-now-acts>
+                  {x.kind === 'wake' ? <button onClick={openIt} data-day-wake-check className={`${act} flex-1 bg-amber-400 text-stone-950 font-semibold`}>I'm up, check in</button> : <>
+                    {x.kind === 'workout' ? <button onClick={() => goTab('today')} className={`${act} flex-[1.6] bg-amber-400 text-stone-950 font-semibold`}>Open workout</button>
+                      : x.kind === 'meal' && x.slot ? <button onClick={() => goTab('food')} className={`${act} flex-[1.6] bg-amber-400 text-stone-950 font-semibold`}>Log on Food</button>
+                      : x.kind === 'supps' ? <button onClick={() => setPop({ k: 'supps' })} className={`${act} flex-[1.6] bg-amber-400 text-stone-950 font-semibold`}>Take them</button>
+                      : x.kind === 'stepslog' ? <button onClick={openIt} className={`${act} flex-[1.6] bg-amber-400 text-stone-950 font-semibold`}>Log steps</button> : null}
+                    {x.kind !== 'supps' && x.kind !== 'stepslog' && <button onClick={() => tick(x)} data-day-now-done className={`${act} ${x.kind === 'workout' || (x.kind === 'meal' && x.slot) ? 'flex-1 bg-stone-800 text-stone-100' : 'flex-[1.6] bg-amber-400 text-stone-950 font-semibold'}`}>Done</button>}
+                    <button onClick={() => setPop({ k: 'move', x })} data-day-now-later className={`${act} flex-1 bg-stone-800 text-stone-100`}>Later</button>
+                  </>}
+                </div>}
+              </div>
+            );
+          })}
+          {nowY != null && look.times && <div className="absolute left-0 pointer-events-none" style={{ top: nowY, width: pad - 2 }} data-day-now-line><span className="absolute left-0 right-0 h-0.5 -top-px bg-rose-500" /><span className="absolute left-0 -top-2.5 rounded-md bg-rose-500 text-white text-[11px] leading-5 px-1 font-semibold tabular">{routineClock(now).replace(/[ap]m/, '')}</span></div>}
+        </div>}
+        {skipped.length > 0 && <div className="flex flex-wrap gap-x-3 mt-1 text-[13px] text-stone-500" data-day-skipped>Skipped:{skipped.map((x) => <button key={x.id} onClick={() => setOpen(x.id)} className="py-1.5 -my-1.5 underline underline-offset-2">{x.title}</button>)}</div>}
+      </div>
+    );
+  };
+  const panelOf = (x) => {
+    const { orig, at, sug, chosen } = infoOf(x), lk = routineLook(x, state.types);
+    return (
+        <div className="pl-1 pb-4 space-y-3" data-day-panel>
+          <div className="text-[12px] text-stone-500 mono">{routineClock(x.start)} – {routineClock(x.end)}{x.block ? ' · holds its time' : x.lock ? ' · fixed time' : ''}{lk.type ? ` · ${lk.type}` : ''}{x.stick ? ` · stays ${x.stick} the workout` : ''}</div>
+          {orig && (
+            <div data-day-time-edit>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="block"><span className={DAY_LABEL}>Starts</span>
+                  <input type="time" value={routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editTplItem(orig.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} data-day-time-start className={`${DAY_FIELD_FIT} w-[132px]`} /></label>
+                <label className="block"><span className={DAY_LABEL}>Minutes</span>
+                  <input type="number" inputMode="numeric" value={orig.mins ?? ''} onChange={(e) => editTplItem(orig.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-time-mins className={`${DAY_FIELD_FIT} w-20`} /></label>
+                {orig.lock && <button onClick={() => editTplItem(orig.id, (r) => { delete r.lock; delete r.at; })} data-day-time-flow className="mb-0.5 text-[12px] text-stone-400 underline underline-offset-2">Let it follow</button>}
+              </div>
+              <div className="text-[12px] text-stone-500 mt-1 leading-snug">Saves to your {tpl.name} routine{orig.daily ? ' (and every routine)' : ''}. A set start time stays put; what comes after follows it.</div>
+            </div>
+          )}
+          {x.note && <div className="text-[12px] text-stone-400">{x.note}</div>}
+
+          {x.kind === 'workout' && dayType !== 'rest' && (
+            <div className="rounded-lg border border-stone-800 bg-stone-950 p-2.5" data-day-workout>
+              <div className="text-[12px] text-stone-300 mb-2">{session?.name || 'Workout'} · {linked.workout === 'done' ? 'logged' : linked.workout === 'part' ? 'started' : 'not logged yet'}</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[['on', 'Usual time'], ['moved', 'Later today'], ['off', "Can't today"]].map(([w, text]) => (
+                  <button key={w} onClick={() => { if (w === 'moved') { if (isToday) { setOpen(null); setPop({ k: 'move', x }); } else setWorkout(w, L.after || workoutTargets[Math.min(workoutTargets.length - 1, workoutTargets.findIndex((t) => t.start > x.start) + 1)]?.id); } else setWorkout(w); }} aria-pressed={wState(x) === w} data-day-workout-state={w}
+                    className={`text-[12px] rounded-md py-2 border ${wState(x) === w ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{text}</button>
+                ))}
+              </div>
+              {L.workout === 'moved' && (
+                <label className="block mt-2"><span className={DAY_LABEL}>Do it after</span>
+                  <select value={L.after || ''} onChange={(e) => setWorkout('moved', e.target.value)} data-day-workout-after className={`${DAY_FIELD} text-[13px]`}>
+                    <option value="">Keep its place</option>
+                    {workoutTargets.map((t) => <option key={t.id} value={t.id}>{t.title} ({routineClock(t.start)})</option>)}
+                  </select></label>
+              )}
+              <button onClick={() => goTab('today')} className="mt-2 text-[12px] text-stone-200 underline underline-offset-2">Open the workout</button>
+            </div>
+          )}
+          {x.kind === 'meal' && x.slot && (
+            <div className="flex items-center justify-between gap-2 text-[12px]" data-day-meal>
+              <span className="text-stone-400">{linked.meals[x.slot] ? `Logged: ${linked.meals[x.slot]}` : sizes[x.slot] && sizes[x.slot] !== 1 ? `Your rules make it ${Math.round(Math.abs(sizes[x.slot] - 1) * 100)}% ${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : 'Ticks itself when you log it on Food'}</span>
+              <button onClick={() => goTab('food')} className="shrink-0 text-stone-200 underline underline-offset-2">Open Food</button>
+            </div>
+          )}
+
+          {sug && (
+            <div className="rounded-lg border border-stone-800 bg-stone-900 p-2.5" data-day-suggest>
+              <div className="flex items-center gap-1.5 text-[12px] text-stone-300 mb-1.5"><Lightbulb size={13} /> For these {routineSpan(x.mins)}</div>
+              {at && <div className="flex items-start gap-1.5 text-[12px] text-stone-400 leading-snug mb-1.5" data-day-suggest-place={at}>{at === 'home' ? <IcHome size={12} className="shrink-0 mt-px" /> : <IcCar size={12} className="shrink-0 mt-px" />}<span>{at === 'home' ? 'You are at home. At home to-dos come first' : 'You are out. Errands come first'}{sug.hidden ? `, and ${sug.hidden} ${at === 'home' ? (sug.hidden === 1 ? 'errand is' : 'errands are') : (sug.hidden === 1 ? 'At home to-do is' : 'At home to-dos are')} left out.` : '.'}</span></div>}
+              {chosen.length > 0 && (
+                <div className="mb-2 space-y-1" data-day-chosen>
+                  {chosen.map((c) => (
+                    <div key={c.id} className="flex items-center gap-2 text-[13px]">
+                      {(c.src === 'todo' || c.src === 'win') ? (
+                        <button onClick={() => finish(c.id, c.src)} role="checkbox" aria-checked={!!c.done} className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${c.done ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={12} strokeWidth={3} /></button>
+                      ) : <Goal size={14} className="text-stone-300 shrink-0" />}
+                      <span className={`flex-1 min-w-0 truncate ${c.done ? 'line-through text-stone-500' : 'text-stone-100'}`}>{c.title}</span>
+                      <button onClick={() => pick(x.id, [c.id], false)} aria-label={`Remove ${c.title}`} className="text-stone-500"><X size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {sug.picks.filter((p) => !(L.picks?.[x.id] || []).includes(p.id)).map((p) => (
+                <div key={p.id} className="flex items-center gap-2 py-1" data-day-suggestion={p.id}>
+                  <span className="min-w-0 flex-1"><span className="block text-[13px] text-stone-100 truncate">{p.title}</span><span className="block text-[12px] text-stone-500 truncate">{{ todo: 'To-do', any: 'Anytime', win: 'Small win', short: 'Short-term goal', long: 'Long-term goal' }[p.src]} · {p.why}</span></span>
+                  <button onClick={() => pick(x.id, [p.id], true, { [p.id]: p.use })} data-day-pick className="shrink-0 text-[13px] text-stone-100 bg-stone-800 rounded-md px-3 py-2">Do this</button>
+                </div>
+              ))}
+              {sug.plan.length > 1 && !chosen.length && <button onClick={() => pick(x.id, sug.plan.map((p) => p.id), true, Object.fromEntries(sug.plan.map((p) => [p.id, p.mins])))} data-day-fill className="mt-1.5 w-full text-[12px] text-stone-300 border border-stone-700 rounded-md py-2">Fill it: {sug.plan.map((p) => p.title).join(' + ')} ({routineSpan(x.mins - sug.left)})</button>}
+              {!sug.picks.length && !chosen.length && sug.hidden > 0 && <div className="text-[12px] text-stone-500 leading-snug">Nothing else fits this block from here.</div>}
+              {!sug.picks.length && !chosen.length && !sug.hidden && <div className="text-[12px] text-stone-500 leading-snug">Nothing to suggest yet. Add goals, small wins or to-dos on the Goals tab and the list below, and they show up here.</div>}
+            </div>
+          )}
+
+          {orig && (
+            <div className="rounded-lg border border-stone-800 p-2.5" data-day-alts>
+              <div className="flex items-center gap-1.5 text-[12px] text-stone-300 mb-1.5"><Shuffle size={13} className="text-stone-200" /> Instead, I could…</div>
+              {x.swappedFrom && <button onClick={() => swap(x.id, null)} data-day-unswap className="w-full text-left text-[13px] text-stone-200 border border-stone-800 rounded-md px-2.5 py-2 mb-1.5">Back to {x.swappedFrom}</button>}
+              {(orig.alts || []).filter((a) => a.id !== x.altId).map((a) => (
+                <div key={a.id} className="flex items-center gap-2 py-0.5">
+                  <span className="flex-1 min-w-0 text-[13px] text-stone-200 truncate">{a.title} <span className="mono text-[12px] text-stone-500">{routineSpan(a.mins || orig.mins)}</span></span>
+                  <button onClick={() => swap(x.id, a.id)} data-day-swap={a.id} className="shrink-0 text-[13px] text-stone-100 bg-stone-800 rounded-md px-3 py-2">Do this instead</button>
+                </div>
+              ))}
+              <div className="flex gap-1.5 mt-1.5">
+                <input value={altDraft.title} onChange={(e) => setAltDraft({ ...altDraft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addAlt(orig.id); }} placeholder="Add another option" aria-label="Another option" data-day-alt-title className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px] py-1.5`} />
+                <input type="number" inputMode="numeric" value={altDraft.mins} onChange={(e) => setAltDraft({ ...altDraft, mins: e.target.value })} placeholder="min" aria-label="Minutes" className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1.5 text-center`} />
+                <button onClick={() => addAlt(orig.id)} aria-label="Add option" data-day-alt-add className="shrink-0 px-2.5 rounded-md bg-stone-800 text-stone-200"><Plus size={15} /></button>
+              </div>
+            </div>
+          )}
+          {x.todo
+            ? <button onClick={() => unplan(x.id)} data-day-unplan className="py-1 text-[13px] text-stone-300 underline underline-offset-2">Take it off the calendar, keep the to-do</button>
+            : <button onClick={() => skip(x.id, !x.skipped)} data-day-skip className="py-1 text-[13px] text-stone-300 underline underline-offset-2">{x.skipped ? 'Put it back on today' : 'Skip it today'}</button>}
+        </div>
+    );
+  };
+  const partIcon = { Morning: Sunrise, Afternoon: IcSun, Evening: Moon };
 
   return (
-    <div data-day-today>
-      <div className="flex items-center gap-2 mb-4" data-day-head>
+    <div data-day-today data-day-tab="today" aria-selected="true">
+      <div className="flex items-center mb-3" data-day-head>
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="display text-[20px] leading-7 text-stone-50 truncate" data-day-date>{DAY_WEEKDAYS[wd - 1]}, {fmtDate(date)}</span>
@@ -21599,12 +22148,12 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
                 {state.tpls.map((t) => <option key={t.id} value={t.id}>{t.name}{t.id === state.week[wd] ? ` (${DAY_WEEKDAYS[wd - 1]}s)` : ' (this day only)'}</option>)}
               </select>
             </label>
-            {session && <span className="truncate text-stone-400">· {session.name}</span>}
-            <button onClick={() => onEdit(tpl.id)} aria-label="Edit this routine" data-day-edit className="p-1.5 text-stone-400 shrink-0"><Pencil size={14} strokeWidth={1.75} /></button>
+            <span className="shrink-0 tabular" data-day-progress>· {nw.done} of {nw.total} done</span>
           </div>
         </div>
         <button onClick={() => setActiveDate(addDays(date, -1))} aria-label="Previous day" className="w-9 h-11 flex items-center justify-center text-stone-400 shrink-0"><ChevronLeft size={20} strokeWidth={1.75} /></button>
-        <button onClick={() => setActiveDate(addDays(date, 1))} aria-label="Next day" className="w-9 h-11 -mr-2 flex items-center justify-center text-stone-400 shrink-0"><ChevronRight size={20} strokeWidth={1.75} /></button>
+        <button onClick={() => setActiveDate(addDays(date, 1))} aria-label="Next day" className="w-9 h-11 flex items-center justify-center text-stone-400 shrink-0"><ChevronRight size={20} strokeWidth={1.75} /></button>
+        <button onClick={() => setPop({ k: 'menu' })} aria-label="Goals, routines and more" aria-expanded={pop?.k === 'menu'} data-day-menu className="w-10 h-11 -mr-2 flex items-center justify-center text-stone-300 shrink-0"><Ellipsis size={20} strokeWidth={1.75} /></button>
       </div>
 
       {isToday && state.notifyNews && (
@@ -21616,39 +22165,28 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
       )}
       <DayNotesCard notes={notes} setNotes={setNotes} date={date} />
 
-      {isToday && (() => {
-        const head = nw.cur || nw.next;
-        const then = timed.find((t) => head && t.start > head.start && t.id !== head.id && !done[t.id] && !t.skipped && t.kind !== 'divider');
-        const left = nw.cur ? nw.cur.end - now : nw.next ? nw.next.start - now : null;
-        return (
-        <div className="relative rounded-xl border border-stone-800 bg-stone-900 mb-3 overflow-hidden" data-day-now>
-          <div className="p-4">
-            <div className="flex items-center justify-between gap-3 text-[13px] text-stone-400">
-              <span className="min-w-0 truncate tabular">{nw.cur ? `Now, until ${routineClock(nw.cur.end)}` : nw.next ? `Next, at ${routineClock(nw.next.start)}` : 'Today'}</span>
-              <span className="flex items-center gap-3 shrink-0">
-                {lateTotal > 0 && <button onClick={() => saveLog((cur) => { const n = { ...cur }; delete n.delays; return n; })} data-day-late-undo className="flex items-center gap-1 text-stone-200 tabular" aria-label={`Undo ${routineSpan(lateTotal)} late`}>+{routineSpan(lateTotal)} <X size={14} strokeWidth={1.75} /></button>}
-                {nw.first && <button onClick={() => setLateOpen(!lateOpen)} aria-expanded={lateOpen} data-day-late className={`-my-2 py-2 ${lateOpen ? 'text-stone-50' : 'text-stone-300'}`}>Running late</button>}
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between gap-3 mt-1" data-day-now-text>
-              <span className="text-[20px] leading-7 font-medium text-stone-50 truncate min-w-0">{head ? head.title : nw.total && nw.done === nw.total ? 'All done for today' : 'Nothing else on the clock'}</span>
-              {left > 0 && <span className="text-[28px] leading-8 font-medium text-stone-50 tabular shrink-0" data-day-now-left>{nw.cur ? '' : 'in '}{routineSpan(left)}</span>}
-            </div>
-            {then && <div className="text-[13px] text-stone-400 truncate" data-day-now-then>Then {then.title} at {routineClock(then.start)}</div>}
-            <DayBar rows={timed} done={done} types={state.types} now={now} start={wakeMin} count={`${nw.done} of ${nw.total} done`} />
+      {tiles.length > 0 && (
+        <div className="mb-3" data-day-big>
+          <div className="flex items-baseline justify-between mb-1.5"><span className="text-[15px] font-semibold text-stone-50">Big 3</span><span className="text-[13px] text-stone-400 tabular" data-day-big-count>{tiles.filter((t) => t.done).length} of {tiles.length}</span></div>
+          <div className="grid grid-cols-3 gap-2">
+            {tiles.map((t) => <DayBigTile key={t.id} t={t} />)}
+            {tiles.length < 3 && date >= today() && <button onClick={() => setPop({ k: 'add' })} data-day-big-add className="rounded-2xl border border-dashed border-stone-700 min-h-[104px] flex flex-col items-center justify-center gap-1 text-[13px] text-stone-400"><Plus size={18} />Add a task</button>}
           </div>
-          {lateOpen && nw.first && (
-            <div className="px-4 pb-4" data-day-late-options>
-              <div className="text-[12px] text-stone-500 mb-1.5">Push {nw.first.title} and everything after it. Locked items keep their time.</div>
-              <div className="flex gap-1.5">
-                {[10, 15, 30].map((m) => <button key={m} onClick={() => late(m)} data-day-late-mins={m} className="flex-1 text-[13px] rounded-lg py-2 bg-stone-800 text-stone-100">+{m}m</button>)}
-                {now > nw.first.start && <button onClick={() => late(now - nw.first.start)} data-day-late-now className="shrink-0 text-[13px] rounded-lg px-3 py-2 bg-amber-400 text-stone-950 whitespace-nowrap">Now (+{routineSpan(now - nw.first.start)})</button>}
-              </div>
-            </div>
-          )}
         </div>
-        );
-      })()}
+      )}
+
+      {slipped.length > 0 && !arrange && (
+        <div className="mb-3 rounded-2xl border px-3 py-2.5" style={{ borderColor: 'rgb(239 140 60 / 0.35)', background: 'rgb(239 140 60 / 0.09)' }} data-day-slipped={slipped.length}>
+          <div className="flex items-center gap-2 text-[14px] text-stone-50 font-semibold"><RotateCcw size={16} strokeWidth={2} style={{ color: 'rgb(239 140 60)' }} /><span className="flex-1">{slipped.length} slipped</span>{slipped.length > 1 && <button onClick={slipSkipAll} data-day-slip-all className="-my-2 py-2 text-[13px] font-normal text-stone-300">Skip all</button>}</div>
+          {slipShown.map((x) => (
+            <div key={x.id} className="flex items-center gap-1.5 mt-1.5" data-day-slip={x.id}>
+              <button onClick={() => setOpen(x.id)} className="flex-1 min-w-0 truncate text-left text-[14px] text-stone-100 py-2">{x.title}</button>
+              {[['did', 'Did it', () => { tick(x); undoTo(`${x.title} done`); }], ['move', 'Move', () => setPop({ k: 'move', x })], ['skip', 'Skip', () => { undoTo(`Skipped ${x.title}`); skip(x.id, true); }]].map(([k, text, fn]) => <button key={k} onClick={fn} data-day-slip-act={k} aria-label={`${text}: ${x.title}`} className="shrink-0 h-9 px-2.5 rounded-[10px] bg-stone-800 text-[13px] text-stone-100">{text}</button>)}
+            </div>
+          ))}
+          {slipped.length > slipShown.length && <button onClick={() => setSlipAll(true)} data-day-slip-more className="mt-1 py-1.5 text-[13px] text-stone-300">{slipped.length - slipShown.length} more</button>}
+        </div>
+      )}
 
       {L.auto && L.workout === 'moved' && (() => {
         const anchor = timed.find((t) => t.id === L.after);
@@ -21672,10 +22210,10 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
         </div>
       )}
 
-      {isToday && routineTodosDueOn(todos, date).length > 0 && (
+      {isToday && dueRest.length > 0 && (
         <div className="mb-3 rounded-xl border border-stone-800 bg-stone-900 px-4 pt-3 pb-1" data-day-due>
           <div className="text-[13px] text-stone-400">Due today</div>
-          {routineTodosDueOn(todos, date).map((t) => (
+          {dueRest.map((t) => (
             <button key={t.id} onClick={() => tickTodo(t.id, date)} role="checkbox" aria-checked={false} aria-label={`Tick off ${t.text}`} data-day-due-item={t.id} className="w-full min-h-11 flex items-center gap-3 text-left">
               <span className="flex-1 min-w-0 truncate text-[15px] text-stone-100">{t.text}</span>
               <span className="text-[13px] text-stone-500 shrink-0">{todoRepeatText(t.repeat)}</span>
@@ -21687,229 +22225,43 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
 
       {anys.length > 0 && <DayAnytime anys={anys} st={anySt} done={done} log={L} types={state.types} tpl={tpl} onTick={tick} onStep={tickStep} onSkip={skip} onSwap={swap} linkedDone={linkedDone} suppN={linked.suppN} date={date} onSupps={suppSet} />}
 
-      <div className="flex items-center justify-between gap-3 mt-5 mb-1 min-h-8">
-        {arrange ? <span className="text-[13px] text-stone-500">Drag the grips, or hold any row</span>
-          : doneN > 0 ? <button onClick={() => setShowDone(!showDone)} aria-expanded={showDone} data-day-done-stack className="py-1 flex items-center gap-1 text-[13px] text-stone-400 tabular">{doneN} done, {showDone ? 'hide' : 'show'}<ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${showDone ? 'rotate-180' : ''}`} /></button>
-          : <span className="text-[13px] text-stone-400">Your plan</span>}
-        <DayArrange on={arrange} set={setArrange} />
-      </div>
-      <div ref={dnd.box} className="mb-6" data-day-list>
-        {wakeRow && (() => {
-          const isOpen = open === 'wake';
-          const wakeAt = ci?.wake ? routineMin(ci.wake) : routineMin(tpl.start);
-          const can = isToday || !!ci;
-          const toggle = () => { if (can) setOpen(isOpen ? null : 'wake'); };
-          return (
-            <div className="relative" data-day-wake={ci ? 'done' : 'open'}>
-              {beforeWake && nowMark}
-              <div className={`flex items-center gap-3 ${compact ? 'min-h-11' : 'min-h-14'}`} style={{ paddingLeft: arrange ? 0 : DAY_COL.pad }}>
-                {arrange && <span className="w-8 -mr-3 shrink-0 flex items-center justify-center text-stone-500" title="Always first" data-day-locked><Lock size={14} strokeWidth={1.75} /></span>}
-                {look.times && <span className="w-14 shrink-0 text-right text-[13px] text-stone-400 tabular">{wakeAt != null ? routineClock(wakeAt) : ''}</span>}
-                <Sunrise size={18} strokeWidth={1.5} className="w-5 shrink-0 text-stone-400" />
-                <button onClick={toggle} disabled={!can} aria-expanded={isOpen} data-day-wake-open className="flex-1 min-w-0 text-left py-2">
-                  <span className={`block text-[16px] leading-5 truncate ${ci ? 'text-stone-500 line-through' : 'text-stone-50'}`}>Wake up</span>
-                  {!compact && <span className="block text-[13px] text-stone-500 mt-0.5 truncate" data-day-sub>{ci ? [ci.sleep != null ? `slept ${ci.sleep} h` : null, ci.energy ? `energy ${ci.energy}/5` : null].filter(Boolean).join(' · ') || 'checked in' : isToday ? 'Tap when you are up' : 'Your day starts here'}</span>}
-                </button>
-                <button onClick={toggle} disabled={!can} role="checkbox" aria-checked={!!ci} aria-label={ci ? 'Woke up: edit check-in' : 'Wake up: check in'} data-day-wake-check
-                  className="w-11 h-11 -mr-2.5 shrink-0 flex items-center justify-center disabled:opacity-30"><DayTick on={!!ci} now={isToday && !nw.cur} /></button>
+      {arrange ? (
+        <div className="mb-6" data-day-list>
+          <div className="flex items-center justify-between gap-3 mb-1 min-h-9"><span className="text-[13px] text-stone-400">Drag the grips, or hold any row</span><DayArrange on={arrange} set={setArrange} /></div>
+          <div ref={dnd.box}>
+            {timed.map((x, i) => (
+              <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind={x.kind} {...dnd.hold(i)} className={`relative flex items-center gap-3 min-h-11 border-b border-stone-800/70 ${dnd.drag?.from === i ? 'opacity-40' : ''}`}>
+                {dnd.lineAt === i && <DayDropLine />}{dnd.lineAt === timed.length && i === timed.length - 1 && <DayDropLine bottom />}
+                {x.lock ? <span className="w-8 self-stretch shrink-0 flex items-center justify-center text-stone-500" title="Locked to its time" data-day-locked><Lock size={14} strokeWidth={1.75} /></span>
+                  : <span {...dnd.grip(i)} role="button" aria-label={`Drag ${x.title} to move it`} data-day-grip className="w-8 self-stretch shrink-0 flex items-center justify-center text-stone-500 cursor-grab"><GripVertical size={18} strokeWidth={1.75} /></span>}
+                <span className="w-14 shrink-0 text-right text-[13px] text-stone-400 tabular">{routineClock(x.start)}</span>
+                <span className={`flex-1 min-w-0 truncate text-[15px] ${x.kind === 'divider' ? 'text-stone-400' : done[x.id] || x.skipped ? 'text-stone-500 line-through' : 'text-stone-100'}`}>{x.title}</span>
               </div>
-              {isOpen && (
-                <div className="pb-4 pl-1" data-day-panel>
-                  <StartDayCard embedded date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} onClose={() => setOpen(null)} />
-                </div>
-              )}
-            </div>
-          );
-        })()}
-        {timed.length === 0 && <div className="text-[13px] text-stone-500 text-center py-6">Nothing else in this routine yet. Tap Edit to add things.</div>}
-        {timed.map((x, i) => {
-          const isDone = !!done[x.id], isOpen = open === x.id;
-          const lk = routineLook(x, state.types);
-          const Icon = dayIcon(lk.icon) || Check;
-          const tone = lk.color;
-          const isNow = isToday && nw.cur?.id === x.id;
-          const stacked = stackedIds.has(x.id);
-          const prevItem = timed.slice(0, i).reverse().find((t) => t.kind !== 'divider');
-          const nowLine = !beforeWake && isToday && now < x.start && (!prevItem || prevItem.end <= now) && !nw.cur && x.kind !== 'divider' && !stacked;
-          if (x.kind === 'divider') {
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="mb-4" data-day-list>
+          {parts.map((p) => {
+            const on = partIsOpen(p), live = p.rows.filter((x) => !x.skipped && x.kind !== 'free'), n = live.filter(isDone).length, all = live.length > 0 && n === live.length, PIcon = partIcon[p.name], isNow = p === nowPart;
+            if (!p.rows.length) return null;
             return (
-              <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind="divider" {...(arrange ? dnd.hold(i) : {})}
-                className={`relative z-20 flex items-center gap-2 pt-4 pb-2 bg-stone-950 ${dnd.drag?.from === i ? 'opacity-40' : ''}`}
-                style={{ ...(arrange ? dnd.hold(i).style : {}), position: 'sticky', top: 'calc(env(safe-area-inset-top, 0px) + var(--day-sticky-top, 64px))', paddingLeft: arrange ? DAY_COL.grip : DAY_COL.pad }}>
-                {dnd.lineAt === i && <DayDropLine />}
-                {dnd.lineAt === timed.length && i === timed.length - 1 && <DayDropLine bottom />}
-                {arrange && <span {...dnd.grip(i)} role="button" aria-label={`Drag ${x.title} to move it`} data-day-grip className="absolute left-0 top-0 bottom-0 w-8 flex items-center justify-center text-stone-500 cursor-grab"><GripVertical size={15} /></span>}
-                <span className="text-[13px] text-stone-300 font-medium" data-day-divider>{x.title}</span>
-                <span className="flex-1 h-px bg-stone-800" />
-                <span className="text-[12px] text-stone-500 tabular">{routineClock(x.start)}</span>
+              <div key={p.name} data-day-part={p.name}>
+                <button onClick={() => setPartOpen({ ...partOpen, [p.name]: !on })} aria-expanded={on} data-day-part-toggle className={`w-full min-h-11 flex items-center gap-3 text-left ${on ? '' : 'border-b border-stone-800'}`}>
+                  <PIcon size={18} strokeWidth={1.75} className={isNow ? 'text-amber-400' : 'text-stone-400'} />
+                  <span className={`flex-1 text-[15px] text-stone-50 ${on ? 'font-semibold' : ''}`}>{p.name}</span>
+                  <span className={`text-[13px] tabular ${all ? 'text-emerald-300' : 'text-stone-400'}`}>{isNow && !all ? 'Now · ' : ''}{live.length ? `${n} of ${live.length} done` : 'Free'}</span>
+                  <ChevronDown size={16} strokeWidth={1.75} className={`text-stone-500 ${on ? 'rotate-180' : ''}`} />
+                </button>
+                {on && calendar(p)}
               </div>
             );
-          }
-          const streak = x.kind !== 'free' ? routineStreak(x.title, logsAll, date) : 0;
-          const overdue = isToday && !isDone && !x.skipped && !isNow && x.end <= now;
-          const orig = tpl.items.find((it) => it.id === x.id);
-          const at = x.kind === 'free' && isToday ? placeFor(here.place, x.start, x.end, now) : null;
-          const sug = x.kind === 'free' && !x.skipped ? routineSuggest(x.mins, goals, todos, date, worked, ci?.energy, at, anys.filter((y) => !y.skipped && !done[y.id])) : null;
-          const chosen = (L.picks?.[x.id] || []).map((id) => [...anys.map((y) => ({ id: y.id, src: 'any', title: y.title, done: !!done[y.id], mins: y.mins || ROUTINE_ANY.suggest })), ...todos.map((t) => ({ id: t.id, src: 'todo', title: t.text, done: t.done, mins: t.mins || ROUTINE_SUGGEST.todo })), ...goals.map((g) => ({ id: g.id, src: g.kind, title: g.title, done: g.done, mins: g.mins }))].find((c) => c.id === id)).filter(Boolean);
-          // One detail under the name, the most useful one.
-          const sub = [];
-          if (x.skipped) sub.push('skipped today');
-          else if (x.swappedFrom) sub.push(`instead of ${x.swappedFrom}`);
-          else if (x.moved || (x.kind === 'workout' && L.workout === 'moved')) sub.push('moved later');
-          else if (x.kind === 'workout' && session) sub.push(linked.woTotal ? `${session.name} · ${linked.workout === 'part' ? `${linked.woDone}/${linked.woTotal} done` : `${linked.woTotal} exercises`}` : session.name);
-          else if (x.kind === 'supps') sub.push(linked.suppN);
-          else if (x.kind === 'stepslog') sub.push(stepsToday > 0 ? `${stepsToday.toLocaleString()} steps logged` : 'How many steps today?');
-          else if (x.steps?.length) { const sd = routineStepsDone(x, L.steps?.[x.id]); sub.push(isDone ? 'all steps done' : `${sd.n}/${sd.total} steps`); }
-          else if (x.kind === 'meal' && x.slot && !look.kcal) sub.push(linked.meals[x.slot] ? 'logged' : null);
-          else if (x.kind === 'meal' && x.slot && (mealLine(x.slot) || (sizes[x.slot] && sizes[x.slot] !== 1))) sub.push([mealLine(x.slot), !linked.meals[x.slot] && sizes[x.slot] && sizes[x.slot] !== 1 ? `${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : null].filter(Boolean).join(' · '));
-          else if (x.kind === 'free' && chosen.length) sub.push(chosen.map((c) => c.title).join(', '));
-          else if (sug?.picks[0]) sub.push(`try: ${sug.picks[0].title}`);
-          const subText = sub.filter(Boolean)[0];
-          const isCard = look.rows === 'cards' && !x.skipped;
-          return (
-            <div key={x.id} data-drag-row data-day-item={x.id} data-day-kind={x.kind} data-day-state={isNow ? 'now' : isDone ? 'done' : overdue ? 'overdue' : undefined} data-day-stacked={stacked ? '1' : undefined} {...(arrange ? dnd.hold(i) : {})}
-              className={`relative grid transition-[grid-template-rows,opacity] duration-300 ${stacked ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr]'} ${dnd.drag?.from === i ? 'opacity-40' : ''}`}
-              aria-hidden={stacked || undefined}>
-              {dnd.lineAt === i && <DayDropLine />}
-              {dnd.lineAt === timed.length && i === timed.length - 1 && <DayDropLine bottom />}
-              {nowLine && nowMark}
-              <div className="relative min-h-0 overflow-hidden">
-              <span className="absolute top-0 left-0 right-0 h-px bg-stone-800/70 pointer-events-none" aria-hidden="true" />
-              {isNow && <span className="absolute left-0 top-2 h-10 w-[3px] rounded-full pointer-events-none" style={{ background: 'rgb(var(--accent))' }} aria-hidden="true" data-day-now-bar />}
-              <div className={`flex items-center gap-3 ${compact ? 'min-h-11' : 'min-h-14'}`} style={{ paddingLeft: arrange ? 0 : DAY_COL.pad }}>
-                {arrange && (x.lock ? (
-                  <span className="w-8 -mr-3 self-stretch shrink-0 flex items-center justify-center text-stone-500" title="Locked to its time" data-day-locked><Lock size={14} strokeWidth={1.75} /></span>
-                ) : (
-                  <span {...dnd.grip(i)} role="button" aria-label={`Drag ${x.title} to move it`} data-day-grip className="w-8 -mr-3 self-stretch shrink-0 flex items-center justify-center text-stone-500 cursor-grab"><GripVertical size={18} strokeWidth={1.75} /></span>
-                ))}
-                {look.times && <span className={`w-14 shrink-0 text-right text-[13px] leading-4 tabular ${isNow ? 'text-stone-50 font-medium' : overdue ? 'text-stone-500' : 'text-stone-400'}`}>
-                  {routineClock(x.start)}{x.lock && !arrange && !compact && <Lock size={12} strokeWidth={1.75} className="ml-auto mt-0.5 text-stone-500" aria-label="Fixed time" data-day-locked />}
-                </span>}
-                <DayRowIcon icon={Icon} dim={isDone || x.skipped} />
-                <button onClick={() => { setOpen(isOpen ? null : x.id); setAltDraft({ title: '', mins: '' }); }} aria-expanded={isOpen} data-day-open
-                  className={`flex-1 min-w-0 text-left ${isCard ? 'my-1.5 px-3 py-2 rounded-lg' : 'py-2'}`}
-                  style={isCard ? { background: `rgb(${tone} / 0.12)` } : undefined}>
-                  <span className={`block text-[16px] leading-5 truncate ${isDone || x.skipped ? 'text-stone-500 line-through' : isNow ? 'text-stone-50 font-medium' : 'text-stone-100'}`}>{x.title}</span>
-                  {!compact && <span className="block text-[13px] text-stone-500 mt-0.5 truncate" data-day-sub>{x.kind === 'meal' && subText ? subText : `${routineSpan(x.mins)}${subText ? ` · ${subText}` : ''}`}</span>}
-                  {x.clash > 0 && <span className="block text-[12px] text-rose-300">What's before it runs {routineSpan(x.clash)} into it</span>}
-                </button>
-                {!look.times && compact && <span className="text-[13px] text-stone-500 shrink-0 tabular">{routineSpan(x.mins)}</span>}
-                {streak >= 2 && <span className="flex items-center gap-0.5 text-[12px] text-stone-400 shrink-0 tabular" title={`${streak} days in a row`} data-day-streak><Flame size={14} strokeWidth={1.5} />{streak}</span>}
-                {(x.alts?.length > 0 || x.swappedFrom) && <Shuffle size={14} strokeWidth={1.5} className="text-stone-500 shrink-0" aria-label="Has alternatives" />}
-                <button onClick={() => tick(x)} role="checkbox" aria-checked={isDone} aria-label={`${x.title} done`} disabled={x.skipped} data-day-check
-                  className="w-11 h-11 -mr-2.5 shrink-0 flex items-center justify-center disabled:opacity-30"><DayTick on={isDone} now={isNow} pop={justDone === x.id && isDone} /></button>
-              </div>
-              {x.kind === 'supps' && !x.skipped && (!compact || isOpen) && <SupplementsCard inline editable={isOpen} date={date} onChange={suppSet} pad={dayTextX(arrange, look.times)} />}
-              {x.kind === 'stepslog' && !x.skipped && isOpen && <StepsQuick date={date} entry={fuel?.steps} pad={dayTextX(arrange, look.times)} />}
-              {x.steps?.length > 0 && !x.skipped && (!compact || isOpen) && (
-                <div className="pr-3 pb-2.5 -mt-0.5 flex flex-wrap gap-1.5" style={{ paddingLeft: dayTextX(arrange, look.times) }} data-day-steps={x.id}>
-                  {x.steps.map((st) => { const on = (L.steps?.[x.id] || []).includes(st.id); return (
-                    <button key={st.id} onClick={() => tickStep(x, st.id)} role="checkbox" aria-checked={on} data-day-step={st.id}
-                      className={`flex items-center gap-1 text-[12px] rounded-full pl-1.5 pr-2.5 py-1 border ${on ? 'border-emerald-400/50 text-stone-400 line-through' : 'border-stone-700 text-stone-200'}`}>
-                      <span className={`w-4 h-4 rounded-full flex items-center justify-center ${on ? 'bg-emerald-400 text-stone-950' : 'border border-stone-600'}`}>{on && <Check size={10} strokeWidth={3} />}</span>{st.text}
-                    </button>
-                  ); })}
-                </div>
-              )}
-              {isOpen && (
-                <div className="pl-1 pb-4 space-y-3" data-day-panel>
-                  <div className="text-[12px] text-stone-500 mono">{routineClock(x.start)} – {routineClock(x.end)}{x.block ? ' · holds its time' : x.lock ? ' · fixed time' : ''}{lk.type ? ` · ${lk.type}` : ''}{x.stick ? ` · stays ${x.stick} the workout` : ''}</div>
-                  {orig && (
-                    <div data-day-time-edit>
-                      <div className="flex flex-wrap items-end gap-2">
-                        <label className="block"><span className={DAY_LABEL}>Starts</span>
-                          <input type="time" value={routineHHMM(x.start)} onChange={(e) => { const v = e.target.value; if (routineMin(v) != null) editTplItem(orig.id, (r) => { r.lock = true; r.at = routineHHMM(routineMin(v)); }); }} data-day-time-start className={`${DAY_FIELD_FIT} w-[132px]`} /></label>
-                        <label className="block"><span className={DAY_LABEL}>Minutes</span>
-                          <input type="number" inputMode="numeric" value={orig.mins ?? ''} onChange={(e) => editTplItem(orig.id, (r) => { r.mins = routineMins(e.target.value); })} data-day-time-mins className={`${DAY_FIELD_FIT} w-20`} /></label>
-                        {orig.lock && <button onClick={() => editTplItem(orig.id, (r) => { delete r.lock; delete r.at; })} data-day-time-flow className="mb-0.5 text-[12px] text-stone-400 underline underline-offset-2">Let it follow</button>}
-                      </div>
-                      <div className="text-[12px] text-stone-500 mt-1 leading-snug">Saves to your {tpl.name} routine{orig.daily ? ' (and every routine)' : ''}. A set start time stays put; what comes after follows it.</div>
-                    </div>
-                  )}
-                  {x.note && <div className="text-[12px] text-stone-400">{x.note}</div>}
+          })}
+          {timed.length === 0 && <div className="text-[13px] text-stone-500 text-center py-6">Nothing else in this routine yet. Tap ••• and Routines & rules to add things.</div>}
+        </div>
+      )}
 
-                  {x.kind === 'workout' && dayType !== 'rest' && (
-                    <div className="rounded-lg border border-stone-800 bg-stone-950 p-2.5" data-day-workout>
-                      <div className="text-[12px] text-stone-300 mb-2">{session?.name || 'Workout'} · {linked.workout === 'done' ? 'logged' : linked.workout === 'part' ? 'started' : 'not logged yet'}</div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[['on', 'Usual time'], ['moved', 'Later today'], ['off', "Can't today"]].map(([w, text]) => (
-                          <button key={w} onClick={() => setWorkout(w, w === 'moved' ? (L.after || workoutTargets[Math.min(workoutTargets.length - 1, workoutTargets.findIndex((t) => t.start > x.start) + 1)]?.id) : null)} aria-pressed={(L.workout || 'on') === w} data-day-workout-state={w}
-                            className={`text-[12px] rounded-md py-2 border ${(L.workout || 'on') === w ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{text}</button>
-                        ))}
-                      </div>
-                      {L.workout === 'moved' && (
-                        <label className="block mt-2"><span className={DAY_LABEL}>Do it after</span>
-                          <select value={L.after || ''} onChange={(e) => setWorkout('moved', e.target.value)} data-day-workout-after className={`${DAY_FIELD} text-[13px]`}>
-                            <option value="">Keep its place</option>
-                            {workoutTargets.map((t) => <option key={t.id} value={t.id}>{t.title} ({routineClock(t.start)})</option>)}
-                          </select></label>
-                      )}
-                      <button onClick={() => goTab('today')} className="mt-2 text-[12px] text-stone-200 underline underline-offset-2">Open the workout</button>
-                    </div>
-                  )}
-                  {x.kind === 'meal' && x.slot && (
-                    <div className="flex items-center justify-between gap-2 text-[12px]" data-day-meal>
-                      <span className="text-stone-400">{linked.meals[x.slot] ? `Logged: ${linked.meals[x.slot]}` : sizes[x.slot] && sizes[x.slot] !== 1 ? `Your rules make it ${Math.round(Math.abs(sizes[x.slot] - 1) * 100)}% ${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : 'Ticks itself when you log it on Food'}</span>
-                      <button onClick={() => goTab('food')} className="shrink-0 text-stone-200 underline underline-offset-2">Open Food</button>
-                    </div>
-                  )}
-
-                  {sug && (
-                    <div className="rounded-lg border border-stone-800 bg-stone-900 p-2.5" data-day-suggest>
-                      <div className="flex items-center gap-1.5 text-[12px] text-stone-300 mb-1.5"><Lightbulb size={13} /> For these {routineSpan(x.mins)}</div>
-                      {at && <div className="flex items-start gap-1.5 text-[12px] text-stone-400 leading-snug mb-1.5" data-day-suggest-place={at}>{at === 'home' ? <IcHome size={12} className="shrink-0 mt-px" /> : <IcCar size={12} className="shrink-0 mt-px" />}<span>{at === 'home' ? 'You are at home. At home to-dos come first' : 'You are out. Errands come first'}{sug.hidden ? `, and ${sug.hidden} ${at === 'home' ? (sug.hidden === 1 ? 'errand is' : 'errands are') : (sug.hidden === 1 ? 'At home to-do is' : 'At home to-dos are')} left out.` : '.'}</span></div>}
-                      {chosen.length > 0 && (
-                        <div className="mb-2 space-y-1" data-day-chosen>
-                          {chosen.map((c) => (
-                            <div key={c.id} className="flex items-center gap-2 text-[13px]">
-                              {(c.src === 'todo' || c.src === 'win') ? (
-                                <button onClick={() => finish(c.id, c.src)} role="checkbox" aria-checked={!!c.done} className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${c.done ? 'bg-emerald-400 border-emerald-400 text-stone-950' : 'border-stone-600 text-transparent'}`}><Check size={12} strokeWidth={3} /></button>
-                              ) : <Goal size={14} className="text-stone-300 shrink-0" />}
-                              <span className={`flex-1 min-w-0 truncate ${c.done ? 'line-through text-stone-500' : 'text-stone-100'}`}>{c.title}</span>
-                              <button onClick={() => pick(x.id, [c.id], false)} aria-label={`Remove ${c.title}`} className="text-stone-500"><X size={14} /></button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {sug.picks.filter((p) => !(L.picks?.[x.id] || []).includes(p.id)).map((p) => (
-                        <div key={p.id} className="flex items-center gap-2 py-1" data-day-suggestion={p.id}>
-                          <span className="min-w-0 flex-1"><span className="block text-[13px] text-stone-100 truncate">{p.title}</span><span className="block text-[12px] text-stone-500 truncate">{{ todo: 'To-do', any: 'Anytime', win: 'Small win', short: 'Short-term goal', long: 'Long-term goal' }[p.src]} · {p.why}</span></span>
-                          <button onClick={() => pick(x.id, [p.id], true, { [p.id]: p.use })} data-day-pick className="shrink-0 text-[13px] text-stone-100 bg-stone-800 rounded-md px-3 py-2">Do this</button>
-                        </div>
-                      ))}
-                      {sug.plan.length > 1 && !chosen.length && <button onClick={() => pick(x.id, sug.plan.map((p) => p.id), true, Object.fromEntries(sug.plan.map((p) => [p.id, p.mins])))} data-day-fill className="mt-1.5 w-full text-[12px] text-stone-300 border border-stone-700 rounded-md py-2">Fill it: {sug.plan.map((p) => p.title).join(' + ')} ({routineSpan(x.mins - sug.left)})</button>}
-                      {!sug.picks.length && !chosen.length && sug.hidden > 0 && <div className="text-[12px] text-stone-500 leading-snug">Nothing else fits this block from here.</div>}
-                      {!sug.picks.length && !chosen.length && !sug.hidden && <div className="text-[12px] text-stone-500 leading-snug">Nothing to suggest yet. Add goals, small wins or to-dos on the Goals tab and the list below, and they show up here.</div>}
-                    </div>
-                  )}
-
-                  {orig && (
-                    <div className="rounded-lg border border-stone-800 p-2.5" data-day-alts>
-                      <div className="flex items-center gap-1.5 text-[12px] text-stone-300 mb-1.5"><Shuffle size={13} className="text-stone-200" /> Instead, I could…</div>
-                      {x.swappedFrom && <button onClick={() => swap(x.id, null)} data-day-unswap className="w-full text-left text-[13px] text-stone-200 border border-stone-800 rounded-md px-2.5 py-2 mb-1.5">Back to {x.swappedFrom}</button>}
-                      {(orig.alts || []).filter((a) => a.id !== x.altId).map((a) => (
-                        <div key={a.id} className="flex items-center gap-2 py-0.5">
-                          <span className="flex-1 min-w-0 text-[13px] text-stone-200 truncate">{a.title} <span className="mono text-[12px] text-stone-500">{routineSpan(a.mins || orig.mins)}</span></span>
-                          <button onClick={() => swap(x.id, a.id)} data-day-swap={a.id} className="shrink-0 text-[13px] text-stone-100 bg-stone-800 rounded-md px-3 py-2">Do this instead</button>
-                        </div>
-                      ))}
-                      <div className="flex gap-1.5 mt-1.5">
-                        <input value={altDraft.title} onChange={(e) => setAltDraft({ ...altDraft, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addAlt(orig.id); }} placeholder="Add another option" aria-label="Another option" data-day-alt-title className={`${DAY_FIELD_FIT} flex-1 min-w-0 text-[13px] py-1.5`} />
-                        <input type="number" inputMode="numeric" value={altDraft.mins} onChange={(e) => setAltDraft({ ...altDraft, mins: e.target.value })} placeholder="min" aria-label="Minutes" className={`${DAY_FIELD_FIT} w-16 text-[13px] py-1.5 text-center`} />
-                        <button onClick={() => addAlt(orig.id)} aria-label="Add option" data-day-alt-add className="shrink-0 px-2.5 rounded-md bg-stone-800 text-stone-200"><Plus size={15} /></button>
-                      </div>
-                    </div>
-                  )}
-                  <button onClick={() => skip(x.id, !x.skipped)} data-day-skip className="text-[12px] text-stone-400 underline underline-offset-2">{x.skipped ? 'Put it back on today' : 'Not today: skip it and free the time'}</button>
-                </div>
-              )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {!both.some((x) => x.kind === 'supps' && !x.skipped) && <SupplementsCard date={date} onChange={suppSet} />}
+      {!bigSupps && !both.some((x) => x.kind === 'supps' && !x.skipped) && <SupplementsCard date={date} onChange={suppSet} />}
       {(reviewOpen || (date === today() && new Date(`${date}T12:00:00Z`).getUTCDay() === 0 && reviewDone != null && reviewDone !== routineReviewWeek(date))) && (
         <WeekReviewCard todos={todos} setTodos={setTodos} date={date} checkins={ck.map} goals={goals} areas={areas} onDone={() => { const wk = routineReviewWeek(date); storage.set('routine:review', { week: wk, at: Date.now() }); setReviewDone(wk); setReviewOpen(false); }} onClose={reviewOpen ? () => setReviewOpen(false) : null} />
       )}
@@ -21928,6 +22280,89 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           </div>
         </details>
       )}
+      <div className="h-20" aria-hidden="true" />
+      <FoodDock name="day">
+        <button onClick={() => setPop({ k: 'add' })} data-day-add className="flex-1 min-w-0 h-12 rounded-2xl bg-stone-800 px-3.5 flex items-center gap-2 text-[15px] text-stone-200"><Plus size={20} strokeWidth={2.25} className="text-amber-400 shrink-0" />Add anything</button>
+        <button onClick={() => setPop({ k: 'add', mic: true })} aria-label="Say it" data-day-mic className="w-12 h-12 rounded-2xl bg-stone-800 flex items-center justify-center text-stone-100 shrink-0"><Mic size={20} strokeWidth={1.75} /></button>
+        {isToday && lateFrom && <button onClick={() => setPop({ k: 'late' })} data-day-late className="h-12 rounded-2xl bg-stone-800 px-3.5 flex items-center gap-1.5 text-[14px] text-stone-100 shrink-0 tabular"><Clock size={18} strokeWidth={1.75} />{lateTotal > 0 ? `+${routineSpan(lateTotal)}` : 'Late'}</button>}
+      </FoodDock>
+      {toast && !pop && !open && createPortal(
+        <div className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-full bg-stone-800 border border-stone-700 pl-4 pr-2 py-1 text-[13px] text-stone-100 max-w-[92vw]" style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom, 0px)) + 142px)' }} role="status" data-day-toast>
+          <span className="truncate">{toast.text}</span><button onClick={toast.undo} data-day-toast-undo className="font-semibold text-stone-50 px-2 py-2">Undo</button>
+        </div>, document.body)}
+
+      {open === 'wake' && (() => { const isOpen = true; return (
+        <DaySheet label="Wake up" onClose={() => setOpen(null)}>
+              {isOpen && (
+                <div className="pb-4 pl-1" data-day-panel>
+                  <StartDayCard embedded date={date} isToday={isToday} ci={ci} goal={ck.goal} session={session} dayType={dayType} todos={todos} goTab={goTab} onSave={startDay} onClose={() => setOpen(null)} />
+                </div>
+              )}
+        </DaySheet>
+      ); })()}
+      {openX && (
+        <DaySheet label={openX.title} onClose={() => setOpen(null)}>
+          <div className="flex items-center gap-2 mb-3">
+            {openX.kind !== 'free' && !openX.skipped && <button onClick={() => { tick(openX); setOpen(null); }} disabled={linkedDone(openX)} data-day-sheet-tick className={`flex-1 h-11 rounded-xl text-[14px] font-semibold disabled:opacity-60 ${done[openX.id] ? 'bg-stone-800 text-stone-200' : 'bg-amber-400 text-stone-950'}`}>{linkedDone(openX) ? 'Done' : done[openX.id] ? 'Not done yet' : 'Done'}</button>}
+            {isToday && openX.kind !== 'free' && !openX.anytime && !openX.skipped && !done[openX.id] && <button onClick={() => { setPop({ k: 'move', x: openX }); setOpen(null); }} data-day-sheet-move className="flex-1 h-11 rounded-xl bg-stone-800 text-[14px] text-stone-100">Move</button>}
+            {L.at?.[openX.id] && openX.kind !== 'workout' && <button onClick={() => { unmove(openX.id); setOpen(null); }} data-day-unmove className="flex-1 h-11 rounded-xl bg-stone-800 text-[14px] text-stone-100">Usual time</button>}
+          </div>
+          {openX.kind === 'supps' && !openX.skipped && <SupplementsCard inline editable date={date} onChange={suppSet} />}
+          {openX.kind === 'stepslog' && !openX.skipped && <StepsQuick date={date} entry={fuel?.steps} pad={0} />}
+          {openX.steps?.length > 0 && !openX.skipped && (
+            <div className="pb-3" data-day-steps={openX.id}>
+              {openX.steps.map((st) => { const on = (L.steps?.[openX.id] || []).includes(st.id); return (
+                <button key={st.id} onClick={() => tickStep(openX, st.id)} role="checkbox" aria-checked={on} data-day-step={st.id} className="w-full min-h-11 flex items-center gap-3 text-left border-b border-stone-800/70"><DayTick on={on} /><span className={`text-[15px] ${on ? 'text-stone-500 line-through' : 'text-stone-100'}`}>{st.text}</span></button>
+              ); })}
+            </div>
+          )}
+          {openX.anytime ? <button onClick={() => { skip(openX.id, !openX.skipped); setOpen(null); }} className="text-[13px] text-stone-300 underline underline-offset-2">Skip it today</button> : panelOf(openX)}
+        </DaySheet>
+      )}
+      {pop?.k === 'supps' && <DaySheet label="Supplements" onClose={() => setPop(null)}><SupplementsCard inline editable date={date} onChange={suppSet} /></DaySheet>}
+      {pop?.k === 'late' && lateFrom && (
+        <DaySheet label="Running late" onClose={() => setPop(null)}>
+          <div data-day-late-options>
+            <div className="text-[14px] text-stone-400 leading-snug mb-3">Pushes {lateFrom.title} and everything after it back. Things with a fixed time stay put.</div>
+            <div className="grid grid-cols-3 gap-2">{[10, 15, 30, 45, 60, 90].map((m) => <button key={m} onClick={() => late(m)} data-day-late-mins={m} className="h-12 rounded-xl bg-stone-800 text-[15px] text-stone-100 tabular">{routineSpan(m)}</button>)}</div>
+            {now > lateFrom.start && !lateFrom.lock && <button onClick={() => late(now - lateFrom.start)} data-day-late-now className="w-full h-12 mt-2 rounded-xl bg-amber-400 text-stone-950 text-[14px] font-semibold">I'm starting {lateFrom.title} now</button>}
+            {lateTotal > 0 && <button onClick={lateUndo} data-day-late-undo className="w-full h-11 mt-2 text-[14px] text-stone-300">Back on time (undo {routineSpan(lateTotal)})</button>}
+          </div>
+        </DaySheet>
+      )}
+      {popX && (
+        <DaySheet label={popX.fresh ? `When for ${popX.title}?` : `Move ${popX.title}`} onClose={() => setPop(null)}>
+          <div data-day-move={popX.id || 'new'}>
+            {moveOptions(popX).map((o, i) => <button key={i} onClick={o.run} data-day-move-to className="w-full min-h-12 flex items-center gap-3 border-b border-stone-800 text-left"><span className="flex-1 min-w-0 truncate text-[16px] text-stone-50">{o.label}</span><span className="text-[13px] text-stone-400 shrink-0">{o.hint}</span></button>)}
+            {!moveOptions(popX).length && <div className="text-[14px] text-stone-400 py-2">There's nowhere left to put it today.</div>}
+            {popX.kind === 'workout' ? <button onClick={() => { undoTo("No workout today"); setWorkout('off'); setPop(null); }} data-day-move-off className="w-full min-h-12 text-left text-[15px] text-stone-300">I can't work out today</button>
+              : popX.todo ? <button onClick={() => { undoTo(`${popX.title} is back on your list`); unplan(popX.id); setPop(null); }} className="w-full min-h-12 text-left text-[15px] text-stone-300">Back to my to-do list</button>
+              : !popX.fresh && <button onClick={() => { undoTo(`Skipped ${popX.title}`); skip(popX.id, true); setPop(null); }} data-day-move-skip className="w-full min-h-12 text-left text-[15px] text-stone-300">Skip it today</button>}
+          </div>
+        </DaySheet>
+      )}
+      {pop?.k === 'gap' && (() => {
+        const fits = routineSuggest(pop.end - pop.start, [], todos, date, [...worked, ...(L.plan || []).map((q) => q.todo)], ci?.energy, placeFor(here.place, pop.start, pop.end, now)).picks;
+        return (
+          <DaySheet label={`${routineSpan(pop.end - pop.start)} free at ${routineClock(pop.start)}`} onClose={() => setPop(null)}>
+            {fits.map((f) => <div key={f.id} className="flex items-center gap-3 min-h-14 border-b border-stone-800" data-day-gap-pick={f.id}><span className="flex-1 min-w-0"><span className="block text-[15px] text-stone-50 truncate">{f.title}</span><span className="block text-[13px] text-stone-400 truncate">{capFirst(f.why)}</span></span><button onClick={() => { const t = todos.find((y) => y.id === f.id); if (t) planTodo(t, pop.start); }} className="shrink-0 h-10 px-3 rounded-xl bg-stone-800 text-[14px] text-stone-100">Do this</button></div>)}
+            {!fits.length && <div className="text-[14px] text-stone-400 leading-snug">None of your to-dos fit here. Enjoy the break.</div>}
+          </DaySheet>
+        );
+      })()}
+      {pop?.k === 'menu' && (
+        <DaySheet label="Your day" onClose={() => setPop(null)}>
+          {[[Target, 'Goals & notes', () => onView('goals'), { 'data-day-tab': 'goals' }], [ListTodo, 'Routines & rules', () => onView('routines'), { 'data-day-tab': 'routines' }], [Pencil, `Edit ${tpl.name}`, () => onEdit(tpl.id), { 'data-day-edit': '' }], [ArrowUpDown, 'Rearrange today', () => { setPop(null); setArrange(true); }, { 'data-day-menu-arrange': '' }], [IcReview, 'Weekly review', () => { setPop(null); setReviewOpen(true); setTimeout(() => document.querySelector('[data-week-review]')?.scrollIntoView({ block: 'start' }), 120); }, { 'data-day-menu-review': '' }]].map(([Ic, text, fn, at]) => (
+            <button key={text} onClick={fn} {...at} className="w-full min-h-[52px] flex items-center gap-3 border-b border-stone-800 text-left text-[16px] text-stone-50"><Ic size={18} strokeWidth={1.75} className="text-stone-400 shrink-0" /><span className="flex-1 min-w-0 truncate">{text}</span><ChevronRight size={16} className="text-stone-500" /></button>
+          ))}
+        </DaySheet>
+      )}
+      {pop?.k === 'big' && todos.some((t) => t.id === pop.id) && (
+        <DayBigSheet key={pop.id} t={todos.find((t) => t.id === pop.id)} ranked={routineTodoFocus(todos, date, ci?.energy).filter((t) => !bigTasks.some((q) => q.id === t.id))} date={date} off={routinePutOff(todos.find((t) => t.id === pop.id), past, date)} planned={(L.plan || []).find((p) => p.todo === pop.id)}
+          onUse={(to) => swapBig(pop.id, to)} onTick={() => { tickTodo(pop.id, date); setPop(null); }} onTime={isToday ? () => { const t = todos.find((y) => y.id === pop.id); setPop({ k: 'move', x: { fresh: t, title: t.text, mins: t.mins, kind: 'todo' } }); } : null}
+          onRename={(text) => { setTodos((cur) => cur.map((x) => (x.id === pop.id ? routineTodoClean({ ...x, text }) || x : x))); setPop(null); }} onDrop={() => { undoTo('Dropped it'); setTodos((cur) => cur.filter((x) => x.id !== pop.id)); setPop(null); }} onAll={todosAt} onClose={() => setPop(null)} />
+      )}
+      {pop?.k === 'add' && <DayAddSheet date={date} now={isToday ? now : 0} mic={!!pop.mic} canLate={isToday && !!lateFrom} onAdd={addThing} onLate={(m) => (m > 0 ? late(m) : setPop({ k: 'late' }))} onClose={() => setPop(null)} />}
     </div>
   );
 }
@@ -23577,8 +24012,8 @@ function DayRoutines({ state, setState, editTpl, setEditTpl }) {
           <div className="grid grid-cols-3 gap-1.5" data-day-look-rows>
             {ROUTINE_ROWS.map(([k, t]) => <button key={k} onClick={() => setLook({ rows: k })} aria-pressed={look.rows === k} data-day-look-row={k} className={`text-[12px] rounded-md py-2 border ${look.rows === k ? 'bg-amber-400 border-amber-400 text-stone-950 font-semibold' : 'border-stone-800 text-stone-300'}`}>{t}</button>)}
           </div>
-          <div className="text-[12px] text-stone-500 leading-snug -mt-1">{look.rows === 'compact' ? 'One line each. Steps and supplements show when you open a row.' : look.rows === 'cards' ? 'Each item is its own tinted block.' : 'Two lines each, with steps under the row.'}</div>
-          {[['times', 'Show start times'], ['kcal', 'Show kcal and protein on meals']].map(([k, t]) => (
+          <div className="text-[12px] text-stone-500 leading-snug -mt-1">How tall an hour is on the calendar. Short items always get enough room to tap.</div>
+          {[['times', 'Show the hours down the side'], ['kcal', 'Show kcal and protein on meals']].map(([k, t]) => (
             <button key={k} onClick={() => setLook({ [k]: !look[k] })} role="switch" aria-checked={look[k]} data-day-look-toggle={k} className="w-full flex items-center justify-between gap-2 text-[13px] text-stone-200">
               <span>{t}</span><span className={`w-10 h-6 rounded-full p-0.5 transition-colors ${look[k] ? 'bg-emerald-400' : 'bg-stone-700'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${look[k] ? 'translate-x-4' : ''}`} /></span>
             </button>
@@ -23637,24 +24072,24 @@ const TOUR_CHAPTERS = [
     { tab: 'day', target: '[data-tour="settings"]', title: 'Settings', text: 'Your workout plan, weight and macro targets, BMR and themes. This guide lives in there too, so you can replay any lesson.' },
   ] },
   { id: 'day', title: 'Your day', about: 'Routine, check-in, to-dos and the weekly review', steps: [
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-tour="day-sections"]', title: 'Three parts', text: 'Today is the day itself. Goals & notes and Routines & rules are where you set it up. They have their own lesson.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-head]', title: 'Which day', text: 'The arrows move between days. Under the date is the routine that day uses and its workout. The pencil opens that routine to edit it.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-wake]', title: 'Wake up', text: 'Tap this when you get up. It asks a quick check-in (sleep, energy) and starts the day\'s times from when you actually woke.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-now]', title: 'Your day as a bar', text: 'What is on now and how long is left. In the bar, each block is as wide as the time it takes: meals and workouts have a colour, and ticked blocks turn solid. The line is now.', miss: 'It only shows on today. Use the arrows at the top to go back to today.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-list]', title: 'Your routine', text: 'Each row is one thing to do, in order, with its time. Tap the circle on its right when it is done. Tap the row to see its steps, swap it for something else, skip it or change its time.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-late]', title: 'Running late', text: 'Behind? This pushes the rest of the day back by 10, 15 or 30 minutes, and you can undo it.', miss: 'It only shows on today. Use the arrows at the top to go back to today.' },
-    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-kind="free"]', title: 'Free time', text: 'A free block suggests what to do with it: to-dos and goals that fit the time and your energy. Pick one and it is listed on the block. A goal tracked by time gets the minutes added.', miss: 'This day has no free-time block left to show. Add one to a routine in Routines & rules.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-big]', title: 'Big 3', text: 'Your workout, your supplements and the one to-do that matters most. Tap the to-do to see why it was picked, or to choose another.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-head]', title: 'Which day', text: 'The arrows move between days. Under the date is the routine that day uses. The three dots hold your goals, notes, routines and the weekly review.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-wake]', title: 'Wake up', text: 'Tap this when you get up. It asks a quick check-in (sleep, energy) and starts the day\'s times from when you actually woke.', miss: 'It sits at the start of your day, inside Morning. Open Morning to see it.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-list]', title: 'Your day, real size', text: 'Morning, afternoon and evening fold. Inside, a longer block takes more time. Tap the circle when something is done, or tap the block to move, swap or skip it.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-slipped]', title: 'Slipped', text: 'What you meant to do earlier and did not tick. Say you did it, move it to a time that is free, or skip it. The rest of your day stays where it is.', miss: 'Nothing has slipped right now. When something does, it shows above your day.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-late]', title: 'Running late', text: 'Behind? This pushes the rest of the day back, and you can undo it. You can also tell the mic you are running late.', miss: 'It only shows on today. Use the arrows at the top to go back to today.' },
+    { tab: 'day', go: ['[data-day-tab="today"]'], target: '[data-day-kind="free"]', title: 'Free time', text: 'A free block suggests what to do with it: to-dos and goals that fit the time and your energy. Pick one and it is listed on the block. A goal tracked by time gets the minutes added.', miss: 'There is no free-time block on screen. Open another part of the day, or add one in Routines & rules.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], target: '[data-day-todos="open"]', title: 'To-dos', text: 'They sit folded under your routine until you tap them. Type one and add it. Star what matters most. Each can have an area, a place, a size and a due date. The switch at the top regroups them.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-todos="closed"]'], target: '[data-day-review-open]', title: 'Weekly review', text: 'Once a week, walk through what got done, what is coming up and what has gone stale. It saves each review, with charts of your trends.' },
   ] },
   { id: 'plan', title: 'Goals, notes and routines', about: 'Setting up what your days are made of', steps: [
-    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="notes"]'], target: '[data-day-gn="notes"]', title: 'Notes', text: 'Things to keep in mind. A note can stay for good, show for today only, until a date, or until you tick it. It can also remind you at a set time.' },
-    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goal-open]', title: 'Add a goal', text: 'Give it a life area and pick how to track it: money saved, a number, a habit, time put in, or a list of steps.' },
-    { tab: 'day', go: ['[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goals]', title: 'Your goals', text: 'Each goal shows how far along it is and its next step. The next step can become a to-do, and ticking that to-do moves the goal on.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open it and change its items. In a long routine, items fold under headings so it stays short.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-week]', title: 'Your week', text: 'Which routine each day uses. With more than one routine, tap a day to change it.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="rules"]'], target: '[data-day-rules]', title: 'Rules', text: 'Rules change Today on their own. For example: if the workout moves later, show a snack before it. Each has an on/off switch.' },
-    { tab: 'day', go: ['[data-day-tab="routines"]', '[data-day-rsec="settings"]'], target: '[data-day-reminders]', title: 'Notifications', text: 'Turn them on here, then choose which of the eight kinds you want and when. The badge says whether they are on. Below are how Today looks and your own item types.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="goals"]', '[data-day-gn="notes"]'], target: '[data-day-gn="notes"]', title: 'Notes', text: 'Things to keep in mind. A note can stay for good, show for today only, until a date, or until you tick it. It can also remind you at a set time.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goal-open]', title: 'Add a goal', text: 'Give it a life area and pick how to track it: money saved, a number, a habit, time put in, or a list of steps.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="goals"]', '[data-day-gn="goals"]'], target: '[data-day-goals]', title: 'Your goals', text: 'Each goal shows how far along it is and its next step. The next step can become a to-do, and ticking that to-do moves the goal on.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open it and change its items. In a long routine, items fold under headings so it stays short.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]', '[data-day-rsec="routines"]', '[data-day-tpl-back]'], target: '[data-day-week]', title: 'Your week', text: 'Which routine each day uses. With more than one routine, tap a day to change it.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]', '[data-day-rsec="rules"]'], target: '[data-day-rules]', title: 'Rules', text: 'Rules change Today on their own. For example: if the workout moves later, show a snack before it. Each has an on/off switch.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]', '[data-day-rsec="settings"]'], target: '[data-day-reminders]', title: 'Notifications', text: 'Turn them on here, then choose which of the eight kinds you want and when. The badge says whether they are on. Below are how Today looks and your own item types.' },
   ] },
   { id: 'workout', title: 'Workout', about: 'Logging a session and what the notes mean', steps: [
     { tab: 'today', target: '[data-tour="wk-date"]', title: 'Which date', text: 'The arrows move between dates. Past days keep what you logged, so you can look back or fill one in.' },
@@ -31829,11 +32264,11 @@ function MealBar({ label, unit, eaten, projected, range }) {
 }
 
 // Three buttons' worth of room above the tab bar, always under your thumb.
-function FoodDock({ children }) {
+function FoodDock({ children, name = 'food' }) {
   return (
     <>
     <div aria-hidden="true" className="fixed inset-x-0 bottom-0 z-20 bg-stone-950 pointer-events-none" style={{ height: 'calc(max(10px, env(safe-area-inset-bottom, 0px)) + 112px)', maskImage: 'linear-gradient(to top, #000 80%, transparent)', WebkitMaskImage: 'linear-gradient(to top, #000 80%, transparent)' }} />
-    <div className="fixed left-0 right-0 z-20 px-3 pointer-events-none" style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom, 0px)) + 70px)' }} data-food-dock>
+    <div className="fixed left-0 right-0 z-20 px-3 pointer-events-none" style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom, 0px)) + 70px)' }} {...{ [`data-${name}-dock`]: '' }}>
       <div className="glass pointer-events-auto max-w-md mx-auto rounded-[22px] p-1.5 flex gap-1.5">{children}</div>
     </div>
     </>
