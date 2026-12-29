@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square
-} from 'lucide-react';
+import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square, ChefHat, Refrigerator, Send, Pill } from 'lucide-react';
 import mammoth from 'mammoth';
 import { NOTIFY_TYPES, notifyClean, notifyPlan, notifyText, notifyQuiet, notifyInQuiet } from '../scripts/reminders/rules.mjs';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
@@ -10391,7 +10390,7 @@ function RestTimerBar() {
   const pct = Math.max(0, Math.min(100, ((timer.duration - remaining) / timer.duration) * 100));
 
   return (
-    <div className="fixed left-0 right-0 z-30 px-3 pointer-events-none" style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}>
+    <div data-rest-bar className="fixed left-0 right-0 z-30 px-3 pointer-events-none" style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}>
       <div className={`mx-auto max-w-3xl rounded-lg border pointer-events-auto backdrop-blur-md shadow-lg overflow-hidden ${completed ? 'bg-emerald-400/15 border-emerald-400' : 'bg-stone-900/95 border-stone-700'}`}>
         <div className="h-1 bg-stone-800">
           <div
@@ -23669,29 +23668,30 @@ const TOUR_CHAPTERS = [
     { tab: 'today', target: '[data-tour="wk-extras"]', title: 'Further down', text: 'Below the session: how your lifts rank, a map of the muscles you have trained, and the program coach.' },
   ] },
   { id: 'food', title: 'Food', about: 'Logging meals and reading your targets', steps: [
-    { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Calories, protein, carbs and fat so far, against today\'s targets. The targets come from Settings and change with the kind of day (lift, cardio or rest).' },
-    { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a card here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
-    { tab: 'food', target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
-    { tab: 'food', target: '[data-food-plan]', title: 'Meal plan', text: 'The meal tree: the rest of today\'s meals, each sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
-    { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'One button for every way to log: search, scan a barcode, take a photo or describe it for an estimate, restaurant meals, and your saved foods. The mic beside it lets you say each weight while you use your scale.' },
-    { tab: 'food', target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Vitamins, minerals and other micronutrients from what you logged. The ones you are lowest on show first.' },
+    { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Each circle fills as you eat. The number inside is what you have had, and under it is what is left. Tap the circles for your targets, your calorie floor and where the day will land.' },
+    { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a line here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
+    { tab: 'food', go: ['[data-food-fold="steps"]'], target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
+    { tab: 'food', target: '[data-food-plan]', title: 'Your meals', text: 'The line runs down your day: green where you have eaten, then the next meal, then the rest. Each is sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
+    { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'This bar stays in reach. Add food opens your usual foods, search, restaurant orders and ideas for what to eat. The mic is a chat for weighing food out loud. Beside it are the camera and the barcode scanner.' },
+    { tab: 'food', go: ['[data-food-fold="micros"]'], target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Vitamins, minerals and other micronutrients from what you logged. The ones you are lowest on show first.' },
   ] },
   { id: 'meals', title: 'Meal tree', about: 'How the day\'s meals are planned and sized', steps: [
     { tab: 'food', title: 'What the meal tree is', text: 'The meal plan on Food is a tree. It lays out the rest of today\'s meals and sizes each one so the day lands inside your calories and macros. Eat something different and the meals still to come re-size to make up for it.' },
-    { tab: 'food', target: '[data-meal-budget]', title: 'Where the day lands', text: 'A bar each for calories, protein, carbs and fat. The green band is the allowed range, the white tick is the aim, and grey is where the tree takes you by the end of the day. The line under the bars says if you are on track.' },
-    { tab: 'food', target: '[data-meal-mains]', title: 'Narrow it down', text: 'Pick a protein to see only meals built on it. In my kitchen shows meals you can make from your pantry, allowing one missing item. It needs a pantry first, which a scanned receipt in Spend fills.' },
-    { tab: 'food', target: '[data-tour="meal-next"]', title: 'Down the line', text: 'Meals run top to bottom. Eaten ones are ticked. The one marked Next is open, and beside its name is what it aims for. Later meals show their planned pick. Tap one to open it early.', miss: 'Every meal for this day is already ticked, so none is marked Next.' },
-    { tab: 'food', target: '[data-meal-log]', title: 'I ate this', text: 'Logs the meal to the food log further down and ticks it off. The meals still to come then re-size around what you have eaten. Undo on a ticked meal takes its food back out.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', go: ['[data-tour="food-totals"]'], target: '[data-meal-budget]', title: 'Where the day lands', text: 'Tap the circles to see this. A bar each for calories, protein, carbs and fat. The green band is the allowed range, the white tick is the aim, and grey is where the planned meals take you.' },
+    { tab: 'food', go: ['[data-food-fold="filters"]'], target: '[data-meal-mains]', title: 'Narrow it down', text: 'Pick a protein to see only meals built on it. In my kitchen shows meals you can make from your pantry, allowing one missing item. It needs a pantry first, which a scanned receipt in Spend fills.' },
+    { tab: 'food', target: '[data-tour="meal-next"]', title: 'Down the line', text: 'Meals run top to bottom. Eaten ones are ticked, and tapping one shows its macros and Undo. The next meal is the card. Tap the card to see its amounts, or tap a later meal to open it early.', miss: 'Every meal for this day is already ticked, so no card is open.' },
+    { tab: 'food', target: '[data-meal-log]', title: 'I ate this', text: 'Logs the meal and ticks it off. The meals still to come then re-size around what you have eaten. To take it back, tap the ticked meal, then Undo.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Food logged elsewhere', text: 'Food you log with Add food counts too. If it is about the size of a meal you have not eaten yet, it stands in for that meal and ticks it. If it picked the wrong meal, tap Not this meal on it.' },
     { tab: 'food', target: '[data-meal-snack-add]', title: 'Add a snack', text: 'Adds one more snack to the day, up to four extra. The other meals shrink to make room for it.', miss: 'All four extra snacks are already added for this day.' },
-    { tab: 'food', target: '[data-tour="meal-stall"]', title: 'Stall rule', text: 'Adds 150 calories of carbs to every kind of day. The note under it reads your weigh-ins from the last 14 days and says when it is worth turning on or off.' },
+    { tab: 'food', go: ['[data-food-fold="filters"]'], target: '[data-tour="meal-stall"]', title: 'Stall rule', text: 'Adds 150 calories of carbs to every kind of day. The note under it reads your weigh-ins from the last 14 days and says when it is worth turning on or off.' },
   ] },
   { id: 'meal', title: 'Inside a meal', about: 'Swaps, add-ons and eating something else', steps: [
-    { tab: 'food', target: '[data-meal-title]', title: 'The suggestion', text: 'The meal it suggests for now. Under the name: how long it takes and, once you have a pantry, how many of its ingredients are likely in your kitchen and what it would use up. The star saves it as a favourite.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
-    { tab: 'food', target: '[data-meal-tabs]', title: 'Amounts and Recipe', text: 'Amounts lists each food with how much to use, already sized for this meal. Recipe has the steps to cook it. Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
-    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-item]', title: 'Swap a food', text: 'Tap a food to swap it. Each choice shows its tier (Tier 1 is the closest match) and how the meal changes. The other amounts re-size themselves. The small eye under a food shows how much that is without a scale.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
-    { tab: 'food', go: ['[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
-    { tab: 'food', target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Another idea: the next suggestion. All recipes: every option, by type of dish. Ate other: type, photograph, search, scan or enter what you had, and it counts as this meal. Skip this meal ticks it off and moves its share to the meals left.', miss: 'No meal is open: every meal is ticked, or Ate other is showing. Tap Undo on a ticked meal to bring one back.' },
+    { tab: 'food', go: ['[data-meal-open]'], target: '[data-meal-title]', title: 'The suggestion', text: 'The meal it suggests for now. Under the name: how long it takes and, once you have a pantry, how many of its ingredients are likely in your kitchen and what it would use up. The star saves it as a favourite.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
+    { tab: 'food', go: ['[data-meal-open]'], target: '[data-meal-tabs]', title: 'Amounts and Recipe', text: 'Amounts lists each food with how much to use, already sized for this meal. Recipe has the steps to cook it. Spices, herbs, garlic, lemon, soy sauce and hot sauce are not counted.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
+    { tab: 'food', go: ['[data-meal-open]', '[data-meal-tab="amounts"]'], target: '[data-meal-item]', title: 'Swap a food', text: 'Tap a food to swap it. Each choice shows its tier (Tier 1 is the closest match) and how the meal changes. The other amounts re-size themselves. The small eye under a food shows how much that is without a scale.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
+    { tab: 'food', go: ['[data-meal-open]', '[data-meal-tab="amounts"]'], target: '[data-meal-add-open]', title: 'Add to this recipe', text: 'Add an ingredient of your own, such as cheese or a sauce. It keeps the amount you give and stays on this recipe until you remove it. The other amounts re-size around it.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
+    { tab: 'food', target: '[data-meal-swap-open]', title: 'Swap the meal', text: 'Shows three random meals you can have now, from your kitchen list or cooked batches. Tap one to preview it: the faded circles show where your day would end. Nothing changes until you tap Use.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
+    { tab: 'food', go: ['[data-meal-open]'], target: '[data-tour="meal-acts"]', title: 'Not this one', text: 'Skip moves this meal\'s share to the meals left. Just below, I ate something else lets you type, photograph, search or scan what you had, and All recipes lists every option.', miss: 'No meal is open right now. Tap a ticked meal, then Undo, to bring one back.' },
   ] },
   { id: 'progress', title: 'Progress', about: 'How you are doing, then the detail', steps: [
     { tab: 'progress', go: ['[data-prog-tab="overview"]'], target: '[data-tour="prog-tabs"]', title: 'Four views', text: 'Overview is the answer at a glance. Weight, Scans and Photos hold the detail and are where each thing gets logged.' },
@@ -30849,10 +30849,17 @@ function mealLibOption(recipe, conv, ix) {
   return { ...base, parts, rest: rest.cal >= per.cal * MEAL_LIB_FIT.restShare && rest.cal >= MEAL_LIB_FIT.restKcal ? rest : null };
 }
 // { slot: [built-in recipes, builds, then Library recipes] }
-function mealAllOptions(libOptions) {
+function mealAllOptions(libOptions, prepOptions) {
   const out = {};
-  for (const s of MEAL_SLOTS) out[s] = [...MEAL_OPTIONS[s], ...(libOptions || []).filter((o) => o && o.slots.includes(s))];
+  for (const s of MEAL_SLOTS) out[s] = [...MEAL_OPTIONS[s], ...(libOptions || []).filter((o) => o && o.slots.includes(s)), ...(prepOptions || []).filter(Boolean)];
   return out;
+}
+// A cooked batch with servings left, as an option for any meal. Only the number of servings moves.
+function mealPrepOption(m) {
+  const num = (v) => parseFloat(v) || 0;
+  if (!m?.id || m.mode !== 'prepped' || m.status === 'archived' || !(num(m.servingsRemaining) > 0) || !(num(m.cal) > 0)) return null;
+  return { id: `prep:${m.id}`, prep: true, fixed: true, why: 'prep', label: m.name || 'Prepped meal', effort: 'min', mins: null, type: 'other', parts: [], how: [], slots: MEAL_SLOTS,
+    left: num(m.servingsRemaining), cooked: m.cookDate || null, per: { cal: num(m.cal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat) } };
 }
 // The folders for a list of sized options: [{ id, label, options }], empty ones left out.
 function mealFolders(options) {
@@ -31268,7 +31275,8 @@ function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, va
       let z;
       if (o.fixed) {
         // A set recipe is kept whole: only the number of servings moves, in half steps.
-        const n = Math.min(3, Math.max(0.5, Math.round((Math.max(0, want.kcal) / o.per.cal) * 2) / 2));
+        const most = o.prep ? Math.min(3, Math.max(0.5, Math.floor(o.left * 2) / 2)) : 3;
+        const n = Math.min(most, Math.max(0.5, Math.round((Math.max(0, want.kcal) / o.per.cal) * 2) / 2));
         const extras = [{ food: o.label, servings: n, per: o.per, from: 'saved', whole: true }, ...mine];
         z = { id: o.id, label: o.label, baseLabel: o.label, effort: o.effort, mins: o.mins, swaps: null, variantLabel: null, items: [], extras, want, macros: mealMixedMacros(extras, ix) };
       } else {
@@ -31278,10 +31286,52 @@ function mealBuildTree({ tree, targets, dayType, stall, eaten, doneSlots, ix, va
         z = mealSizeOption(mealApplyVariant(o, variantOf?.[`${s}:${o.id}`], ix, swapIx), net, ix);
         z.want = net; z.extras = extras; if (em) z.macros = mealAdd(z.macros, em);
       }
-      z.build = !!o.build; z.lib = !!o.lib; z.fixed = !!o.fixed; z.type = o.type || 'other'; z.fits = mealFitsWant(z.macros, want); return z;
+      z.build = !!o.build; z.lib = !!o.lib; z.fixed = !!o.fixed; if (o.prep) { z.prep = true; z.left = o.left; z.cooked = o.cooked; } z.type = o.type || 'other'; z.fits = mealFitsWant(z.macros, want); return z;
     }) };
   }
   return { target, remaining, open, slots };
+}
+// The tree with some meals already chosen: each chosen meal keeps its own size and the
+// other open meals are sized around it, so the day still lands on target.
+// chosen: [[slot, option id], ...] in the order they were picked.
+function mealBuildAround(args, chosen) {
+  let t = mealBuildTree(args);
+  const { target, remaining, open } = t; const keep = {};
+  let eaten = args.eaten, doneSlots = args.doneSlots;
+  for (const [slot, id] of chosen || []) {
+    const node = t.slots[slot]; const o = node?.options.find((x) => x.id === id);
+    if (!o) continue;
+    keep[slot] = node; eaten = mealAdd(eaten, o.macros); doneSlots = [...doneSlots, slot];
+    t = mealBuildTree({ ...args, eaten, doneSlots });
+  }
+  return { target, remaining, open, slots: { ...t.slots, ...keep } };
+}
+// Meals you could have right now: cooked batches of about the right size, and recipes with nothing missing.
+const MEAL_NOW = { deal: 3, prepLow: 0.4, prepHigh: 1.35 };
+function mealNowList(node, have, skipId) {
+  const kcal = node?.want?.kcal || 0;
+  return (node?.options || []).filter((o) => o.id !== skipId && (o.prep
+    ? kcal > 0 && o.macros.kcal >= kcal * MEAL_NOW.prepLow && o.macros.kcal <= kcal * MEAL_NOW.prepHigh
+    : !o.fixed && o.fits && o.items.length > 0 && Object.keys(have || {}).length > 0 && !mealMissing(o.items, have).length));
+}
+// Three at random, not repeating until every one has been shown. A cooked batch goes in first while there is one not shown yet.
+function mealDeal(list, prev, rand = Math.random) {
+  const mix = (l) => { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const seen = prev?.seen || [], last = prev?.ids || [];
+  const fresh = list.filter((o) => !seen.includes(o.id));
+  const prep = mix(fresh.filter((o) => o.prep)).slice(0, 1);
+  const ids = [...prep, ...mix(fresh.filter((o) => !prep.includes(o)))].slice(0, MEAL_NOW.deal).map((o) => o.id);
+  const short = ids.length < MEAL_NOW.deal;
+  if (short) {
+    const rest = list.filter((o) => !ids.includes(o.id));
+    ids.push(...[...mix(rest.filter((o) => !last.includes(o.id))), ...mix(rest.filter((o) => last.includes(o.id)))].slice(0, MEAL_NOW.deal - ids.length).map((o) => o.id));
+  }
+  return { ids, seen: short ? ids : [...seen, ...ids] };
+}
+// Where the day ends against its target: "6 under", "4g over", "on target".
+function mealLandText(end, target, unit = '') {
+  const d = Math.round(end) - Math.round(target);
+  return d === 0 ? 'on target' : `${Math.abs(d).toLocaleString('en-US')}${unit} ${d < 0 ? 'under' : 'over'}`;
 }
 // A random combination for a build: one food per slot, kept only if every
 // food survives sizing and the meal lands within the swap limits of the
@@ -31689,7 +31739,7 @@ async function mealConvertRecipe(recipe) {
   await storage.set(`mealtree:lib:${recipe.id}`, conv);
   return conv;
 }
-const MEAL_LIB_WHY = { new: 'Not converted yet, so it is kept whole.', set: 'Kept whole: changing one ingredient would not work for this dish.', mismatch: 'Kept whole: its ingredients did not add up to its macros when matched to your food table.' };
+const MEAL_LIB_WHY = { prep: 'Already cooked, so only the number of servings changes.', new: 'Not converted yet, so it is kept whole.', set: 'Kept whole: changing one ingredient would not work for this dish.', mismatch: 'Kept whole: its ingredients did not add up to its macros when matched to your food table.' };
 const MEAL_PARSE_PROMPT = `You turn a description of what someone ate into a list of foods with amounts.
 There are two lists of known foods. Copy names from them exactly, character for character.
 Rules, in order:
@@ -31778,7 +31828,42 @@ function MealBar({ label, unit, eaten, projected, range }) {
   );
 }
 
-function MealTreeView({ day, activeDate }) {
+// Three buttons' worth of room above the tab bar, always under your thumb.
+function FoodDock({ children }) {
+  return (
+    <>
+    <div aria-hidden="true" className="fixed inset-x-0 bottom-0 z-20 bg-stone-950 pointer-events-none" style={{ height: 'calc(max(10px, env(safe-area-inset-bottom, 0px)) + 112px)', maskImage: 'linear-gradient(to top, #000 80%, transparent)', WebkitMaskImage: 'linear-gradient(to top, #000 80%, transparent)' }} />
+    <div className="fixed left-0 right-0 z-20 px-3 pointer-events-none" style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom, 0px)) + 70px)' }} data-food-dock>
+      <div className="glass pointer-events-auto max-w-md mx-auto rounded-[22px] p-1.5 flex gap-1.5">{children}</div>
+    </div>
+    </>
+  );
+}
+// One line that opens to show the rest. The content stays loaded when keep is set.
+function FoodFold({ id, icon: Icon, title, value, keep, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border-b border-stone-800">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} data-food-fold={id} className="w-full min-h-[52px] flex items-center gap-3 text-left">
+        <Icon size={18} strokeWidth={1.75} className="text-stone-400 shrink-0" />
+        <span className="text-[15px] text-stone-100 shrink-0">{title}</span>
+        <span className="flex-1 min-w-0 truncate text-right text-[13px] text-stone-400 tabular">{value}</span>
+        <ChevronDown size={16} className={`text-stone-500 shrink-0 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {(open || keep) && <div className={open ? 'pt-1 pb-4' : 'hidden'}>{children}</div>}
+    </div>
+  );
+}
+const mealShort = (slot) => (MEAL_SLOT_LABELS[slot] || '').split(' / ')[0];
+// Servings of a cooked batch used (or given back, when n is negative).
+async function mealPrepUse(id, n) {
+  const m = await storage.get(`meal:${id}`); if (!m) return;
+  const left = Math.max(0, +((parseFloat(m.servingsRemaining) || 0) - n).toFixed(2));
+  const { archivedAt, ...restOf } = m;
+  await storage.set(`meal:${id}`, { ...restOf, servingsRemaining: left, status: left > 0 ? 'active' : 'archived', ...(left > 0 ? {} : { archivedAt: Date.now() }) });
+}
+
+function MealTreeView({ day, activeDate, details }) {
   useSchedule();
   const prefs = usePrefs();
   const date = activeDate || today();
@@ -31788,7 +31873,10 @@ function MealTreeView({ day, activeDate }) {
   const [stall, setStall] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [openSlot, setOpenSlot] = useState(null);
-  const [pick, setPick] = useState({});      // slot -> recipe id
+  const [detail, setDetail] = useState(false);  // the open meal shows its amounts
+  const [swapOpen, setSwapOpen] = useState(null); // { slot, ids, seen } while three other meals are on offer
+  const [trying, setTrying] = useState(null);   // { slot, id, swaps, label } a meal being previewed, nothing saved yet
+  const [preps, setPreps] = useState([]);       // cooked batches with servings left
   const [effort, setEffort] = useState({});  // slot -> min | mid | max
   const [variantOf, setVariantOf] = useState({}); // `${slot}:${recipeId}` -> { from: to } Tier 1 swaps
   const [browse, setBrowse] = useState(null);   // slot whose recipe list is open
@@ -31829,11 +31917,14 @@ function MealTreeView({ day, activeDate }) {
   const baseTreeTargets = usingGoals ? goalTargets : MEAL_TARGETS;
   const [flow, setFlow] = useState(0);       // bumps on every log so the tree re-animates
   const nodeRefs = useRef({});
+  const loadPreps = async () => { const out = []; for (const k of await storage.list('meal:')) { const m = await storage.get(k); if (mealPrepOption(m)) out.push(m); } setPreps(out); };
+  useEffect(() => { loadPreps().catch(() => {}); setSwapOpen(null); setTrying(null); setDetail(false); setOpenSlot(null); }, [date]);
   useEffect(() => {
     const h = async (e) => {
       const k = e.detail;
       if (k === `nutrition:${date}`) { const v = await storage.get(k); setEntries(Array.isArray(v) ? v : []); }
       else if (k === `mealtree:${date}`) { const v = await storage.get(k); if (v && typeof v === 'object') setMt({ done: {}, ...v }); }
+      else if (k.startsWith('meal:')) loadPreps();
       else if (k === `steps:${date}` || k === 'steps:settings' || k === 'cycle:anchor' || k === 'schedule:active' || k.startsWith('schedule:saved:')) setStepsRev((v) => v + 1);
     };
     window.addEventListener('sft:write', h);
@@ -31883,7 +31974,12 @@ function MealTreeView({ day, activeDate }) {
   const slotList = mealSlotList(mt.extraSnacks ?? prefs.extraSnacks);
   const doneSlots = slotList.filter((s) => mt.done?.[s]);
   // Built-in recipes and builds, plus every Library recipe that has macros.
-  const allOptions = useMemo(() => mealAllOptions(lib.recipes.map((r) => mealLibOption(r, lib.conv[r.id], MEAL_IX))), [lib]);
+  const allOptions = useMemo(() => mealAllOptions(lib.recipes.map((r) => mealLibOption(r, lib.conv[r.id], MEAL_IX)), preps.map(mealPrepOption)), [lib, preps]);
+  // Meals you picked instead of the suggestion. The rest of the day is sized around them.
+  const chosen = Object.entries(mt.chosen || {}).filter(([sl, c]) => c?.id && slotList.includes(sl) && !mt.done?.[sl]).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+  const chosenKey = JSON.stringify(chosen);
+  const allVariant = useMemo(() => ({ ...Object.fromEntries(chosen.filter(([, c]) => c.swaps).map(([sl, c]) => [`${sl}:${c.id}`, c.swaps])), ...variantOf }), [chosenKey, variantOf]);
+  const around = (list, variants) => mealBuildAround({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf: variants, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList, sizes: mt.sizes }, list.map(([sl, c]) => [sl, c.id]));
   const libPending = lib.recipes.filter((r) => !lib.conv[r.id]);
   const convertLibrary = async () => {
     const todo = libPending; let failed = 0; const conv = { ...lib.conv };
@@ -31896,21 +31992,21 @@ function MealTreeView({ day, activeDate }) {
     setLibBusy(failed ? { done: todo.length, total: todo.length, failed, finished: true } : null);
   };
   const plainTree = useMemo(
-    () => mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList, sizes: mt.sizes }),
-    [dayType, stall, eaten, doneSlots.join(','), variantOf, targets, extras, allOptions, slotList.length, JSON.stringify(mt.sizes || {})],
+    () => around(chosen, allVariant),
+    [dayType, stall, eaten, doneSlots.join(','), allVariant, chosenKey, targets, extras, allOptions, slotList.length, JSON.stringify(mt.sizes || {})],
   );
   // "Only meals with ground beef": meals that can take it get their protein swapped for it.
   const autoVariant = useMemo(
-    () => (mainF ? mealMainVariants(plainTree, allOptions, mainF, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, variantOf) : null),
-    [plainTree, mainF, allOptions, variantOf],
+    () => (mainF ? mealMainVariants(plainTree, allOptions, mainF, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, allVariant) : null),
+    [plainTree, mainF, allOptions, allVariant],
   );
   // How many open meals each protein could give, counting the ones a swap would turn into it.
   const mainCounts = useMemo(() => MEAL_MAINS.map(([id, label]) => {
-    const auto = mealMainVariants(plainTree, allOptions, id, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, variantOf);
+    const auto = mealMainVariants(plainTree, allOptions, id, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, allVariant);
     let n = 0;
     for (const sl of plainTree.open) for (const o of plainTree.slots[sl].options) if (mealOptionMains(o.items).includes(id) || auto[`${sl}:${o.id}`]) n++;
     return { id, label, n };
-  }), [plainTree, allOptions, variantOf]);
+  }), [plainTree, allOptions, allVariant]);
   // What is in the kitchen and has not expired, by table food.
   const have = useMemo(() => {
     const out = {}; const ix = mealPantryIndex(pantry);
@@ -31920,24 +32016,18 @@ function MealTreeView({ day, activeDate }) {
   const haveCount = Object.keys(have).length;
   // "In my kitchen": ingredients you do not have are swapped for ones you do, on top of any protein swap.
   const kitchenVariant = useMemo(
-    () => (kitchenF && haveCount ? mealKitchenVariants(plainTree, allOptions, have, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, { ...(autoVariant || {}), ...variantOf }) : null),
-    [plainTree, kitchenF, have, allOptions, variantOf, autoVariant],
+    () => (kitchenF && haveCount ? mealKitchenVariants(plainTree, allOptions, have, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, { ...(autoVariant || {}), ...allVariant }) : null),
+    [plainTree, kitchenF, have, allOptions, allVariant, autoVariant],
   );
   // Every swap in force: the protein filter's, then yours, then the kitchen's (which keep yours and add to them).
-  const effVariant = useMemo(() => ({ ...(autoVariant || {}), ...variantOf, ...(kitchenVariant || {}) }), [autoVariant, variantOf, kitchenVariant]);
+  const effVariant = useMemo(() => ({ ...(autoVariant || {}), ...allVariant, ...(kitchenVariant || {}) }), [autoVariant, allVariant, kitchenVariant]);
   const tree = useMemo(
     () => ((autoVariant && Object.keys(autoVariant).length) || (kitchenVariant && Object.keys(kitchenVariant).length)
-      ? mealBuildTree({ tree: MEAL_TREE_1, targets, dayType, stall, eaten, doneSlots, ix: MEAL_IX, variantOf: effVariant, swapIx: MEAL_SWAP_IX, extrasOf: extras, optionsOf: allOptions, slotList, sizes: mt.sizes })
+      ? around(chosen, effVariant)
       : plainTree),
     [plainTree, effVariant],
   );
   const current = openSlot && tree.open.includes(openSlot) ? openSlot : tree.open[0] || null;
-  const treeNowKey = JSON.stringify([date, current, slotList, mt.done, tree.open.map((s) => tree.slots[s].want)]);
-  useEffect(() => {
-    if (!loaded) return;
-    treeNowSet({ date, next: current, slots: slotList, done: mt.done || {}, open: tree.open, wants: Object.fromEntries(tree.open.map((s) => [s, tree.slots[s].want])) });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [treeNowKey, loaded]);
   // Meals 1 to 4 show one effort level at a time; the last snack shows everything.
   const effortOf = (slot) => (MEAL_EFFORT_SLOTS.includes(slot) ? effort[slot] || 'mid' : null);
   // The pantry item behind each table food, and how many of each recipe's foods are in the kitchen.
@@ -31960,8 +32050,8 @@ function MealTreeView({ day, activeDate }) {
     return out;
   }, [stock]);
   const urgencyOf = (slot, o) => mealUrgency(allOptions[mealSlotBase(slot)].find((x) => x.id === o.id), o.swaps, urgent);
-  const optsFor = (slot) => {
-    const all = tree.slots[slot].options; const e = effortOf(slot);
+  const optsIn = (t, slot) => {
+    const all = t.slots[slot].options.filter((o) => !o.prep); const e = effortOf(slot);
     const byEffort = e ? all.filter((o) => o.effort === e) : all;
     const list = byEffort.length ? byEffort : all;
     // On your own goals a recipe that cannot be sized to the meal's share is left out.
@@ -31974,7 +32064,10 @@ function MealTreeView({ day, activeDate }) {
     const push = {}; for (const o of shown) push[o.id] = urgencyOf(slot, o).score;
     return mealOrderOptions(shown, { favs, recent, coverage, urgent: push });
   };
-  const optFor = (slot) => { const list = optsFor(slot); return list.find((o) => o.id === pick[slot]) || list[0]; };
+  const optsFor = (slot) => optsIn(tree, slot);
+  // The meal showing for a slot: the one you chose, else the first suggestion.
+  const optIn = (t, slot, id = mt.chosen?.[slot]?.id, keep = mt.keep?.[slot]) => (id && t.slots[slot].options.find((o) => o.id === id)) || (() => { const l = optsIn(t, slot); return l.find((o) => o.id === keep) || l[0]; })();
+  const optFor = (slot) => optIn(tree, slot);
   const itemsFor = (slot) => {
     const o = optFor(slot); return o.extras?.length ? [...o.items, ...o.extras] : o.items;
   };
@@ -31983,7 +32076,28 @@ function MealTreeView({ day, activeDate }) {
     let t = { ...eaten };
     for (const s of tree.open) t = mealAdd(t, mealMixedMacros(itemsFor(s), MEAL_IX));
     return t;
-  }, [tree, eaten, pick, effort, favs, recent, coverage, usingGoals, urgent, mainF, kitchenF, have]);
+  }, [tree, eaten, chosenKey, effort, favs, recent, coverage, usingGoals, urgent, mainF, kitchenF, have]);
+  // Trying a meal: the day rebuilt as if you had it, without saving anything.
+  const tried = trying && tree.open.includes(trying.slot) ? trying : null;
+  const tryTree = useMemo(() => (tried ? around([...chosen.filter(([sl]) => sl !== tried.slot), [tried.slot, { id: tried.id }]], { ...effVariant, [`${tried.slot}:${tried.id}`]: tried.swaps || undefined }) : null), [tried, tree]);
+  const tryOpt = (slot) => (slot === tried.slot ? optIn(tryTree, slot, tried.id) : optIn(tryTree, slot, mt.chosen?.[slot]?.id, optFor(slot)?.id));
+  const tryEnd = tryTree ? tree.open.reduce((t, sl) => mealAdd(t, tryOpt(sl).macros), { ...eaten }) : null;
+  // What you could have for a meal right now, from your kitchen and cooked batches.
+  const swapSlot = swapOpen && tree.open.includes(swapOpen.slot) ? swapOpen.slot : null;
+  const nowFor = (slot) => {
+    const others = chosen.filter(([sl]) => sl !== slot); const base = around(others, effVariant);
+    const kv = mealKitchenVariants({ slots: { [slot]: base.slots[slot] } }, allOptions, have, MEAL_IX, MEAL_SWAP_IX, MEAL_FOODS, effVariant);
+    const t = Object.keys(kv).length ? around(others, { ...effVariant, ...kv }) : base;
+    return mealNowList(t.slots[slot], have, optFor(slot).id);
+  };
+  const nowList = useMemo(() => (swapSlot ? nowFor(swapSlot) : []), [swapSlot, tree, have]);
+  const focus = !!(swapSlot || tried || detail) && tree.open.length > 0;
+  const treeNowKey = JSON.stringify([date, current, slotList, mt.done, tree.open.map((s) => tree.slots[s].want), focus, tried?.label, tryEnd]);
+  useEffect(() => {
+    if (!loaded) return;
+    treeNowSet({ date, next: current, slots: slotList, done: mt.done || {}, open: tree.open, wants: Object.fromEntries(tree.open.map((s) => [s, tree.slots[s].want])), focus, trying: tried ? { label: tried.label, end: tryEnd } : null });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeNowKey, loaded]);
   // Money: what is logged today (any entry that carries a cost) and what the rest of the tree adds.
   const spent = entries.reduce((t, e) => t + (typeof e.cost === 'number' && e.cost > 0 ? e.cost : 0), 0);
   const toCome = (() => {
@@ -31997,16 +32111,16 @@ function MealTreeView({ day, activeDate }) {
   const saveMt = async (next) => { setMt(next); await storage.set(`mealtree:${date}`, next); };
   const saveSettings = async (patch) => { const cur = (await storage.get('mealtree:settings')) || {}; await storage.set('mealtree:settings', { ...cur, ...patch }); };
   const chooseMain = (id) => {
-    setMainF(id); setPick({}); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
+    setMainF(id); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
     saveSettings({ main: id });
   };
   const chooseKitchen = (on) => {
-    setKitchenF(on); setPick({}); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
+    setKitchenF(on); setSwapFor(null); setFree(null); setHowOpen(false); setFlow((f) => f + 1);
     saveSettings({ kitchen: on });
   };
   const chooseEffort = (slot, id) => {
     const next = { ...effort, [slot]: id };
-    setEffort(next); setPick({ ...pick, [slot]: undefined }); setSwapFor(null); setFree(null); setHowOpen(false);
+    setEffort(next); setSwapFor(null); setFree(null); setHowOpen(false);
     saveSettings({ effort: next });
   };
   // One swap per original ingredient; to = null puts the original back.
@@ -32017,10 +32131,29 @@ function MealTreeView({ day, activeDate }) {
     setVariantOf({ ...variantOf, [key]: Object.keys(cur).length ? cur : undefined });
     setSwapFor(null);
   };
-  const nextIdea = (slot) => {
-    const list = optsFor(slot); const i = list.findIndex((o) => o.id === optFor(slot).id);
-    setPick({ ...pick, [slot]: list[(i + 1) % list.length].id }); setSwapFor(null); setHowOpen(false);
+  // Bring the meal you are working on up under the circles, so the bars don't cover it.
+  const showNode = (slot) => setTimeout(() => {
+    const el = nodeRefs.current[slot], top = document.querySelector('[data-food-top]'); if (!el || !top) return;
+    const y = el.getBoundingClientRect().top - (62 + top.offsetHeight + 14);
+    if (y > 0) window.scrollBy({ top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, 80);
+  useEffect(() => { // the recipe list opens under the meal, so bring it up
+    if (!browse) return undefined;
+    const t = setTimeout(() => { const el = document.querySelector('[data-meal-browser]'), top = document.querySelector('[data-food-top]'); if (el && top) window.scrollBy({ top: el.getBoundingClientRect().top - (62 + top.offsetHeight + 14), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 120);
+    return () => clearTimeout(t);
+  }, [browse]);
+  // Swap: three meals at random that you could have right now.
+  const openSwap = (slot) => { setDetail(false); setBrowse(null); setTrying(null); setSwapOpen({ slot, ...mealDeal(nowFor(slot), null) }); showNode(slot); };
+  const moreSwaps = () => setSwapOpen((sw) => ({ ...sw, ...mealDeal(nowList, sw) }));
+  const tryMeal = (slot, o) => { setSwapFor(null); setAdding(null); setHowOpen(false); setTrying({ slot, id: o.id, swaps: o.swaps || null, label: o.label }); showNode(slot); };
+  const useTried = async () => {
+    const { slot, id, swaps } = trying;
+    setVariantOf({ ...variantOf, [`${slot}:${id}`]: swaps || undefined });
+    const keep = Object.fromEntries(tree.open.filter((sl) => sl !== slot).map((sl) => [sl, optFor(sl)?.id]));
+    await saveMt({ ...mt, keep, chosen: { ...mt.chosen, [slot]: { id, ...(swaps ? { swaps } : {}), at: Date.now() } } });
+    setTrying(null); setSwapOpen(null); setBrowse(null); setDetail(false); setOpenSlot(slot);
   };
+  const openMeal = (slot) => { setOpenSlot(slot); setDetail(false); setSwapOpen(null); setTrying(null); setBrowse(null); setHowOpen(false); setSwapFor(null); };
   // One more snack for today, or take the last added one away again (only while it is not eaten).
   const setExtraSnacks = (n) => { saveMt({ ...mt, extraSnacks: Math.max(0, n || 0) }); setOpenSlot(null); setBrowse(null); setSwapFor(null); setFree(null); setFlow((f) => f + 1); };
   const chooseTargets = (src) => {
@@ -32039,11 +32172,12 @@ function MealTreeView({ day, activeDate }) {
   };
   const logItems = async (slot, label, items, recipeId) => {
     const base = Date.now();
+    const prep = String(recipeId || '').startsWith('prep:') ? preps.find((p) => `prep:${p.id}` === recipeId) : null;
     const added = items.map((it, i) => {
       const r1 = (v) => Math.round(v * 10) / 10;
       if (it.per) { // a food from outside the table, counted by the serving
-        const n = it.servings; const mi = it.micros ? scaleMicros(it.micros, n) : null;
-        return { id: base + i, name: n === 1 ? it.food : `${it.food} × ${r1(n)}`, food: it.food, servings: n, cal: r1(it.per.cal * n), protein: r1(it.per.protein * n), carbs: r1(it.per.carbs * n), fat: r1(it.per.fat * n), mealSlot: slot, source: 'mealtree', from: it.from, ...(mi ? { micros: mi } : {}) };
+        const n = it.servings; const batch = prep && it.whole ? prep : null; const from = it.micros || batch?.micros; const mi = from ? scaleMicros(from, n) : null;
+        return { id: base + i, name: n === 1 ? it.food : `${it.food} × ${r1(n)}`, food: it.food, servings: n, cal: r1(it.per.cal * n), protein: r1(it.per.protein * n), carbs: r1(it.per.carbs * n), fat: r1(it.per.fat * n), mealSlot: slot, source: 'mealtree', from: it.from, ...(mi ? { micros: mi } : {}), ...(batch ? { prepId: batch.id, ...(batch.costPerServing > 0 ? { cost: +(batch.costPerServing * n).toFixed(2) } : {}) } : {}) };
       }
       const m = mealMacros([it], MEAL_IX);
       const c = prices[it.food] ? Math.round(prices[it.food].perGram * it.grams * 100) / 100 : 0;
@@ -32053,16 +32187,17 @@ function MealTreeView({ day, activeDate }) {
     await storage.set(`nutrition:${date}`, next);
     setEntries(next);
     await saveMt({ ...mt, done: { ...mt.done, [slot]: { label, at: Date.now(), ...(recipeId ? { id: recipeId } : {}) } } });
+    for (const e of added) if (e.prepId) await mealPrepUse(e.prepId, e.servings);
     const maybe = []; for (const it of items) { const hit = stock[it.food]; if (hit && !maybe.some((x) => x.id === hit.id)) maybe.push({ id: hit.id, name: hit.name }); }
     setUsedUp(maybe);
-    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setFlow((f) => f + 1);
+    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setDetail(false); setSwapOpen(null); setTrying(null); setFlow((f) => f + 1);
     const nextSlot = slotList.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
   // Skip: the meal is ticked off with no food, so what it was aiming for moves to the meals still open.
   const skipSlot = async (slot) => {
     await saveMt({ ...mt, done: { ...mt.done, [slot]: { label: 'Skipped', at: Date.now(), skipped: true, from: 'skip' } } });
-    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setFlow((f) => f + 1);
+    setEdits({}); setSwapFor(null); setFree(null); setOpenSlot(null); setBrowse(null); setHowOpen(false); setCostOpen(null); setAdding(null); setDetail(false); setSwapOpen(null); setTrying(null); setFlow((f) => f + 1);
     const nextSlot = slotList.find((s) => s !== slot && !mt.done?.[s]);
     setTimeout(() => nodeRefs.current[nextSlot || slot]?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   };
@@ -32074,8 +32209,10 @@ function MealTreeView({ day, activeDate }) {
   const undoSlot = async (slot) => {
     // Food the tree logged is removed. Food logged in Fuel stays in the log and just stops counting as this meal.
     const next = entries.filter((e) => !(e.source === 'mealtree' && e.mealSlot === slot)).map((e) => { if (e.mealSlot !== slot) return e; const { mealSlot, ...restOf } = e; return restOf; });
+    const back = entries.filter((e) => e.prepId && e.source === 'mealtree' && e.mealSlot === slot);
     await storage.set(`nutrition:${date}`, next);
     setEntries(next);
+    for (const e of back) await mealPrepUse(e.prepId, -e.servings);
     const done = { ...mt.done }; delete done[slot];
     await saveMt({ ...mt, done });
     setFlow((f) => f + 1);
@@ -32156,10 +32293,7 @@ function MealTreeView({ day, activeDate }) {
   };
   const flagged = (name) => MEAL_IX[name]?.flagged;
 
-  return (
-    <div data-meal-tree>
-      {/* Only show meals built on one protein */}
-      {(() => {
+  const filters = (() => {
         const counts = mainCounts.filter((c) => c.n > 0 || c.id === mainF);
         const empty = mainF ? tree.open.filter((sl) => mealFilterByMain(tree.slots[sl].options, mainF).none) : [];
         const kitOn = kitchenF && haveCount > 0;
@@ -32194,8 +32328,12 @@ function MealTreeView({ day, activeDate }) {
             )}
           </div>
         );
-      })()}
-
+      })();
+  const nextUp = tree.open[0];
+  return (
+    <div data-meal-tree>
+      {details && (
+      <div data-meal-details>
       {stepsKcalTree !== 0 && <div className={`text-[11px] -mt-1 mb-3 ${stepsKcalTree > 0 ? 'text-emerald-300' : 'text-amber-300'}`} data-meal-steps>Includes {stepsKcalTree > 0 ? '+' : '−'}{Math.abs(stepsKcalTree)} kcal from today's steps, in carbs. Change it under Steps on Food.</div>}
       {mt.sizes && Object.keys(mt.sizes).some((k) => mt.sizes[k] !== 1) && <div className="text-[11px] -mt-1 mb-3 text-sky-300" data-meal-day-sizes>Your Day rules resized today: {Object.entries(mt.sizes).filter(([, f]) => f !== 1).map(([k, f]) => `${MEAL_SLOT_LABELS[k] || k} ${f > 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%`).join(', ')}. The day's total stays the same.</div>}
 
@@ -32209,10 +32347,10 @@ function MealTreeView({ day, activeDate }) {
           {tree.open.length === 0
             ? (onTrack ? 'Day done, inside every range.' : `Day done. ${MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${m} ${verdict[m]}`).join(', ')}.`)
             : onTrack
-              ? `Follow the tree and you land at ${mealFmt(projected.kcal)} kcal · ${mealFmt(projected.protein)} P · ${mealFmt(projected.carbs)} C · ${mealFmt(projected.fat)} F, inside every range.`
+              ? `Eat the meals below and you land at ${mealFmt(projected.kcal)} kcal · ${mealFmt(projected.protein)} P · ${mealFmt(projected.carbs)} C · ${mealFmt(projected.fat)} F, inside every range.`
               : `As picked you land ${MEAL_MACROS.filter((m) => verdict[m] !== 'ok').map((m) => `${verdict[m]} on ${m}`).join(', ')}. The portions are already at their limits.`}
         </div>
-        <div className="text-[11px] text-stone-600">Green band = allowed range. White tick = aim. Grey = where the tree takes you.</div>
+        <div className="text-[11px] text-stone-500">Green band = allowed range. White tick = aim. Grey = where the meals below take you.</div>
         <div className="text-[11px] text-stone-400 pt-2 border-t border-stone-800" data-meal-daycost>
           {Object.keys(prices).length === 0
             ? <span className="text-stone-600">No food prices yet. Scan a receipt, or add prices in Settings → Ingredient Prices.</span>
@@ -32223,6 +32361,9 @@ function MealTreeView({ day, activeDate }) {
           {usingGoals ? 'Sized to your macros from Settings → Body Goals.' : <span className="text-amber-300">Set your macros in Settings → Body Goals; until then this uses a starter plan.</span>}
         </div>
       </div>
+
+      </div>
+      )}
 
       {usedUp.length > 0 && (
         <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 mb-4 mt-node" data-meal-usedup>
@@ -32240,29 +32381,42 @@ function MealTreeView({ day, activeDate }) {
       )}
 
       {/* The tree */}
-      <div className="relative pl-7" key={flow}>
-        <div className="absolute left-[9px] top-2 bottom-2 w-0.5 bg-stone-800 mt-spine" />
+      <div className="relative" key={flow}>
         {slotList.map((slot, i) => {
           const done = mt.done?.[slot];
           const isCurrent = slot === current;
+          const first = i === 0, last = i === slotList.length - 1;
+          const above = i > 0 && mt.done?.[slotList[i - 1]];
+          // The trunk: green behind you, grey ahead.
+          const line = (
+            <>
+              {!first && <div className={`absolute left-[9px] top-0 h-[14px] w-0.5 ${above ? 'bg-emerald-400' : 'mt-trunk'}`} />}
+              {!last && <div className={`absolute left-[9px] top-[14px] bottom-0 w-0.5 ${done ? 'bg-emerald-400' : 'mt-trunk'}`} />}
+            </>
+          );
           if (done) {
             const m = mealZero();
             for (const e of entries) if (e.mealSlot === slot) { m.kcal += parseFloat(e.cal) || 0; m.protein += parseFloat(e.protein) || 0; m.carbs += parseFloat(e.carbs) || 0; m.fat += parseFloat(e.fat) || 0; }
+            const open = openSlot === slot;
             return (
-              <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-4 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state="done">
-                <div className="absolute -left-7 top-0 bottom-[-16px] w-5 flex justify-center"><div className="w-0.5 h-full bg-amber-400" /></div>
-                {done.skipped
-                  ? <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-stone-600 flex items-center justify-center mt-dot-done"><X size={12} className="text-stone-950" strokeWidth={3} /></div>
-                  : <div className="absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full bg-amber-400 flex items-center justify-center mt-dot-done"><Check size={12} className="text-stone-950" strokeWidth={3} /></div>}
-                <div className="flex items-center justify-between" data-meal-skipped={done.skipped ? slot : undefined}>
-                  <div>
-                    <div className="text-sm text-stone-300">{MEAL_SLOT_LABELS[slot]} · <span className="text-stone-100">{done.label}</span></div>
-                    {done.skipped
-                      ? <div className="text-[11px] text-stone-500">Its share moved to the meals still to come.</div>
-                      : <div className="mono text-[11px] text-stone-500">{mealFmt(m.kcal)} kcal · {mealFmt(m.protein)} P · {mealFmt(m.carbs)} C · {mealFmt(m.fat)} F{done.from === 'fuel' ? ' · logged in Food' : ''}</div>}
-                  </div>
-                  <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="text-[11px] mono text-stone-500 underline underline-offset-2">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
+              <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative pl-8 pb-4" data-meal-node={slot} data-meal-state="done">
+                {line}
+                <div className={`absolute left-0 top-[5px] w-5 h-5 rounded-full flex items-center justify-center ${done.skipped ? 'bg-stone-600' : 'bg-emerald-400'}`}>
+                  {done.skipped ? <X size={12} className="text-stone-950" strokeWidth={3} /> : <Check size={13} className="text-stone-950" strokeWidth={3} />}
                 </div>
+                <button onClick={() => { const o = open ? null : slot; openMeal(o); }} aria-expanded={open} data-meal-done-open={slot} className="w-full text-left flex items-end justify-between gap-3" data-meal-skipped={done.skipped ? slot : undefined}>
+                  <span className="min-w-0">
+                    <span className="block text-[12px] text-stone-500">{MEAL_SLOT_LABELS[slot]}</span>
+                    <span className="block truncate text-[15px] text-stone-300">{done.label}</span>
+                  </span>
+                  <span className="shrink-0 text-[14px] text-stone-400 tabular">{done.skipped ? 'none' : mealFmt(m.kcal)}</span>
+                </button>
+                {open && (
+                  <div className="flex items-center justify-between gap-3 mt-1.5" data-meal-done-more>
+                    <span className="text-[13px] text-stone-400 leading-snug tabular">{done.skipped ? 'Its share moved to the meals still to come.' : `${mealFmt(m.protein)} P · ${mealFmt(m.carbs)} C · ${mealFmt(m.fat)} F${done.from === 'fuel' ? ' · from Add food' : ''}`}</span>
+                    <button onClick={() => undoSlot(slot)} data-meal-undo={slot} className="shrink-0 min-h-[36px] px-3 rounded-lg bg-stone-800 text-[13px] text-stone-200">{done.from === 'fuel' ? 'Not this meal' : 'Undo'}</button>
+                  </div>
+                )}
               </div>
             );
           }
@@ -32273,20 +32427,71 @@ function MealTreeView({ day, activeDate }) {
           const slotEffort = effortOf(slot);
           const items = itemsFor(slot);
           const im = mealMixedMacros(items, MEAL_IX);
+          const mealName = opt.extras?.some((x) => !x.rest && !x.whole) ? `${opt.label} + ${opt.extras.filter((x) => !x.rest && !x.whole).map((x) => (x.per ? x.food : mealShortName(x.food)).toLowerCase()).join(', ')}`.slice(0, 80) : opt.label;
           return (
-            <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative mb-5 mt-node" style={{ '--i': i }} data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
-              {isCurrent && doneSlots.length > 0 && <div className="absolute -left-[18px] -top-10 h-10"><div className="mt-flow bg-amber-400" /></div>}
-              <div className={`absolute -left-[26px] top-1 w-[18px] h-[18px] rounded-full border-2 ${isCurrent ? 'border-amber-400 bg-stone-950' : 'border-stone-700 bg-stone-950'}`} />
-              <button onClick={() => setOpenSlot(slot)} data-tour={isCurrent ? 'meal-next' : undefined} className="w-full text-left flex flex-wrap items-baseline justify-between gap-x-2">
-                <span className={`whitespace-nowrap text-base font-semibold ${isCurrent ? 'text-stone-100' : 'text-stone-400'}`}>{isCurrent ? `Next: ${MEAL_SLOT_LABELS[slot]}` : MEAL_SLOT_LABELS[slot]}</span>
-                <span className="mono text-[11px] text-stone-500">about {mealFmt(node.want.kcal)} kcal · {mealFmt(node.want.protein)} P · {mealFmt(node.want.carbs)} C · {mealFmt(node.want.fat)} F</span>
-              </button>
-              {!isCurrent ? (
-                <button onClick={() => setOpenSlot(slot)} className="mt-1 block w-full text-left text-[12px] text-stone-500">{opt.label}</button>
+            <div key={slot} ref={(el) => { nodeRefs.current[slot] = el; }} className="relative pl-8 pb-4" data-meal-node={slot} data-meal-state={isCurrent ? 'current' : 'later'}>
+              {line}
+              <div className={`absolute left-0 top-[5px] w-5 h-5 rounded-full border-2 bg-stone-950 ${isCurrent ? 'border-amber-400' : 'border-stone-600'}`} />
+              {!isCurrent ? (() => {
+                const t = tryTree ? tryOpt(slot) : null; const was = Math.round(opt.macros.kcal), now = t ? Math.round(t.macros.kcal) : was; const d = now - was;
+                return (
+                  <button onClick={() => { if (!tried) openMeal(slot); }} data-meal-later={slot} className="w-full text-left">
+                    <span className="flex items-end justify-between gap-3">
+                      <span className="min-w-0">
+                        <span className="block text-[12px] text-stone-500">{MEAL_SLOT_LABELS[slot]}</span>
+                        <span className="block truncate text-[15px] text-stone-300">{t ? t.label : opt.label}</span>
+                      </span>
+                      <span className="shrink-0 text-[14px] text-stone-400 tabular">{d !== 0 ? <><s className="text-stone-500">{mealFmt(was)}</s> <span className="text-amber-400 font-semibold" data-meal-now-kcal>{mealFmt(now)}</span></> : mealFmt(was)}</span>
+                    </span>
+                    {d !== 0 && <span className="block text-[12px] text-amber-400 tabular" data-meal-now-why>{d > 0 ? '+' : '−'}{Math.abs(d)}, {t.id !== opt.id ? 'a better fit now' : d > 0 ? 'more of it' : 'less of it'}</span>}
+                  </button>
+                );
+              })() : tried?.slot === slot ? (() => {
+                const t = tryOpt(slot);
+                return (
+                  <div className="bg-stone-900 border border-amber-400 rounded-2xl p-4 -mt-1" data-meal-trying={t.id}>
+                    <div className="text-[12px] text-amber-400">{MEAL_SLOT_LABELS[slot]} · trying this</div>
+                    <div className="text-[18px] font-semibold text-stone-50 leading-snug mt-0.5">{t.label}</div>
+                    <div className="text-[14px] text-stone-400 mt-1 tabular">{Math.round(t.macros.kcal) !== Math.round(im.kcal) && <><s className="text-stone-500">{mealFmt(im.kcal)}</s> </>}{mealFmt(t.macros.kcal)} cal · {mealFmt(t.macros.protein)} P · {mealFmt(t.macros.carbs)} C · {mealFmt(t.macros.fat)} F</div>
+                    {t.items.length > 0 && <div className="text-[13px] text-stone-400 mt-2 leading-snug">{t.items.map((it) => `${mealUnitText(it.food, it.grams) || `${mealRoundGrams(it.grams)} g ${mealShortName(it.food).toLowerCase()}`}`).join(', ')}</div>}
+                    {t.prep && <div className="text-[13px] text-stone-400 mt-2">{t.extras[0].servings} {t.extras[0].servings === 1 ? 'serving' : 'servings'} of the {t.left} you have left</div>}
+                  </div>
+                );
+              })() : swapSlot === slot ? (
+                <div className="bg-stone-900 border border-amber-400 rounded-2xl p-4 -mt-1" data-meal-now-panel>
+                  <div className="text-[12px] text-stone-400">{MEAL_SLOT_LABELS[slot]}{nowList.length > 0 && ' · you can make these now'}</div>
+                  {swapOpen.ids.map((id) => nowList.find((o) => o.id === id)).filter(Boolean).map((o) => {
+                    const age = o.cooked ? Math.round((new Date(`${date}T12:00`) - new Date(`${o.cooked}T12:00`)) / 864e5) : 0;
+                    return (
+                      <button key={o.id} onClick={() => tryMeal(slot, o)} data-meal-now={o.id} className="w-full mt-2 min-h-[64px] rounded-xl bg-stone-800 px-3 py-2.5 flex items-center gap-3 text-left">
+                        {o.prep ? <Refrigerator size={20} strokeWidth={1.75} className="text-amber-400 shrink-0" /> : <ChefHat size={20} strokeWidth={1.75} className="text-amber-400 shrink-0" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12px] text-stone-400">{o.prep ? `Meal prepped · ${o.left} left${age > 4 ? ` · cooked ${age} days ago` : ''}` : `In your kitchen${o.mins ? ` · ${o.mins} min` : ''}`}</span>
+                          <span className="block text-[15px] font-semibold text-stone-100 leading-snug">{o.label}</span>
+                          <span className="block text-[13px] text-stone-400 tabular">{mealFmt(o.macros.kcal)} cal · {mealFmt(o.macros.protein)} P</span>
+                        </span>
+                        <ChevronRight size={16} className="text-stone-500 shrink-0" />
+                      </button>
+                    );
+                  })}
+                  {nowList.length === 0 && (
+                    <div className="text-[14px] text-stone-300 leading-snug mt-2" data-meal-now-none>
+                      {haveCount + preps.length === 0
+                        ? "The app doesn't know what's in your kitchen yet. Scan a receipt in Spend or add food to your pantry, and meals you can make will show up here."
+                        : `Nothing in your kitchen list makes a ${mealShort(slot).toLowerCase()} that fits right now. The app matched ${haveCount} ${haveCount === 1 ? 'food' : 'foods'} in it, so add anything that's missing.`}
+                    </div>
+                  )}
+                  <div className="flex gap-2 mt-3">
+                    {nowList.length > MEAL_NOW.deal && <button onClick={moreSwaps} data-meal-now-more className="flex-1 min-h-[44px] rounded-xl bg-stone-800 text-[14px] text-stone-100 flex items-center justify-center gap-1.5"><Shuffle size={15} /> Show 3 more</button>}
+                    {nowList.length === 0 && <button onClick={() => { setSwapOpen(null); setDetail(true); setBrowse(slot); }} data-meal-now-all className="flex-1 min-h-[44px] rounded-xl bg-stone-800 text-[14px] text-stone-100">See all recipes</button>}
+                    <button onClick={() => skipSlot(slot)} data-meal-now-skip className="flex-1 min-h-[44px] rounded-xl bg-stone-800 text-[14px] text-stone-100">Skip {mealShort(slot).toLowerCase()}</button>
+                  </div>
+                  <button onClick={() => setSwapOpen(null)} data-meal-now-keep className="w-full min-h-[44px] -mb-2 mt-1 text-[14px] text-stone-400">Keep {opt.label}</button>
+                </div>
               ) : (
                 <>
                   {free ? (
-                    <div className="mt-2 bg-stone-900 border border-stone-800 rounded-xl p-3 mt-node" data-meal-free>
+                    <div className="bg-stone-900 border border-amber-400 rounded-2xl p-4 -mt-1" data-meal-free>
                       <div className="flex items-baseline justify-between mb-2">
                         <div className="text-sm font-semibold text-stone-100">What did you eat?</div>
                         <button onClick={() => setFree(null)} data-meal-free-close className="text-[11px] mono text-stone-500 underline underline-offset-2">Back to the suggestion</button>
@@ -32360,12 +32565,27 @@ function MealTreeView({ day, activeDate }) {
                       )}
                     </div>
                   ) : (
-                    <div className="mt-2 bg-stone-900 border border-amber-400/50 rounded-xl p-3 mt-node" key={`${opt.id}:${opt.variantLabel || ''}`} data-meal-detail={opt.id}>
+                    <div className="bg-stone-900 border border-amber-400 rounded-2xl p-4 -mt-1" key={`${opt.id}:${opt.variantLabel || ''}`} data-meal-detail={opt.id}>
+                      <button onClick={() => { if (!detail) showNode(slot); setDetail(!detail); setHowOpen(false); setBrowse(null); setSwapFor(null); }} aria-expanded={detail} data-meal-open data-tour="meal-next" className="w-full text-left flex items-start gap-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12px] text-amber-400">{MEAL_SLOT_LABELS[slot]}{slot === nextUp ? ' · next' : ''}</span>
+                          <span className="block text-[18px] font-semibold text-stone-50 leading-snug mt-0.5" data-meal-title>{opt.label}</span>
+                          <span className="block text-[14px] text-stone-400 mt-1 tabular">{mealFmt(im.kcal)} cal · {mealFmt(im.protein)} P{detail ? ` · ${mealFmt(im.carbs)} C · ${mealFmt(im.fat)} F` : ''}{opt.mins ? ` · ${opt.mins} min` : ''}</span>
+                        </span>
+                        <ChevronDown size={18} className={`text-stone-500 shrink-0 mt-4 ${detail ? 'rotate-180' : ''}`} />
+                      </button>
+                      {!detail ? (
+                        <div className="flex gap-2 mt-3">
+                          <button onClick={() => logItems(slot, mealName, items, opt.id)} data-meal-log className="flex-[1.5] min-h-[46px] rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold">I ate this</button>
+                          <button onClick={() => { setDetail(true); setHowOpen(true); showNode(slot); }} data-meal-recipe className="flex-1 min-h-[46px] rounded-xl bg-stone-800 text-[15px] text-stone-100">Recipe</button>
+                          <button onClick={() => openSwap(slot)} data-meal-swap-open className="flex-1 min-h-[46px] rounded-xl bg-stone-800 text-[15px] text-stone-100">Swap</button>
+                        </div>
+                      ) : (
+                      <div className="mt-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[15px] font-semibold text-stone-100 leading-snug" data-meal-title>{opt.label}</div>
                           <div className="mono text-[11px] text-stone-500 mt-0.5">
-                            {[recipe.build ? 'build your own' : null, recipe.lib ? 'from your Library' : null, recipe.fixed ? 'kept whole' : null, opt.mins ? `${opt.mins} min` : null, slotEffort ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
+                            {[recipe.build ? 'build your own' : null, recipe.lib ? 'from your Library' : null, recipe.prep ? `cooked${recipe.cooked ? ` ${fmtDateLong(recipe.cooked)}` : ' already'}` : recipe.fixed ? 'kept whole' : null, slotEffort && !recipe.prep ? MEAL_EFFORTS.find(([id]) => id === slotEffort)[1].toLowerCase() : null,
                               pantry.length && recipe.parts.length ? `${coverage[opt.id] || 0} of ${recipe.parts.length} likely in your kitchen` : null].filter(Boolean).join(' · ')}
                           </div>
                           {kitchenF && haveCount > 0 && !recipe.fixed && (() => {
@@ -32524,13 +32744,12 @@ function MealTreeView({ day, activeDate }) {
                           </div>
                         );
                       })()}
-                      <div className="mono text-[11px] text-stone-400 mt-2">{mealFmt(im.kcal)} kcal · {mealFmt(im.protein)} P · {mealFmt(im.carbs)} C · {mealFmt(im.fat)} F</div>
                       {(() => {
                         const c = mealCost(items, prices); const ck = `${slot}:${opt.id}`;
                         if (!Object.keys(prices).length) return null;
                         const how = { receipt: 'receipt', manual: 'your price', estimate: 'estimate' };
                         return (
-                          <div className="mt-1" data-meal-cost={c.priced ? c.total.toFixed(2) : ''}>
+                          <div className={`mt-1 ${recipe.prep ? 'hidden' : ''}`} data-meal-cost={c.priced ? c.total.toFixed(2) : ''}>
                             <button onClick={() => setCostOpen(costOpen === ck ? null : ck)} data-meal-cost-toggle className="mono text-[11px] text-stone-400 underline underline-offset-2 decoration-stone-700 text-left">
                               {c.priced ? `about ${fmtMoney(c.total)}${c.est ? ', part estimated' : ''}` : 'no price for these foods'}{c.priced > 0 && c.missing.length > 0 ? ` · ${c.missing.length} not priced` : ''}
                             </button>
@@ -32550,17 +32769,19 @@ function MealTreeView({ day, activeDate }) {
                           </div>
                         );
                       })()}
-                      <button onClick={() => logItems(slot, opt.extras?.length ? `${opt.label} + ${opt.extras.map((x) => (x.per ? x.food : mealShortName(x.food)).toLowerCase()).join(', ')}`.slice(0, 80) : opt.label, items, opt.id)} data-meal-log className="mt-3 w-full bg-amber-500 text-stone-950 text-[15px] font-semibold rounded-md py-3 flex items-center justify-center gap-2"><Check size={16} /> I ate this</button>
-                      {recipe.build && (
-                        <button onClick={() => shuffleBuild(slot, recipe, opt, opt.want || node.want)} data-meal-shuffle className="mt-2 w-full bg-stone-800 text-amber-300 text-[13px] font-semibold rounded-md py-2.5 flex items-center justify-center gap-2"><RefreshCw size={14} /> Shuffle the parts</button>
-                      )}
-                      <div className="grid grid-cols-3 gap-2 mt-2" data-tour="meal-acts">
-                        <button onClick={() => nextIdea(slot)} data-meal-next className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Another idea</button>
-                        <button onClick={() => setBrowse(browse === slot ? null : slot)} data-meal-browse className={`text-[12px] font-semibold rounded-md py-2 ${browse === slot ? 'bg-amber-400/15 text-amber-300' : 'bg-stone-800 text-stone-200'}`}>All recipes</button>
-                        <button onClick={() => { setFree({ slot, text: '' }); setBrowse(null); }} data-meal-free-open className="bg-stone-800 text-stone-200 text-[12px] font-semibold rounded-md py-2">Ate other</button>
+                      <div className="flex gap-2 mt-3" data-tour="meal-acts">
+                        <button onClick={() => logItems(slot, mealName, items, opt.id)} data-meal-log className="flex-[1.5] min-h-[46px] rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold">I ate this</button>
+                        <button onClick={() => openSwap(slot)} data-meal-swap-open className="flex-1 min-h-[46px] rounded-xl bg-stone-800 text-[15px] text-stone-100">Swap</button>
+                        <button onClick={() => skipSlot(slot)} data-meal-skip className="flex-1 min-h-[46px] rounded-xl bg-stone-800 text-[15px] text-stone-100">Skip</button>
                       </div>
-                      <button onClick={() => skipSlot(slot)} data-meal-skip className="mt-2 w-full text-[12px] text-stone-400 underline underline-offset-2 py-1">Skip this meal: move its share to the meals left</button>
-                      <div className="text-[11px] text-stone-600 mt-2">{recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
+                      <div className="flex flex-wrap gap-x-5 mt-1">
+                        <button onClick={() => { setFree({ slot, text: '' }); setBrowse(null); }} data-meal-free-open className="min-h-[40px] text-[13px] text-stone-300 underline underline-offset-4 decoration-stone-600">I ate something else</button>
+                        <button onClick={() => setBrowse(browse === slot ? null : slot)} aria-expanded={browse === slot} data-meal-browse className="min-h-[40px] text-[13px] text-stone-300 underline underline-offset-4 decoration-stone-600">All recipes</button>
+                        {recipe.build && <button onClick={() => shuffleBuild(slot, recipe, opt, opt.want || node.want)} data-meal-shuffle className="min-h-[40px] text-[13px] text-stone-300 underline underline-offset-4 decoration-stone-600">Shuffle the parts</button>}
+                      </div>
+                      <div className="text-[11px] text-stone-600 mt-2">{recipe.prep ? `Uses the servings you have left (${recipe.left}).` : recipe.fixed ? 'Only the number of servings changes with your targets.' : recipe.build ? 'Tap any part to change it, or shuffle. The amounts re-size themselves.' : 'Tap a food to swap it; the recipe re-sizes itself.'}</div>
+                      </div>
+                      )}
                     </div>
                   )}
                   {browse === slot && !free && (
@@ -32587,7 +32808,7 @@ function MealTreeView({ day, activeDate }) {
                                 {f.id === openId && (
                                   <div className="flex gap-2 overflow-x-auto snap-x px-2 pb-2 mt-node">
                                     {f.options.map((o, oi) => (
-                                      <button key={o.id} onClick={() => { setPick({ ...pick, [slot]: o.id }); setSwapFor(null); setHowOpen(false); setAdding(null); }} data-meal-option={o.id}
+                                      <button key={o.id} onClick={() => (o.id === opt.id ? setBrowse(null) : tryMeal(slot, o))} data-meal-option={o.id}
                                         className={`mt-opt snap-start shrink-0 w-[62%] text-left rounded-xl border p-3 ${o.id === opt.id ? 'border-amber-400 bg-amber-400/10' : 'border-stone-800 bg-stone-900'}`} style={{ '--i': oi }}>
                                         <div className="text-sm font-semibold text-stone-100 leading-snug">{favs.includes(o.id) && <Star size={11} className="inline -mt-0.5 mr-1 text-amber-400 fill-amber-400" />}{o.label}</div>
                                         <div className="mono text-[11px] text-stone-400 mt-0.5">{o.build ? 'build · ' : ''}{o.lib ? 'yours · ' : ''}{o.mins ? `${o.mins} min · ` : ''}{mealFmt(o.macros.kcal)} kcal</div>
@@ -32637,15 +32858,24 @@ function MealTreeView({ day, activeDate }) {
       {(() => {
         const n = slotList.length - MEAL_SLOTS.length; const last = slotList[slotList.length - 1];
         return (
-          <div className="flex items-center gap-3 pl-7 mb-4" data-meal-extra-snacks={n}>
-            {n < MEAL_EXTRA_SLOTS.length && <button onClick={() => setExtraSnacks(n + 1)} data-meal-snack-add className="text-[12px] text-amber-300 flex items-center gap-1"><Plus size={12} /> Add a snack</button>}
+          <div className="flex items-center gap-4 pl-8 mb-2" data-meal-extra-snacks={n}>
+            {n < MEAL_EXTRA_SLOTS.length && <button onClick={() => setExtraSnacks(n + 1)} data-meal-snack-add className="min-h-[40px] text-[13px] text-stone-300 flex items-center gap-1.5"><Plus size={12} /> Add a snack</button>}
             {n > 0 && !mt.done?.[last] && <button onClick={() => setExtraSnacks(n - 1)} data-meal-snack-remove className="text-[12px] text-stone-400 underline underline-offset-2">Remove {MEAL_SLOT_LABELS[last].toLowerCase()}</button>}
             {n > 0 && <span className="text-[11px] text-stone-600">The other meals shrink to make room.</span>}
           </div>
         );
       })()}
 
-      <label className="flex items-start gap-2 mt-2 mb-2 bg-stone-900 border border-stone-800 rounded-xl p-3" data-tour="meal-stall">
+      {tried && (
+        <FoodDock>
+          <button onClick={useTried} data-meal-use className="flex-1 min-w-0 min-h-[48px] rounded-2xl bg-amber-400 text-stone-950 text-[15px] font-semibold px-3"><span className="block truncate">Use {tried.label}</span></button>
+          <button onClick={() => setTrying(null)} data-meal-try-back className="shrink-0 px-5 rounded-2xl bg-stone-800 text-[15px] text-stone-100">Back</button>
+        </FoodDock>
+      )}
+
+      <FoodFold id="filters" icon={SlidersHorizontal} title="Meal filters" value={[kitchenF && haveCount ? 'In my kitchen' : null, MEAL_MAINS.find((m) => m[0] === mainF)?.[1], stall ? 'Stall rule on' : null].filter(Boolean).join(', ') || 'Off'}>
+      {filters}
+      <label className="flex items-start gap-2 bg-stone-900 border border-stone-800 rounded-xl p-3" data-tour="meal-stall">
         <input type="checkbox" className="mt-1" checked={stall} data-meal-stall onChange={async (e) => { setStall(e.target.checked); await saveSettings({ stall: e.target.checked }); setEdits({}); }} />
         <span>
           <span className="block text-sm text-stone-200">Stall rule: +150 kcal from carbs</span>
@@ -32664,7 +32894,8 @@ function MealTreeView({ day, activeDate }) {
           })()}
         </span>
       </label>
-      <div className="text-[11px] text-stone-600 leading-relaxed mb-2">Meals you log here also appear in the log below. A "check" badge marks foods whose numbers were typed from memory.</div>
+      <div className="text-[12px] text-stone-500 leading-relaxed mt-2">A "check" badge marks foods whose numbers were typed from memory.</div>
+      </FoodFold>
     </div>
   );
 }
@@ -38472,6 +38703,7 @@ function StepsBaselineAsk({ ask, avg, baseline, onUse, onKeep, onLater }) {
   );
 }
 function CalorieCheckCard({ bmr, onAccepted }) {
+  const [show, setShow] = useState(false);
   const goals = useGoals();
   const [input, setInput] = useState(null);
   const [open, setOpen] = useState(false);
@@ -38481,7 +38713,7 @@ function CalorieCheckCard({ bmr, onAccepted }) {
   if (input.seen?.week === week) return null;
   const types = [1, 2, 3, 4, 5, 6, 7].map((d) => SCHEDULE[d]?.type).filter(Boolean);
   const r = calorieCheck({ weights: input.weights, intake: input.intake, macros: goals.macros, types, lossMin: goals.weeklyLossMin, lossMax: goals.weeklyLossMax, phase: input.phase, todayStr: input.todayStr, bmr: bmr || input.bmr });
-  if (!r.ready) return null;
+  if (!r.ready || !r.suggest) return null; // on track: nothing to decide
   const s = r.suggest;
   const fmt = (v) => Math.round(v).toLocaleString('en-US');
   const sign = (v) => (v > 0 ? `+${fmt(v)}` : v < 0 ? `−${fmt(-v)}` : '0');
@@ -38500,9 +38732,16 @@ function CalorieCheckCard({ bmr, onAccepted }) {
   const trendWord = r.trend.perWeek < 0 ? 'losing' : r.trend.perWeek > 0 ? 'gaining' : 'holding';
   const goalText = r.goal.maintain ? 'hold your weight (you are in Maintain)' : `lose ${r.goal.min}–${r.goal.max} lb a week (Settings), so it aims for the middle: ${r.goal.used} lb`;
   const days = ['lift', 'cardio', 'rest'].filter((t) => goals.macros?.[t] && s?.macros?.[t]);
+  if (!show) return (
+    <button onClick={() => setShow(true)} data-cal-check="line" className="w-full min-h-[48px] mb-3 px-3.5 rounded-xl bg-stone-900 border border-stone-800 flex items-center gap-2.5 text-left">
+      <TrendingUp size={17} strokeWidth={1.75} className="text-stone-400 shrink-0" />
+      <span className="flex-1 min-w-0 text-[14px] text-stone-200 truncate">Weekly check suggests {sign(s.delta)} cal a day</span>
+      <ChevronRight size={16} className="text-stone-500 shrink-0" />
+    </button>
+  );
   return (
-    <div className="bg-stone-900 border border-sky-400/40 rounded-xl p-4 mb-3" data-cal-check={s ? 'suggest' : 'ok'}>
-      <div className="text-[11px] uppercase tracking-wider text-sky-300 mono mb-1">Weekly calorie check</div>
+    <div className="bg-stone-900 border border-stone-700 rounded-xl p-4 mb-3" data-cal-check={s ? 'suggest' : 'ok'}>
+      <div className="text-[13px] text-stone-400 mb-1">Weekly calorie check</div>
       <div className="text-[14px] text-stone-100 font-semibold leading-snug">
         {s ? `Suggest ${sign(s.delta)} cal a day on every day type` : 'You are on track. No change this week.'}
       </div>
@@ -38718,7 +38957,8 @@ function voiceApply(state, text) {
 }
 // One session's results as a single phrase. Some phones send each result with
 // the earlier words still in it, so a result that starts with the last one replaces it.
-function voiceJoin(results) {
+function voiceJoin(results) { return voiceParts(results).join(' '); }
+function voiceParts(results) {
   const out = [];
   for (const r of Array.from(results || [])) {
     const t = String(r?.[0]?.transcript || '').trim();
@@ -38726,7 +38966,76 @@ function voiceJoin(results) {
     const p = out[out.length - 1];
     if (p && t.toLowerCase().startsWith(p.toLowerCase())) out[out.length - 1] = t; else out.push(t);
   }
-  return out.join(' ');
+  return out;
+}
+// Things you say to the chat about a food already on the list. null when it is not one of those.
+function voiceFind(state, words) {
+  const n = voiceName(String(words).split(' ')); if (!n) return -1;
+  const names = state.items.map((i) => i.name);
+  const exact = names.lastIndexOf(n); if (exact >= 0) return exact;
+  const hits = names.map((x, i) => [x, i]).filter(([x]) => ` ${x} `.includes(` ${n} `));
+  return hits.length === 1 ? hits[0][1] : -1;
+}
+function voiceCommand(state, text) {
+  const t = String(text || '').toLowerCase().replace(/[’‘]/g, "'").replace(/[.!?]+$/, '').trim();
+  const put = (i, it) => ({ ...state, items: state.items.map((x, j) => (j === i ? { ...x, ...it } : x)) });
+  let m = t.match(/^(?:make|change|set) (?:the )?(.+?) (?:to )?(\d+(?:\.\d+)?) ?([a-z]+)?$/);
+  if (m && (!m[3] || VOICE_UNITS[m[3]])) { const i = voiceFind(state, m[1]); if (i >= 0) return put(i, { v: parseFloat(m[2]), unit: m[3] ? VOICE_UNITS[m[3]] : state.items[i].unit || 'g' }); }
+  m = t.match(/^(?:the )?(.+?) (?:was|were|is) (raw|cooked)$/);
+  if (m) { const i = voiceFind(state, m[1]); if (i >= 0) return put(i, { name: voiceState(state.items[i].name, m[2]) }); }
+  m = t.match(/^(?:remove|delete|take off|take out|leave out|no|without) (?:the )?(.+)$/);
+  if (m) { const i = voiceFind(state, m[1]); if (i >= 0) return { ...state, items: state.items.filter((_, j) => j !== i) }; }
+  return null;
+}
+const voiceState = (name, how) => `${how} ${name.replace(/^(?:raw|cooked) /, '')}`;
+// The list after everything said so far. parts are the separate phrases the phone heard.
+function voiceHear(state, parts) {
+  let s = state, run = [];
+  const flush = () => { if (run.length) s = voiceApply(s, run.join(' ')); run = []; };
+  for (const p of parts) {
+    const c = voiceCommand(run.length ? voiceApply(s, run.join(' ')) : s, p);
+    if (c) { run = []; s = c; } else run.push(p);
+  }
+  flush();
+  return s;
+}
+const VOICE_END = /(?:^|[\s,.])(?:that'?s (?:it|all)|that is (?:it|all)|all done|i'?m done|i am done)[.!]?\s*$/i;
+const voiceEnds = (text) => VOICE_END.test(String(text || '').replace(/[’‘]/g, "'"));
+// What the chat says back. Foods that were heard fine need no answer: they show in the list.
+function voiceReply(a, b) {
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  if (b.items.length < a.items.length) { const same = (x, y) => y && x.name === y.name && x.v === y.v && x.unit === y.unit; const gone = a.items.find((x, i) => !same(x, b.items[i])); return gone ? `Took off ${gone.name}.` : null; }
+  if (b.items.length === a.items.length) {
+    const i = b.items.findIndex((x, k) => x.name !== a.items[k].name || x.v !== a.items[k].v || x.unit !== a.items[k].unit);
+    if (i >= 0) return `Changed to ${voiceAmount(b.items[i])} ${b.items[i].name}.`;
+  }
+  if (b.dup > a.dup) return 'I heard that twice, so I counted it once.';
+  if (b.name && b.name !== a.name) return b.items.length ? `Got it, ${b.name}.` : 'Got it. Say each weight as you go.';
+  if (b.tail && b.tail !== a.tail) return `${cap(b.tail)} of what?`;
+  const loose = b.loose.find((n) => !a.loose.includes(n));
+  return loose ? `I didn't catch a weight for ${loose}.` : null;
+}
+// The conversation for some phrases: what you said, and any answers. settled = the last phrase is final.
+function voiceTalk(state, parts, settled = true) {
+  const log = []; let prev = state;
+  parts.forEach((p, i) => {
+    log.push({ me: p });
+    if (i === parts.length - 1 && !settled) return;
+    const next = voiceHear(state, parts.slice(0, i + 1));
+    const r = voiceEnds(p) && next.items.length === prev.items.length ? null : voiceReply(prev, next);
+    if (r) log.push({ ai: r });
+    prev = next;
+  });
+  return log;
+}
+// The first food whose macros depend on raw or cooked, when that was not said. Meat first, then rice and pasta.
+function voiceRawAsk(items, asked = []) {
+  const said = /\b(raw|uncooked|cooked|dry|grilled|baked|fried|roasted|boiled|smoked|canned|deli|jerky|powder|cakes?|sauce|broth|milk|seasoning)\b/;
+  for (const re of [/\b(beef|chicken|turkey|pork|steak|salmon|shrimp|fish|lamb|bison|bacon|sausage|tilapia|cod)\b/, /\b(rice|pasta|spaghetti|noodles|oats|oatmeal|quinoa|lentils)\b/]) {
+    const i = items.findIndex((it) => voiceGrams(it) > 0 && re.test(it.name) && !said.test(it.name) && !asked.includes(it.name));
+    if (i >= 0) return i;
+  }
+  return -1;
 }
 // What the estimate endpoint gets: the list in words, plus the exact grams it must keep.
 function voiceEstimateBody(items, name) {
@@ -38756,8 +39065,8 @@ function useVoiceListen({ onText, onCommit }) {
   const [status, setStatus] = useState('off'); // off | starting | on | blocked
   const [hint, setHint] = useState('');
   const cb = useRef({}); cb.current = { onText, onCommit };
-  const r = useRef({ want: false, rec: null, text: '', quick: 0, heardAt: 0, waiters: [] });
-  const commit = () => { const t = r.current.text; r.current.text = ''; if (t) cb.current.onCommit(t); };
+  const r = useRef({ want: false, rec: null, text: '', parts: [], quick: 0, heardAt: 0, waiters: [] });
+  const commit = () => { const { text: t, parts } = r.current; r.current.text = ''; r.current.parts = []; if (t) cb.current.onCommit(parts); };
   const settle = () => { const w = r.current.waiters; r.current.waiters = []; w.forEach((f) => f()); };
   const open = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -38766,10 +39075,10 @@ function useVoiceListen({ onText, onCommit }) {
     const rec = new R();
     let begun = Date.now(), heard = false, over = false;
     rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true;
-    x.rec = rec; x.text = '';
+    x.rec = rec; x.text = ''; x.parts = [];
     const mine = () => x.rec === rec;
     rec.onstart = () => { if (!mine()) return; begun = Date.now(); if (x.want) setStatus('on'); };
-    rec.onresult = (e) => { if (!mine()) return; heard = true; x.heardAt = Date.now(); x.text = voiceJoin(e.results); setHint(''); cb.current.onText(x.text); };
+    rec.onresult = (e) => { if (!mine()) return; heard = true; x.heardAt = Date.now(); x.parts = voiceParts(e.results); x.text = x.parts.join(' '); setHint(''); cb.current.onText(x.parts, !!e.results[e.results.length - 1]?.isFinal); };
     rec.onerror = (e) => {
       if (!mine() || e.error === 'no-speech' || e.error === 'aborted') return;
       x.want = false; setStatus('blocked');
@@ -38816,127 +39125,205 @@ function useVoiceListen({ onText, onCommit }) {
   return { status, hint, start, stop };
 }
 
-// Talk while you weigh: the list fills in as you speak. Mic or keyboard dictation, same list.
-function VoiceFoodPanel({ autoStart, onBack, onEstimate }) {
+// Talk while you weigh, as a chat. What you say is on the right, the meal builds on the
+// left. Typing, or the keyboard's own mic, does the same as talking.
+// est: the estimate on screen { mode, error, items, meal, range, note, confidence, busy }.
+function VoiceFoodScreen({ est, slotPick, addLabel, onEstimate, onClear, onLog, onEdit, onClose }) {
   const [base, setBase] = useState(voiceDraftLoad);
   const baseRef = useRef(base);
-  const [live, setLive] = useState('');   // heard but not settled yet
+  const resumed = useRef(base.items.length > 0);
+  const [log, setLog] = useState([]);       // the conversation so far
+  const [live, setLive] = useState([]);     // phrases heard but not settled yet
+  const [settledLive, setSettledLive] = useState(false);
   const [typed, setTyped] = useState('');
-  const [typing, setTyping] = useState(false);
-  const [edit, setEdit] = useState(null); // { i, v, unit, name }
+  const [edit, setEdit] = useState(null);   // { i, v, unit, name }; i === -1 adds one
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState([]);   // foods whose raw or cooked question was answered
+  const [phase, setPhase] = useState('talk'); // talk | result
+  const [sentKey, setSentKey] = useState('');
   const put = (next) => { baseRef.current = next; setBase(next); };
+  const take = (parts) => { const from = baseRef.current; setLog((l) => [...l, ...voiceTalk(from, parts)]); put(voiceHear(from, parts)); };
+  const endTimer = useRef(null);
+  const finishRef = useRef(null);
   const { status, hint, start, stop } = useVoiceListen({
-    onText: setLive,
-    onCommit: (t) => { put(voiceApply(baseRef.current, t)); setLive(''); },
+    onText: (parts, final) => {
+      setLive(parts); setSettledLive(final);
+      clearTimeout(endTimer.current);
+      if (voiceEnds(parts[parts.length - 1])) endTimer.current = setTimeout(() => finishRef.current?.(), 900);
+    },
+    onCommit: (parts) => { take(parts); setLive([]); },
   });
   const listening = status === 'on' || status === 'starting';
-  const view = useMemo(() => voiceApply(base, live || typed), [base, live, typed]);
-  useEffect(() => { voiceDraftSave(view); }, [view]);
-  const top = useRef(null);
-  useEffect(() => { top.current?.scrollIntoView({ block: 'start' }); }, []);
+  const view = useMemo(() => (live.length ? voiceHear(base, live) : base), [base, live]);
+  const talk = useMemo(() => (live.length ? [...log, ...voiceTalk(base, live, settledLive)] : log), [log, base, live, settledLive]);
+  useEffect(() => { if (est.mode !== 'logged') voiceDraftSave(view); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   const started = useRef(false);
-  useEffect(() => { if (autoStart && !started.current) { started.current = true; start(); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (status === 'blocked') setTyping(true); }, [status]);
-  // Settle everything heard or typed so far, then change the list.
+  useEffect(() => { if (!started.current) { started.current = true; start(); } return () => clearTimeout(endTimer.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
+  const end = useRef(null);
+  const working = est.mode === 'working';
+  const ready = phase === 'result' && !working && est.mode !== 'error' && est.items.length > 0;
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [talk.length, view.items.length, view.name, working, ready, status, hint, edit?.i, asked.length, est.mode]);
+  const listKey = (st) => JSON.stringify([st.items, st.name]);
+  const run = (st) => { setPhase('result'); setSentKey(listKey(st)); onEstimate(voiceEstimateBody(st.items, st.name), st.name); };
+  // Take in everything heard or typed so far.
   const settled = async () => {
     await stop();
-    if (typed.trim()) { put(voiceApply(baseRef.current, typed)); setTyped(''); }
+    if (typed.trim()) { take([typed.trim()]); setTyped(''); }
     return baseRef.current;
   };
-  const change = async (fn) => { const was = listening; const s = await settled(); put(fn(s)); if (was) start(); };
-  const remove = (i) => change((s) => ({ ...s, items: s.items.filter((_, j) => j !== i) }));
-  const openEdit = async (i) => { const s = await settled(); const it = s.items[i]; if (it) setEdit({ i, v: it.v == null ? '' : String(it.v), unit: it.v == null ? 'g' : it.unit, name: it.name }); };
+  const finish = async () => {
+    if (busy || working) return;
+    setBusy(true); const st = await settled(); setBusy(false);
+    if (st.items.length && (phase === 'talk' || est.mode === 'error' || listKey(st) !== sentKey)) run(st);
+  };
+  finishRef.current = finish;
+  const send = async (e) => {
+    e?.preventDefault?.();
+    const t = typed.trim(); if (!t) return;
+    const st = await settled();
+    if (phase === 'result' ? listKey(st) !== sentKey : voiceEnds(t)) { if (st.items.length) run(st); }
+  };
+  const change = async (fn) => { const was = listening; const st = await settled(); const next = fn(st); put(next); if (phase === 'result') { if (next.items.length) run(next); else { setPhase('talk'); onClear(); } } else if (was) start(); };
+  const openEdit = async (i) => { const st = await settled(); if (i < 0) { setEdit({ i, v: '', unit: 'g', name: '' }); return; } const it = st.items[i]; if (it) setEdit({ i, v: it.v == null ? '' : String(it.v), unit: it.v == null ? 'g' : it.unit, name: it.name }); };
   const saveEdit = () => {
-    const v = parseFloat(edit.v);
-    const name = edit.name.trim();
-    if (name) put({ ...baseRef.current, items: baseRef.current.items.map((it, j) => (j === edit.i ? { name, v: v > 0 ? v : null, unit: v > 0 ? edit.unit : '' } : it)) });
+    const v = parseFloat(edit.v), name = edit.name.trim();
+    if (name) { const it = { name, v: v > 0 ? v : null, unit: v > 0 ? edit.unit : '' }; change((st) => ({ ...st, items: edit.i < 0 ? [...st.items, it] : st.items.map((x, j) => (j === edit.i ? it : x)) })); }
     setEdit(null);
   };
-  const done = async () => { setBusy(true); const s = await settled(); setBusy(false); if (s.items.length) onEstimate(voiceEstimateBody(s.items, s.name), s.name); };
-  const total = view.items.reduce((a, it) => a + (voiceGrams(it) || 0), 0);
-  const field = 'bg-stone-950 border border-stone-700 rounded-md px-2 py-2 text-base text-stone-100 focus:border-amber-400 focus:outline-none';
-  return (
-    <div ref={top} data-voice-food={status} style={{ scrollMarginTop: 'calc(env(safe-area-inset-top, 0px) + 84px)' }}>
-      <button onClick={async () => { await settled(); onBack(); }} className="text-[13px] text-stone-400 mb-3 flex items-center gap-1 min-h-[32px]"><ChevronLeft size={14} /> Back to search</button>
-      <div className="flex items-center gap-3 mb-3">
-        <button onClick={() => (listening ? stop() : (setTyping(false), start()))} data-voice-mic aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Start listening'}
-          className={`shrink-0 w-16 h-16 rounded-full flex items-center justify-center border-2 ${listening ? 'bg-amber-400 border-amber-400 text-stone-950' : 'bg-stone-800 border-stone-600 text-stone-100'}`}>
-          {status === 'starting' ? <Loader2 size={26} className="animate-spin" /> : listening ? <Square size={22} fill="currentColor" /> : <Mic size={26} />}
-        </button>
-        <div className="min-w-0 flex-1" aria-live="polite">
-          <div className="text-[15px] font-semibold text-stone-100">{status === 'starting' ? 'Starting…' : listening ? 'Listening' : view.items.length ? 'Paused' : 'Talk while you weigh'}</div>
-          <div className="text-[13px] text-stone-400 leading-snug" data-voice-live>
-            {live ? `“${live.length > 90 ? `…${live.slice(-90)}` : live}”` : listening ? 'Say the weight, then the food: “267 grams rice”' : 'Tap the mic, then say each weight and food'}
-          </div>
-        </div>
+  const rawIx = ready ? voiceRawAsk(base.items, asked) : -1;
+  const answerRaw = (how) => { const it = base.items[rawIx]; setAsked([...asked, it.name]); if (how === 'raw') change((st) => ({ ...st, items: st.items.map((x, j) => (j === rawIx ? { ...x, name: voiceState(x.name, 'raw') } : x)) })); };
+  const title = capFirst(view.name || 'Your meal');
+  const sum = (k) => est.items.reduce((a, i) => a + (i[k] || 0), 0);
+  const field = 'bg-stone-950 border border-stone-700 rounded-lg px-3 py-2 text-base text-stone-100 focus:border-amber-400 focus:outline-none';
+  const say = 'self-start max-w-[88%] text-[15px] leading-snug text-stone-200';
+  return createPortal(
+    <div className="fixed inset-0 z-50 bg-stone-950 text-stone-100 font-sans flex flex-col" role="dialog" aria-modal="true" aria-label="Talk while you weigh" data-voice-food={status} data-voice-phase={phase}>
+      <div className="shrink-0 px-4 pb-2 max-w-md w-full mx-auto flex items-center justify-between gap-3" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)' }}>
+        <button onClick={async () => { await settled(); onClose(); }} aria-label="Close" data-voice-close className="w-11 h-11 rounded-full bg-stone-800 flex items-center justify-center text-stone-200"><X size={18} /></button>
+        {slotPick}
       </div>
-      {hint && (
-        <div className="text-[13px] text-stone-300 bg-stone-950/60 border border-stone-700 rounded-lg px-3 py-2 mb-3 leading-snug" data-voice-hint>
-          {hint === 'quiet' ? "Can't hear anything yet." : hint} {!typing && <button onClick={async () => { await stop(); setTyping(true); }} className="underline underline-offset-2 text-stone-100">Use your keyboard's mic instead</button>}
-        </div>
-      )}
-      {typing && (
-        <div className="mb-3">
-          <label htmlFor="voice-typed" className="block text-[13px] text-stone-300 mb-1.5 leading-snug">Tap the box, then the mic on your phone's keyboard. Typing works too.</label>
-          <textarea id="voice-typed" value={typed} onChange={(e) => setTyped(e.target.value)} onFocus={() => { if (listening) stop(); }} rows={3} data-voice-typed
-            placeholder="267g rice, 302g ground beef, 82g onion" className={`${field} w-full resize-none`} />
-        </div>
-      )}
-      {view.items.length > 0 && (
-        <div className="border border-stone-800 rounded-lg divide-y divide-stone-800 mb-3" data-voice-list>
-          {view.items.map((it, i) => [it, i]).reverse().map(([it, i]) => (edit?.i === i ? (
-            <div key={i} className="p-2.5 space-y-2" data-voice-edit>
+      <div className="flex-1 overflow-y-auto overscroll-contain">
+        <div className="max-w-md mx-auto px-4 py-3 flex flex-col gap-3 min-h-full justify-end">
+          <div className={say}>{resumed.current ? 'Here is the list you started. Keep going, or tap Done.' : 'What are you making? Say each weight, then the food.'}</div>
+          {talk.map((m, i) => (m.me
+            ? <div key={i} className="self-end max-w-[82%] rounded-[20px] rounded-br-md bg-stone-800 px-4 py-2.5 text-[15px] leading-snug" data-voice-me>{capFirst(m.me)}</div>
+            : <div key={i} className={say} data-voice-ai>{m.ai}</div>))}
+          {view.items.length > 0 && !ready && (
+            <div className="rounded-2xl bg-stone-900 border border-stone-800 px-4 pt-3 pb-1" data-voice-list>
+              <div className="flex items-baseline justify-between gap-3 pb-1.5"><b className="text-[15px] font-semibold min-w-0 truncate">{title}</b><span className="text-[13px] text-stone-400 shrink-0">{view.items.length} {view.items.length === 1 ? 'food' : 'foods'}</span></div>
+              {view.items.map((it, i) => [it, i]).reverse().map(([it, i]) => (
+                <div key={i} className="flex items-center border-t border-stone-800" data-voice-row>
+                  <button onClick={() => openEdit(i)} disabled={working} className="flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-3 text-left">
+                    <span className={`min-w-0 break-words ${i === view.items.length - 1 ? 'text-[17px] font-semibold text-amber-400' : 'text-[15px] text-stone-200'}`}>{capFirst(it.name)}</span>
+                    <span className={`shrink-0 tabular ${i === view.items.length - 1 ? 'text-[20px] font-semibold text-amber-400' : 'text-[15px] text-stone-200'}`}>{voiceAmount(it)}</span>
+                  </button>
+                  <button onClick={() => change((st) => ({ ...st, items: st.items.filter((_, j) => j !== i) }))} disabled={working} aria-label={`Remove ${it.name}`} className="w-11 h-11 -mr-3 shrink-0 flex items-center justify-center text-stone-500"><X size={16} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          {edit && (
+            <div className="rounded-2xl bg-stone-900 border border-amber-400 p-3 space-y-2" data-voice-edit>
               <div className="flex gap-2">
-                <input value={edit.v} onChange={(e) => setEdit({ ...edit, v: e.target.value })} inputMode="decimal" aria-label="Amount" className={`${field} w-24`} />
+                <input value={edit.v} onChange={(e) => setEdit({ ...edit, v: e.target.value })} inputMode="decimal" aria-label="Amount" placeholder="267" className={`${field} w-24`} />
                 <select value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} aria-label="Unit" className={`${field} flex-1`}>
                   {['g', 'oz', 'lb', 'kg', 'ml', 'cup', 'tbsp', 'tsp', 'slice', 'scoop', 'piece', ''].map((u) => <option key={u} value={u}>{u || 'count'}</option>)}
                 </select>
               </div>
-              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Food" className={`${field} w-full`} />
-              <button onClick={saveEdit} className="w-full rounded-md py-2.5 text-sm font-semibold bg-stone-700 text-stone-100">Save</button>
+              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Food" placeholder="Food" className={`${field} w-full`} />
+              <div className="flex gap-2">
+                <button onClick={saveEdit} data-voice-edit-save className="flex-1 min-h-[44px] rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold">Save</button>
+                <button onClick={() => setEdit(null)} className="px-5 rounded-xl bg-stone-800 text-[15px]">Cancel</button>
+              </div>
             </div>
-          ) : (
-            <div key={i} className="flex items-center" data-voice-row>
-              <button onClick={() => openEdit(i)} className="flex-1 min-w-0 flex items-baseline gap-3 text-left px-3 py-2.5">
-                <span className={`w-20 shrink-0 text-right tabular text-[15px] font-semibold ${it.v == null ? 'text-stone-500' : 'text-stone-100'}`}>{voiceAmount(it)}</span>
-                <span className="min-w-0 text-[15px] text-stone-200 break-words">{capFirst(it.name)}</span>
-              </button>
-              <button onClick={() => remove(i)} aria-label={`Remove ${it.name}`} className="w-11 h-11 shrink-0 flex items-center justify-center text-stone-500"><X size={16} /></button>
+          )}
+          {!ready && view.loose.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2" data-voice-loose>
+              <span className="text-[13px] text-stone-400">Add without a weight:</span>
+              {view.loose.slice(-4).map((n) => (
+                <button key={n} onClick={() => change((st) => ({ ...st, loose: st.loose.filter((x) => x !== n), items: [...st.items, { name: n, v: null, unit: '' }] }))}
+                  className="rounded-full border border-stone-700 bg-stone-800 px-3 min-h-[36px] text-[13px] text-stone-200 max-w-full truncate">{capFirst(n)}</button>
+              ))}
             </div>
-          )))}
-          {total > 0 && <div className="px-3 py-2 text-[13px] text-stone-400 tabular">{view.items.length} {view.items.length === 1 ? 'food' : 'foods'}, {Math.round(total)} g weighed</div>}
+          )}
+          {working && <div className={`${say} flex items-center gap-2`} data-voice-working><Loader2 size={16} className="animate-spin text-amber-400" /> Working out the macros…</div>}
+          {phase === 'result' && est.mode === 'error' && (
+            <div className={say} data-voice-error>That didn't work: {est.error} Your list is saved.
+              <button onClick={() => run(baseRef.current)} className="block mt-2 min-h-[44px] px-5 rounded-xl bg-stone-800 text-[15px]">Try again</button>
+            </div>
+          )}
+          {ready && (
+            <>
+              <div className={say}>Here is your {(view.name || 'meal').toLowerCase()}.</div>
+              <div className="rounded-2xl bg-stone-900 border border-stone-800 p-4" data-voice-result>
+                <div className="grid grid-cols-4 gap-1 text-center">
+                  {[['Cal', est.meal.cal, ''], ['Protein', est.meal.protein, 'g'], ['Carbs', est.meal.carbs, 'g'], ['Fat', est.meal.fat, 'g']].map(([l, v, u]) => (
+                    <div key={l}><div className="text-[20px] font-semibold tabular">{Math.round(parseFloat(v) || 0).toLocaleString('en-US')}{u}</div><div className="text-[12px] text-stone-400">{l}</div></div>
+                  ))}
+                </div>
+                <div className="mt-3">
+                  {est.items.map((it, i) => (
+                    <div key={i} className="flex items-baseline gap-3 border-t border-stone-800 py-2 text-[14px]">
+                      <span className="flex-1 min-w-0 text-stone-200 break-words">{it.name}</span>
+                      <span className="shrink-0 text-stone-400 tabular">{it.grams > 0 ? `${it.grams} g` : it.portion || ''}</span>
+                      <span className="shrink-0 w-16 text-right tabular">{Math.round(it.cal || 0)} cal</span>
+                    </div>
+                  ))}
+                </div>
+                {est.range?.cal && <div className="text-[13px] text-stone-400 pb-2">An estimate. Likely {Number(est.range.cal[0]).toLocaleString('en-US')} to {Number(est.range.cal[1]).toLocaleString('en-US')} cal.</div>}
+                {est.busy && <div className="text-[13px] text-stone-400 pb-2 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Checking labels for packaged foods</div>}
+                <button onClick={async () => { await stop(); onLog(capFirst(view.name || '')); }} data-voice-log className="w-full min-h-[48px] mt-1 rounded-xl bg-amber-400 text-stone-950 text-[16px] font-semibold">{addLabel}</button>
+                <button onClick={async () => { await stop(); onEdit(); }} data-voice-numbers className="w-full min-h-[40px] -mb-2 text-[13px] text-stone-400 underline underline-offset-4 decoration-stone-600">Edit the numbers</button>
+              </div>
+              {rawIx >= 0 && (
+                <div className={say} data-voice-raw>Raw or cooked {base.items[rawIx].name}? I used cooked.
+                  <div className="flex gap-2 mt-2">
+                    <button onClick={() => answerRaw('raw')} data-voice-raw-yes className="min-h-[44px] px-4 rounded-xl bg-stone-800 text-[15px]">It was raw</button>
+                    <button onClick={() => answerRaw('cooked')} data-voice-raw-no className="min-h-[44px] px-4 rounded-xl bg-stone-800 text-[15px]">Cooked is right</button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+          {hint && <div className="text-[14px] text-stone-300 leading-snug" data-voice-hint>{hint === 'quiet' ? "I can't hear anything yet." : hint}{status !== 'on' || hint === 'quiet' ? " You can also type, or use your keyboard's mic." : ''}{listening && <button onClick={() => stop()} className="ml-1 underline underline-offset-4">Type instead</button>}</div>}
+          {!listening && view.items.length > 0 && !working && phase === 'talk' && <button onClick={async () => { await stop(); setTyped(''); setEdit(null); setLive([]); setLog([]); resumed.current = false; put(VOICE_EMPTY); }} data-voice-clear className="self-start min-h-[36px] text-[13px] text-stone-400 underline underline-offset-4 decoration-stone-600">Start over</button>}
+          <div ref={end} />
         </div>
-      )}
-      {view.tail && <div className="text-[13px] text-stone-400 mb-3">{view.tail} of what? Say the food.</div>}
-      {view.loose.length > 0 && (
-        <div className="mb-3" data-voice-loose>
-          <div className="text-[13px] text-stone-400 mb-1.5">Heard without a weight. Tap to add, or ignore:</div>
-          <div className="flex flex-wrap gap-2">
-            {view.loose.slice(-4).map((n) => (
-              <button key={n} onClick={() => change((s) => ({ ...s, loose: s.loose.filter((x) => x !== n), items: [...s.items, { name: n, v: null, unit: '' }] }))}
-                className="rounded-full border border-stone-700 bg-stone-800 px-3 py-2 text-[13px] text-stone-200 max-w-full truncate">{capFirst(n)}</button>
-            ))}
+      </div>
+      <div className="shrink-0 border-t border-stone-800 px-4 pt-3 max-w-md w-full mx-auto" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}>
+        {listening ? (
+          <div className="flex items-center gap-3">
+            <button onClick={() => stop()} data-voice-mic aria-pressed="true" aria-label="Pause listening" className={`flex-1 min-h-[52px] rounded-2xl bg-stone-900 flex items-center justify-center gap-[3px] text-amber-400 ${live.length && !settledLive ? 'voice-wave-loud' : 'voice-wave'}`}>
+              {status === 'starting' ? <span className="text-[15px] text-stone-300">Starting…</span> : Array.from({ length: 27 }, (_, i) => <i key={i} style={{ '--h': `${6 + Math.round(Math.abs(Math.sin(i * 1.7)) * 24)}px`, animationDelay: `${(i * 137) % 900}ms` }} />)}
+            </button>
+            <button onClick={finish} disabled={busy || !view.items.length} data-voice-done className="shrink-0 min-h-[52px] px-7 rounded-2xl bg-amber-400 text-stone-950 text-[16px] font-semibold disabled:opacity-40">Done</button>
           </div>
-        </div>
-      )}
-      {view.dup > 0 && <div className="text-[13px] text-stone-500 mb-3">Heard the same food and weight twice, so it was counted once.</div>}
-      {view.items.length > 0 ? (
-        <>
-          <button onClick={done} disabled={busy || !!edit} data-voice-done className="w-full bg-amber-400 text-stone-950 font-semibold rounded-lg py-3 text-[15px] disabled:opacity-40">Work out the macros</button>
-          <div className="flex items-start justify-between gap-3 mt-2">
-            <span className="text-[12px] text-stone-500 leading-snug">Meat, rice and pasta count as cooked unless you say “raw”.</span>
-            <button onClick={async () => { await stop(); setTyped(''); setEdit(null); setLive(''); put(VOICE_EMPTY); }} className="shrink-0 text-[13px] text-stone-400 underline underline-offset-2 py-1">Clear list</button>
-          </div>
-        </>
-      ) : (
-        <div className="text-[12px] text-stone-500 leading-snug">Take your time between foods. Say “scratch that” to drop the last one, or “make that 290” to fix it.</div>
-      )}
-    </div>
-  );
+        ) : (
+          <form onSubmit={send} className="flex items-center gap-2">
+            <button type="button" onClick={() => openEdit(-1)} disabled={working} aria-label="Add a food by hand" data-voice-plus className="shrink-0 w-11 h-[52px] flex items-center justify-center text-stone-300"><Plus size={20} /></button>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} disabled={working} data-voice-typed enterKeyHint="send" aria-label="Type instead of talking"
+              placeholder={ready ? 'Change something' : '267g rice'} className="flex-1 min-w-0 min-h-[52px] rounded-2xl bg-stone-900 border border-stone-800 px-4 text-base text-stone-100 placeholder-stone-500 focus:border-amber-400 focus:outline-none" />
+            {typed.trim()
+              ? <button type="submit" aria-label="Send" data-voice-send className="shrink-0 w-[52px] h-[52px] rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center"><ArrowUp size={20} /></button>
+              : <button type="button" onClick={() => start()} disabled={working} data-voice-mic aria-pressed="false" aria-label="Start listening" className="shrink-0 w-[52px] h-[52px] rounded-2xl bg-stone-800 flex items-center justify-center disabled:opacity-40"><Mic size={20} /></button>}
+            {phase === 'talk' && view.items.length > 0 && !typed.trim() && <button type="button" onClick={finish} disabled={busy || working} data-voice-done className="shrink-0 min-h-[52px] px-5 rounded-2xl bg-amber-400 text-stone-950 text-[16px] font-semibold disabled:opacity-40">Done</button>}
+          </form>
+        )}
+      </div>
+    </div>, document.body);
+}
+// Add food, a barcode or an online search, over the page. It starts near the top so the keyboard never covers the search box.
+function FoodSheet({ label, onClose, children }) {
+  useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
+  return createPortal(
+    <div className="fixed inset-0 z-40 text-stone-100 font-sans" role="dialog" aria-modal="true" aria-label={label} data-food-sheet>
+      <button onClick={onClose} aria-label="Close" tabIndex={-1} className="absolute inset-0 w-full bg-black/60" />
+      <div className="absolute inset-x-0 bottom-0 max-w-md mx-auto bg-stone-900 border-t border-stone-700 rounded-t-[26px] overflow-y-auto overscroll-contain" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 48px)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }}>{children}</div>
+    </div>, document.body);
 }
 
-function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
+function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse, details, setDetails }) {
   useSchedule(); // subscribe to schedule swaps
   const goals = useGoals();
   const session = SCHEDULE[day];
@@ -39063,8 +39450,8 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       });
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
-        try { const j = JSON.parse(txt); throw new Error(j.error || `Server returned ${res.status}`); }
-        catch (e) { throw new Error(e.message?.startsWith('Server') ? e.message : `Server returned ${res.status}${txt ? `: ${txt.slice(0, 120)}` : ''}`); }
+        let said = ''; try { said = JSON.parse(txt).error || ''; } catch {}
+        throw new Error(typeof said === 'string' && said ? said : `Server returned ${res.status}.`);
       }
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('json')) {
@@ -39090,7 +39477,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       setEstimateSources(Array.isArray(data.sources) ? data.sources.filter((x) => /^https?:\/\//.test(x?.url || '')) : []);
       setEstimateItems(Array.isArray(data.items) ? data.items : []);
       setEstimateConfidence(data.confidence || null);
-      setEstimateRange(data.range || null);
+      setEstimateRange(['cal', 'protein', 'carbs', 'fat'].every((k) => Array.isArray(data.range?.[k])) ? data.range : null);
       setEstimateMicros(cleanMicros(data.micros) || null);
       setEstimateLabel(data.label && typeof data.label === 'object' ? data.label : null);
       setEstimateMode(null);
@@ -39147,17 +39534,18 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       setPhotoContext('');
       setEstimateError(null);
       setEstimateMode('photo');
-      setAddTab('custom');
+      setAddTab('custom'); setAddOpen(true);
     } catch (e) {
       setEstimateError(e.message || 'Could not read image');
       setEstimateMode('error');
-      setAddTab('custom');
+      setAddTab('custom'); setAddOpen(true);
     }
   };
   const [picker, setPicker] = useState(null); // 'foods' | 'meals' | null (legacy — retained for logFromLibrary resets)
   // Unified Add sheet: one entry point for every way to log food. Replaces the
   // old split of two quick-add buttons + a separate "Log custom meal" block.
   const [addOpen, setAddOpen] = useState(false);
+  const [moreUsuals, setMoreUsuals] = useState(false);
   const [addTab, setAddTab] = useState('saved'); // 'saved' | 'search' | 'custom' | 'voice'
   const voiceLogged = useRef(false); // the estimate on screen came from the spoken list
   const [search, setSearch] = useState('');
@@ -39193,7 +39581,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
   const [receipts, setReceipts] = useState([]); // for receipt-based food cost (servings-per-package)
   const key = `nutrition:${dateForKey}`;
   useEffect(() => {
-    const h = async (e) => { if (e.detail === key) { const v = await storage.get(key); setEntries(Array.isArray(v) ? v : []); } };
+    const h = async (e) => {
+      if (e.detail === key) { const v = await storage.get(key); setEntries(Array.isArray(v) ? v : []); }
+      // A cooked batch was used from the meal tree: show the servings that are left.
+      else if (String(e.detail).startsWith('meal:')) { const m = await storage.get(e.detail); if (m?.mode === 'prepped') setMeals((prev) => [...prev.filter((x) => x.id !== m.id), ...(m.status === 'archived' ? [] : [m])].sort((a, b) => a.name.localeCompare(b.name))); }
+    };
     window.addEventListener('sft:write', h);
     return () => window.removeEventListener('sft:write', h);
   }, [key]);
@@ -39317,10 +39709,11 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, needFillSig]);
 
-  const addMeal = () => {
-    if (!meal.name) return;
+  const addMeal = (spoken) => {
+    const name = (typeof spoken === 'string' && spoken) || meal.name;
+    if (!name) return;
     const entry = {
-      ...meal,
+      ...meal, name,
       cal: +meal.cal || 0,
       protein: +meal.protein || 0,
       carbs: +meal.carbs || 0,
@@ -39454,6 +39847,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
 
   const removeMeal = async (id) => {
     const gone = entries.find((m) => m.id === id);
+    if (gone?.prepId) await mealPrepUse(gone.prepId, -(gone.servings || 0));
     const next = entries.filter((m) => m.id !== id);
     delete treeTags.current[id];
     if (treeClaim?.ids.includes(id)) setTreeClaim(null);
@@ -39582,14 +39976,14 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
       setAddTo(d.slot); setTreeClaim(null);
       if (d.how === 'barcode') { setAddOpen(false); setShowFuelScan(true); return; }
       setAddOpen(true); setAddTab(d.how === 'custom' ? 'custom' : 'saved'); setExpandedItem(null);
-      setTimeout(() => document.querySelector('[data-add-to]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
     };
     window.addEventListener('sft:meal-add', h);
     return () => window.removeEventListener('sft:meal-add', h);
   }, [dateForKey]);
   const closeAdd = () => {
+    if (voiceLogged.current) setMeal({ name: '', cal: '', protein: '', carbs: '', fat: '' });
     setAddTo(null); addOpenRef.current = false; voiceLogged.current = false;
-    setAddOpen(false);
+    setAddOpen(false); setMoreUsuals(false);
     setSearch('');
     setExpandedItem(null);
     setConfirmDeleteId(null);
@@ -39603,211 +39997,129 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
     setLabelSaved(false);
   };
 
+  // What the page is doing right now: a meal open or a swap shrinks the circles, a preview fades in where the day would end.
+  const trying = treeNow?.trying || null, compact = !!treeNow?.focus && !trying;
+  const topRef = useRef(null), topH = useRef(null);
+  useLayoutEffect(() => {
+    const h = topRef.current?.offsetHeight || 0, was = topH.current; topH.current = h;
+    if (was != null && h !== was && window.scrollY > 0) window.scrollBy(0, h - was); // keep the meal you tapped where it was
+  }, [compact, !!trying]);
+  const weakNow = useMicroWeak();
+  const defaultSlot = () => (!PREFS.treeMatch || !treeNow ? 'none' : mealClaimSitting(treeNow.done, Date.now()) || treeNow.next || 'none');
+  const openScan = () => { setAddTo((v) => v || defaultSlot()); setAddOpen(false); setShowFuelScan(true); };
+  const slotPick = addTo && treeNow ? (
+    <label className="flex items-center gap-2 min-w-0" data-add-to-pick>
+      <span className="sr-only">Counts as</span>
+      <select value={addTo} onChange={(e) => setAddTo(e.target.value)} data-add-to-select className="min-w-0 max-w-[200px] min-h-[40px] bg-stone-800 border border-stone-700 rounded-xl pl-3 pr-2 text-[15px] font-semibold text-amber-400">
+        {treeNow.slots.map((sl) => <option key={sl} value={sl}>{mealShort(sl)}{treeNow.done[sl] ? (treeNow.done[sl].skipped ? ' · skipped' : ' · done, add to it') : ''}</option>)}
+        <option value="none">Not a meal</option>
+      </select>
+    </label>
+  ) : null;
+  const dayName = session.type === 'lift' ? 'Lift day' : session.type === 'cardio' ? 'Cardio day' : 'Rest day';
+
   return (
-    <div>
+    <div className="pb-16">
       {/* Date navigation — mirrors TodayView so past nutrition is reachable from here */}
       {setActiveDate && (
-        <div className="flex items-center gap-2 mb-3">
-          <button
-            onClick={() => setActiveDate(addDays(dateForKey, -1))}
-            className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700"
-            aria-label="Previous day"
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <div className="flex-1 bg-stone-900 border border-stone-800 rounded-md px-3 py-1.5 flex items-center justify-center gap-2">
-            <CalendarDays size={13} className="text-stone-500" />
-            <span className="text-xs mono text-stone-200">{isToday ? 'Today' : fmtDateLong(dateForKey)}</span>
+        <div className="flex items-center gap-1 mb-2">
+          <button onClick={() => setActiveDate(addDays(dateForKey, -1))} aria-label="Previous day" className="w-10 h-10 -ml-2.5 flex items-center justify-center text-stone-400"><ChevronLeft size={20} /></button>
+          <div className="min-w-0 flex-1">
+            <div className="text-[17px] font-semibold text-stone-50 leading-tight truncate">{isToday ? 'Today' : fmtDateLong(dateForKey)}</div>
+            <div className="text-[13px] text-stone-400 leading-tight truncate">{dayName}{refeed.active && <span className="text-amber-400" data-refeed-label> · Refeed day</span>}{targets.fromSteps ? <span data-steps-label> · {targets.fromSteps > 0 ? '+' : '−'}{Math.abs(targets.fromSteps)} cal from steps</span> : null}</div>
           </div>
-          <button
-            onClick={() => setActiveDate(addDays(dateForKey, 1))}
-            disabled={isFuture(addDays(dateForKey, 1))}
-            className="bg-stone-900 border border-stone-800 rounded-md p-1.5 text-stone-400 hover:border-stone-700 disabled:opacity-30 disabled:cursor-not-allowed"
-            aria-label="Next day"
-          >
-            <ChevronRight size={16} />
-          </button>
-          {!isToday && (
-            <button
-              onClick={() => setActiveDate(today())}
-              className="bg-stone-900 border border-stone-800 rounded-md px-2.5 py-1.5 text-[11px] mono text-amber-400 hover:border-amber-400/50"
-            >
-              Today
-            </button>
-          )}
-          {onBrowse && (
-            <button onClick={onBrowse} data-food-browse className="bg-stone-900 border border-stone-800 rounded-md px-2.5 py-1.5 text-[12px] text-stone-200 flex items-center gap-1.5 hover:border-stone-700">
-              <BookMarked size={13} className="text-amber-400" /> Browse
-            </button>
-          )}
+          {!isToday && <button onClick={() => setActiveDate(today())} className="min-h-[40px] px-3 text-[14px] text-amber-400">Today</button>}
+          {onBrowse && <button onClick={onBrowse} data-food-browse aria-label="Browse your library" className="w-10 h-10 flex items-center justify-center text-stone-400"><BookMarked size={19} /></button>}
+          <button onClick={() => setActiveDate(addDays(dateForKey, 1))} disabled={isFuture(addDays(dateForKey, 1))} aria-label="Next day" className="w-10 h-10 -mr-2.5 flex items-center justify-center text-stone-400 disabled:opacity-30"><ChevronRight size={20} /></button>
         </div>
       )}
 
-      {isToday && <CalorieCheckCard bmr={bmrFloor} onAccepted={() => { saveBaseAsk({ at: today() }); if (cardioIncl === false) saveCardioIncl(null); }} />}
-      {isToday && <StepsBaselineAsk ask={baseAsk} avg={stepsAvg} baseline={Number(stepsBase) || 0} onUse={(n) => { saveStepsBase(n); saveBaseAsk(null); }} onKeep={() => saveBaseAsk(null)} onLater={() => saveBaseAsk({ ...baseAsk, quiet: true })} />}
-      <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 mb-3" data-tour="food-totals">
-        <div className="text-[11px] uppercase tracking-wider text-stone-500 mono mb-3">
-          {isToday ? 'Today' : fmtDate(dateForKey)} · {session.type === 'lift' ? 'Lift Day' : session.type === 'cardio' ? 'Cardio Day' : 'Rest Day'}
-          {refeed.active && <span className="text-amber-400" data-refeed-label> · Refeed day</span>}
-          {targets.fromSteps ? <span className={targets.fromSteps > 0 ? 'text-emerald-300' : 'text-amber-300'} data-steps-label> · {targets.fromSteps > 0 ? '+' : '−'}{Math.abs(targets.fromSteps)} kcal from steps</span> : null}
+      <div ref={topRef} className={`bg-stone-900 border border-stone-800 rounded-2xl mb-4 ${compact || trying ? 'sticky z-10' : ''}`} style={compact || trying ? { top: 'calc(env(safe-area-inset-top, 0px) + 62px)' } : undefined} data-food-top={trying ? 'trying' : compact ? 'small' : 'full'}>
+        <button onClick={() => setDetails(!details)} aria-expanded={details} aria-label="Today's numbers" data-tour="food-totals" className={`w-full text-left ${compact ? 'px-2.5 py-2.5' : 'px-3 py-4'}`}>
+          <div className={`grid grid-cols-4 ${compact ? 'gap-1' : 'gap-2'}`}>
+            {[['Cal', 'cal', 'rgb(var(--accent))', '', 'kcal'], ['Protein', 'protein', '#30D158', 'g', 'protein'], ['Carbs', 'carbs', '#0A84FF', 'g', 'carbs'], ['Fat', 'fat', '#FF375F', 'g', 'fat']].map(([l, k, c, u, m]) => (
+              <MacroRing key={k} label={l} current={totals[k]} target={targets[k]} color={c} unit={u} small={compact} end={trying?.end ? trying.end[m] : null} />
+            ))}
+          </div>
+          {trying && <div className="text-[12px] text-stone-400 text-center mt-2.5 truncate" data-food-trying>Faded: where today ends with {trying.label.toLowerCase()}</div>}
+        </button>
+      </div>
+      {details && (
+        <div className="-mt-1 mb-3 text-[13px] text-stone-400 leading-relaxed space-y-1" data-food-details>
+          <div className="flex justify-between gap-3">
+          {bmrFloor ? (
+            <>
+              <span className="tabular">Floor (BMR): {bmrFloor.toLocaleString()} cal</span>
+              {(() => { const f = bmrFloorStatus(totals.cal, bmrFloor, dateForKey < today()); return <span className={f.kind === 'below' ? 'text-rose-400' : ''} data-bmr-floor={f.kind}>{f.text}</span>; })()}
+            </>
+          ) : (
+            <span>The BMR floor shows once you log a weight with body fat %</span>
+          )}
+          </div>
         </div>
-        {refeed.active && (
-          <div className="text-[11px] text-stone-500 -mt-1 mb-3 leading-relaxed" data-refeed-note>
+      )}
+      {refeed.active && (
+          <div className="text-[13px] text-stone-400 mb-3 leading-snug" data-refeed-note>
             {refeed.applied
               ? `Calories are at about maintenance (${refeed.maintenance.cal}${refeed.maintenance.source === 'estimate' ? ', a rough estimate' : ''}). The extra goes to carbs; protein and fat are unchanged.`
               : refeed.maintenance
                 ? 'Your normal target for today is already at or above maintenance, so nothing changes.'
                 : "Maintenance can't be worked out yet (log a weight with a body fat %), so today keeps its normal targets."}
           </div>
-        )}
-        <div className="grid grid-cols-4 gap-3">
-          <MacroRing label="Cal" current={totals.cal} target={targets.cal} color="rgb(var(--accent))" />
-          <MacroRing label="Protein" current={totals.protein} target={targets.protein} color="#30D158" unit="g" />
-          <MacroRing label="Carbs" current={totals.carbs} target={targets.carbs} color="#0A84FF" unit="g" />
-          <MacroRing label="Fat" current={totals.fat} target={targets.fat} color="#FF375F" unit="g" />
-        </div>
-        <div className="mt-4 pt-4 border-t border-stone-800 flex items-center justify-between text-[12px] mono text-stone-500">
-          {bmrFloor ? (
-            <>
-              <span>FLOOR: {bmrFloor.toLocaleString()} KCAL (BMR)</span>
-              {(() => { const f = bmrFloorStatus(totals.cal, bmrFloor, dateForKey < today()); return <span className={f.kind === 'below' ? 'text-rose-400' : 'text-stone-500'} data-bmr-floor={f.kind}>{f.text}</span>; })()}
-            </>
-          ) : (
-            <span>BMR floor shows once you log a weight with body fat %</span>
-          )}
-        </div>
-      </div>
+      )}
 
+      {isToday && <CalorieCheckCard bmr={bmrFloor} onAccepted={() => { saveBaseAsk({ at: today() }); if (cardioIncl === false) saveCardioIncl(null); }} />}
+      {isToday && <StepsBaselineAsk ask={baseAsk} avg={stepsAvg} baseline={Number(stepsBase) || 0} onUse={(n) => { saveStepsBase(n); saveBaseAsk(null); }} onKeep={() => saveBaseAsk(null)} onLater={() => saveBaseAsk({ ...baseAsk, quiet: true })} />}
       <MacroSuggestionCard />
-      {isToday && (
-        <MacroGapCard
-          totals={totals}
-          targets={targets}
-          foods={foods}
-          meals={meals}
-          tree={treeNow}
-          onLog={(items, slot) => {
-            // Sized for a meal: it counts as that meal.
-            if (slot) MEAL_PIN = { date: dateForKey, slot, at: Date.now() };
-            // Chain through one array so logging a combo doesn't drop its first item.
-            let cur = entries;
-            for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
-          }}
-        />
-      )}
-      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} avg={stepsAvg} bmr={bmrFloor} lb={bodyCompNow?.weight} plan={cardioPlan} included={cardioIncl} onIncluded={saveCardioIncl} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
 
 
-      {!addOpen && addTo && addTo !== 'none' && (
-        <div className="flex items-center justify-between gap-2 bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2 mb-2" data-add-to={addTo}>
-          <span className="text-[13px] text-stone-100">Logging to <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[addTo]}</span> in Meals</span>
-          <button onClick={cancelAddTo} data-add-to-cancel className="text-[11px] mono text-stone-400 underline underline-offset-2 shrink-0">Cancel</button>
-        </div>
+      <input ref={mealPhotoRef} type="file" accept="image/*" className="hidden" data-fuel-photo-library
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
+      <input ref={mealCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-fuel-photo-camera
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
+      {!trying && (
+        <FoodDock>
+          <button onClick={() => { setAddOpen(true); setAddTab('saved'); }} data-tour="food-add" className="flex-1 min-h-[48px] rounded-2xl bg-amber-400 text-stone-950 text-[16px] font-semibold flex items-center justify-center gap-1.5"><Plus size={19} /> Add food</button>
+          <button onClick={() => { setAddOpen(true); setAddTab('voice'); }} data-voice-open aria-label="Say what you're weighing" className="w-[52px] rounded-2xl bg-stone-800 text-stone-100 flex items-center justify-center"><Mic size={20} strokeWidth={1.75} /></button>
+          <button onClick={() => { setEstimateError(null); mealCameraRef.current?.click(); }} data-dock-camera aria-label="Take a photo of your food" className="w-[52px] rounded-2xl bg-stone-800 text-stone-100 flex items-center justify-center"><Camera size={20} strokeWidth={1.75} /></button>
+          <button onClick={openScan} data-dock-barcode aria-label="Scan a barcode" className="w-[52px] rounded-2xl bg-stone-800 text-stone-100 flex items-center justify-center"><ScanBarcode size={20} strokeWidth={1.75} /></button>
+        </FoodDock>
       )}
-      {/* Add food — one entry point for every logging method. */}
-      {!addOpen && (
-        <div className="flex gap-2 mb-4">
-          <button
-            onClick={() => { setAddOpen(true); setAddTab('saved'); }}
-            data-tour="food-add"
-            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-lg bg-amber-400 text-stone-950 font-semibold mono text-xs hover:bg-amber-300"
-          >
-            <Plus size={16} /> Add food
-          </button>
-          <button onClick={() => { setAddOpen(true); setAddTab('voice'); }} data-voice-open aria-label="Say what you're weighing"
-            className="shrink-0 w-14 flex items-center justify-center rounded-lg bg-stone-800 border border-stone-700 text-stone-100 hover:bg-stone-700">
-            <Mic size={18} />
-          </button>
-        </div>
+      {addOpen && addTab === 'voice' && (
+        <VoiceFoodScreen slotPick={slotPick} addLabel={addTo && addTo !== 'none' ? `Add to ${mealShort(addTo)}` : 'Add to log'}
+          est={{ mode: estimateMode, error: estimateError, items: voiceLogged.current ? estimateItems : [], meal, range: estimateRange, confidence: estimateConfidence, busy: brandBusy }}
+          onEstimate={(body, name) => { if (name) setMeal((m) => ({ ...m, name: capFirst(name) })); runMealEstimate(body); }}
+          onClear={() => { setEstimateMode(null); setEstimateItems([]); }}
+          onLog={(name) => { addMeal(name || meal.name || 'Weighed meal'); voiceDraftSave(null); closeAdd(); }}
+          onEdit={() => setAddTab('custom')} onClose={closeAdd} />
       )}
-      {!addOpen && <EatingOutPanel date={dateForKey} tree={treeNow} onLog={(items) => { let cur = entries; for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur; }} />}
-
-      {addOpen && (
-        <div className="bg-stone-900 border border-stone-800 rounded-xl mb-4 overflow-hidden">
-          {/* Sheet header: one search box, with scan and AI estimate beside it */}
-          <input ref={mealPhotoRef} type="file" accept="image/*" className="hidden" data-fuel-photo-library
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
-          <input ref={mealCameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-fuel-photo-camera
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleMealPhoto(f); }} />
-          {addTo && treeNow && (
-            <label className="flex items-center gap-2 px-3 py-2 border-b border-stone-800 bg-stone-950/60" data-add-to-pick>
-              <span className="text-[12px] text-stone-400 shrink-0">Counts as</span>
-              <select value={addTo} onChange={(e) => setAddTo(e.target.value)} data-add-to-select
-                className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-md px-2 py-1.5 text-[13px] font-semibold text-stone-100">
-                {treeNow.slots.map((sl) => (
-                  <option key={sl} value={sl}>{MEAL_SLOT_LABELS[sl]}{treeNow.done[sl] ? (treeNow.done[sl].skipped ? ' · skipped' : ' · done, add to it') : sl === treeNow.next ? ' · next' : ''}</option>
-                ))}
-                <option value="none">Not a meal: only counts toward the day</option>
-              </select>
-            </label>
-          )}
-          <div className="flex items-center gap-1.5 p-2 border-b border-stone-800 bg-stone-900" data-add-food>
-            <div className="relative flex-1 min-w-0">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-500" />
-              <input
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); if (addTab !== 'saved') setAddTab('saved'); }}
-                placeholder="Search any food…"
-                className="bg-stone-950 border border-stone-800 rounded-lg pl-8 pr-2 py-2 text-sm w-full focus:border-amber-400 focus:outline-none"
-                autoFocus={addTab !== 'voice'}
-              />
-            </div>
-            <button
-              onClick={() => { setEstimateError(null); mealPhotoRef.current?.click(); }}
-              className="shrink-0 p-2.5 rounded-lg bg-stone-800 border border-stone-700 text-amber-400 hover:bg-stone-700"
-              aria-label="Photo of your food" title="Photo of your food" data-fuel-photo
-            >
-              <Camera size={15} />
-            </button>
-            <button
-              onClick={() => { setAddOpen(false); setShowFuelScan(true); }}
-              className="shrink-0 p-2.5 rounded-lg bg-stone-800 border border-stone-700 text-emerald-400 hover:bg-stone-700"
-              aria-label="Scan a barcode" title="Scan a barcode" data-fuel-barcode
-            >
-              <ScanBarcode size={15} />
-            </button>
-            <button
-              onClick={() => { setAddTab(addTab === 'custom' ? 'saved' : 'custom'); setExpandedItem(null); }}
-              className={`shrink-0 p-2.5 rounded-lg border ${addTab === 'custom' ? 'bg-amber-400/10 border-amber-400 text-amber-400' : 'bg-stone-800 border-stone-700 text-sky-400 hover:bg-stone-700'}`}
-              aria-label="Estimate with AI or enter it yourself" title="Estimate with AI or enter it yourself"
-            >
-              <Sparkles size={15} />
-            </button>
-            <button onClick={() => { cancelAddTo(); closeAdd(); }} className="shrink-0 p-2 text-stone-500 hover:text-stone-300" aria-label="Close">
-              <X size={16} />
-            </button>
+      {addOpen && addTab !== 'voice' && (
+        <FoodSheet label="Add food" onClose={() => { cancelAddTo(); closeAdd(); }}>
+          <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
+            <b className="text-[18px] font-semibold shrink-0">Add{slotPick ? ' to' : ' food'}</b>{slotPick}
+            <button onClick={() => { cancelAddTo(); closeAdd(); }} data-add-close className="ml-auto w-11 h-11 -mr-2 flex items-center justify-center text-stone-400" aria-label="Close"><X size={20} /></button>
           </div>
+          {addTab === 'saved' && (
+          <div className="px-4" data-add-food>
+            <div className="relative">
+              <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-500" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search any food" aria-label="Search any food"
+                className="bg-stone-950 border border-stone-800 rounded-xl pl-10 pr-3 min-h-[48px] text-base w-full focus:border-amber-400 focus:outline-none" />
+            </div>
+            <div className="grid grid-cols-4 gap-2 mt-3">
+              {[['Talk', Mic, () => setAddTab('voice'), 'voice-row-open'], ['Photo', Camera, () => { setEstimateMode(null); setAddTab('custom'); }, 'fuel-photo'], ['Barcode', ScanBarcode, openScan, 'fuel-barcode'], ['Type it', Pencil, () => { setExpandedItem(null); setEstimateError(null); setEstimateMode('text'); setAddTab('custom'); }, 'add-type']].map(([l, I, go, d]) => (
+                <button key={l} onClick={go} {...{ [`data-${d}`]: true }} className="min-h-[62px] rounded-xl bg-stone-800 text-[13px] text-stone-200 flex flex-col items-center justify-center gap-1.5"><I size={19} strokeWidth={1.75} />{l}</button>
+              ))}
+            </div>
+            {!search.trim() && <div className="text-[14px] text-stone-400 mt-4 -mb-1">Your usuals</div>}
+          </div>
+          )}
 
-          <div className="p-3">
-            {addTab === 'voice' && (
-              <VoiceFoodPanel autoStart={!voiceLogged.current} onBack={() => setAddTab('saved')}
-                onEstimate={(body, name) => { if (name) setMeal((m) => ({ ...m, name: capFirst(name) })); setAddTab('custom'); runMealEstimate(body); }} />
-            )}
+          <div className="px-4 pt-3">
             {/* ── SAVED: one merged list of your meals + foods ──────────────── */}
             {addTab === 'saved' && (
               <div>
-                <button onClick={() => setAddTab('voice')} data-voice-row-open
-                  className="w-full flex items-center gap-2.5 rounded-lg border border-stone-700 bg-stone-800 px-3 py-2.5 mb-2 text-left text-[14px] text-stone-100">
-                  <Mic size={16} className="shrink-0" /> Talk while you weigh
-                </button>
-                {(missingMicros.length > 0 || savedMicro) && (
-                  <div className="flex items-center justify-between gap-2 mb-2 bg-stone-950/60 border border-stone-800 rounded px-2.5 py-1.5">
-                    <span className="mono text-[11px] text-stone-400 leading-snug">
-                      {savedMicro?.total
-                        ? `Estimating micronutrients… ${savedMicro.done}/${savedMicro.total}`
-                        : savedMicro?.error
-                          ? <span className="text-rose-300">{savedMicro.error}</span>
-                          : `${missingMicros.length} saved ${missingMicros.length === 1 ? 'item is' : 'items are'} missing some nutrients`}
-                    </span>
-                    {!savedMicro?.total && missingMicros.length > 0 && (
-                      <button onClick={fillSavedMicros} className="shrink-0 flex items-center gap-1 text-[11px] mono text-amber-400 hover:text-amber-300">
-                        <RefreshCw size={11} /> Fill micronutrients
-                      </button>
-                    )}
-                    {savedMicro?.total > 0 && <Loader2 size={12} className="animate-spin text-amber-400 shrink-0" />}
-                  </div>
-                )}
-                <div className="max-h-72 overflow-y-auto space-y-1">
+                <div>
                   {addResults.length === 0 ? (
                     <div className="text-center text-xs mono text-stone-500 py-6">
                       {search.trim()
@@ -39815,7 +40127,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                         : 'Nothing saved or logged yet. Type a food to search.'}
                     </div>
                   ) : (
-                    addResults.map((item) => {
+                    addResults.slice(0, search.trim() || moreUsuals ? 60 : 6).map((item) => {
                       const isExpanded = expandedItem === item.id;
                       const isFood = item._type === 'food';
                       const parsed = parseServing(item.serving);
@@ -39861,7 +40173,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                             : [0.5, 1, 1.5, 2];
 
                       return (
-                        <div key={item.id} className="bg-stone-950/60 border border-stone-800 rounded overflow-hidden">
+                        <div key={item.id} data-add-item className="border-b border-stone-800 overflow-hidden">
                           <div className="flex items-stretch">
                             <button
                               onClick={() => {
@@ -39874,22 +40186,15 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                   setAmountInput((a) => ({ ...a, [item.id]: '1' }));
                                 }
                               }}
-                              className="flex-1 min-w-0 text-left hover:bg-stone-800/50 px-3 py-2 transition-colors group"
+                              className="flex-1 min-w-0 text-left py-2.5 transition-colors group"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-sm text-stone-200 truncate flex items-center gap-2">
-                                    <span className={`text-[8px] mono uppercase tracking-wider px-1 py-0.5 rounded shrink-0 ${
-                                      item._type === 'log' ? 'text-emerald-400/80 bg-emerald-400/10 border border-emerald-400/20'
-                                        : item._type === 'db' ? 'text-stone-400 bg-stone-400/10 border border-stone-400/20'
-                                        : isFood ? 'text-sky-400/80 bg-sky-400/10 border border-sky-400/20' : 'text-amber-400/80 bg-amber-400/10 border border-amber-400/20'
-                                    }`}>
-                                      {item._type === 'log' ? 'Logged' : item._type === 'db' ? 'Common' : isFood ? 'Food' : 'Meal'}
-                                    </span>
-                                    {item.name}
+                                  <div className="text-[15px] text-stone-100 flex items-center gap-2 min-w-0">
+                                    <span className="truncate">{item.name}</span>
                                     {item.mode === 'prepped' && item.servingsRemaining > 0 && (
-                                      <span className="text-[11px] mono uppercase tracking-wider px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-400 bg-amber-400/10 shrink-0">
-                                        {item.servingsRemaining}/{item.totalServings} left
+                                      <span className="text-[12px] text-amber-400 shrink-0">
+                                        {item.servingsRemaining} left
                                       </span>
                                     )}
                                   </div>
@@ -39903,10 +40208,10 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                                 </div>
                                 {isExpanded
                                   ? <X size={14} className="text-stone-500 mt-1 flex-shrink-0" />
-                                  : <Plus size={14} className="text-stone-600 group-hover:text-amber-400 mt-1 flex-shrink-0" />}
+                                  : <Plus size={20} className="text-amber-400 mt-2 flex-shrink-0" />}
                               </div>
                             </button>
-                            {(item._type === 'food' || item._type === 'meal') && (
+                            {isExpanded && (item._type === 'food' || item._type === 'meal') && (
                             <button
                               onClick={() => deletePickerItem(item)}
                               className={`px-2.5 flex items-center justify-center border-l border-stone-800 transition-colors ${
@@ -40008,25 +40313,56 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
                     })
                   )}
                 </div>
+                {!search.trim() && !moreUsuals && addResults.length > 6 && <button onClick={() => setMoreUsuals(true)} data-add-more className="w-full min-h-[40px] text-[14px] text-stone-300">Show more</button>}
                 <div className="flex gap-2 mt-2.5">
                   <button
                     onClick={() => { setAddOpen(false); setShowFuelSearch(true); }}
                     className="flex-1 min-w-0 bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-3 py-2.5 flex items-center justify-center gap-1.5 mono text-[12px]"
                     data-add-online
                   >
-                    <Search size={13} className="text-emerald-400 shrink-0" />
+                    <Search size={13} className="text-stone-400 shrink-0" />
                     <span className="truncate">{search.trim() ? `Search online for "${search.trim()}"` : 'Search online'}</span>
                   </button>
-                  <button
-                    onClick={() => { setAddTab('custom'); setExpandedItem(null); }}
-                    className="shrink-0 bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 rounded px-3 py-2.5 flex items-center justify-center gap-1.5 mono text-[12px]"
-                  >
-                    <Edit3 size={13} className="text-rose-400" /> Enter it yourself
-                  </button>
                 </div>
-                <div className="mono text-[11px] text-stone-600 mt-2 leading-snug">
-                  Your saved and logged foods show first. Online results (USDA / Open Food Facts) are saved to your Library when you log them.
-                </div>
+                <div className="text-[12px] text-stone-500 mt-2 mb-4 leading-snug">Online results (USDA, Open Food Facts) are saved to your Library when you log them.</div>
+                {(missingMicros.length > 0 || savedMicro) && (
+                  <div className="flex items-center justify-between gap-2 mb-2 bg-stone-950/60 border border-stone-800 rounded px-2.5 py-1.5">
+                    <span className="mono text-[11px] text-stone-400 leading-snug">
+                      {savedMicro?.total
+                        ? `Estimating micronutrients… ${savedMicro.done}/${savedMicro.total}`
+                        : savedMicro?.error
+                          ? <span className="text-rose-300">{savedMicro.error}</span>
+                          : `${missingMicros.length} saved ${missingMicros.length === 1 ? 'item is' : 'items are'} missing some nutrients`}
+                    </span>
+                    {!savedMicro?.total && missingMicros.length > 0 && (
+                      <button onClick={fillSavedMicros} className="shrink-0 flex items-center gap-1 text-[11px] mono text-amber-400 hover:text-amber-300">
+                        <RefreshCw size={11} /> Fill micronutrients
+                      </button>
+                    )}
+                    {savedMicro?.total > 0 && <Loader2 size={12} className="animate-spin text-amber-400 shrink-0" />}
+                  </div>
+                )}
+                {!search.trim() && (
+                  <div data-add-ideas>
+      {isToday && (
+        <MacroGapCard
+          totals={totals}
+          targets={targets}
+          foods={foods}
+          meals={meals}
+          tree={treeNow}
+          onLog={(items, slot) => {
+            // Sized for a meal: it counts as that meal.
+            if (slot) MEAL_PIN = { date: dateForKey, slot, at: Date.now() };
+            // Chain through one array so logging a combo doesn't drop its first item.
+            let cur = entries;
+            for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur;
+          }}
+        />
+      )}
+      <EatingOutPanel date={dateForKey} tree={treeNow} onLog={(items) => { let cur = entries; for (const it of items) cur = logFromLibrary(it.item, it.servings, 'serving', it.servings, cur) || cur; }} />
+                  </div>
+                )}
               </div>
             )}
 
@@ -40351,28 +40687,27 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
               </div>
             )}
           </div>
-        </div>
+        </FoodSheet>
       )}
 
-      {/* Search / scan panels — logging directly to today */}
+      {/* Search / scan panels: they log directly to this day */}
       {showFuelSearch && (
-        <FoodSearchPanel
-          initialQuery={search}
-          onClose={() => { setShowFuelSearch(false); setSearch(''); }}
-          onPick={logSearchedFood}
-        />
+        <FoodSheet label="Search online" onClose={() => { setShowFuelSearch(false); setSearch(''); cancelAddTo(); }}>
+          <div className="p-4 pt-5">{slotPick && <div className="flex items-center gap-2 mb-3"><b className="text-[18px] font-semibold">Add to</b>{slotPick}</div>}
+          <FoodSearchPanel initialQuery={search} onClose={() => { setShowFuelSearch(false); setSearch(''); cancelAddTo(); }} onPick={logSearchedFood} /></div>
+        </FoodSheet>
       )}
       {showFuelScan && (
-        <BarcodeScannerPanel
-          onClose={() => setShowFuelScan(false)}
-          onPick={logSearchedFood}
-        />
+        <FoodSheet label="Scan a barcode" onClose={() => { setShowFuelScan(false); cancelAddTo(); }}>
+          <div className="p-4 pt-5">{slotPick && <div className="flex items-center gap-2 mb-3"><b className="text-[18px] font-semibold">Add to</b>{slotPick}</div>}
+          <BarcodeScannerPanel onClose={() => { setShowFuelScan(false); cancelAddTo(); }} onPick={logSearchedFood} /></div>
+        </FoodSheet>
       )}
 
       {treeClaim && (
         <div className="bg-amber-400/10 border border-amber-400/30 rounded-lg px-3 py-2.5 mb-3" data-tree-claim={treeClaim.slot}>
           <div className="flex items-start justify-between gap-2">
-            <div className="text-[13px] text-stone-100">{treeClaim.joined ? 'Added to' : 'Counted as'} <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[treeClaim.slot]}</span> in Meals.</div>
+            <div className="text-[13px] text-stone-100">{treeClaim.joined ? 'Added to' : 'Counted as'} <span className="font-semibold text-amber-300">{MEAL_SLOT_LABELS[treeClaim.slot]}</span>.</div>
             <button onClick={() => setTreeClaim(null)} className="text-stone-500 shrink-0" aria-label="Dismiss"><X size={14} /></button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
@@ -40380,17 +40715,25 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
             {treeClaim.open.map((s) => (
               <button key={s} onClick={() => moveTreeClaim(s)} data-tree-claim-move={s} className="text-[11px] mono rounded-md px-2 py-1 bg-stone-800 border border-stone-700 text-stone-200">{MEAL_SLOT_LABELS[s]}</button>
             ))}
-            <button onClick={() => moveTreeClaim(null)} data-tree-claim-drop className="text-[11px] mono rounded-md px-2 py-1 border border-stone-700 text-stone-400">Not a tree meal</button>
+            <button onClick={() => moveTreeClaim(null)} data-tree-claim-drop className="text-[11px] mono rounded-md px-2 py-1 border border-stone-700 text-stone-400">Not a meal</button>
           </div>
         </div>
       )}
 
-      {plan && <div className="mb-5" data-food-plan>{plan}</div>}
+      {plan && <div data-food-plan>{plan}</div>}
 
+      <FoodFold id="steps" icon={Footprints} title="Steps" value={Number(stepsEntry?.steps) > 0 ? Number(stepsEntry.steps).toLocaleString('en-US') : isToday ? 'Not logged yet' : 'None logged'}>
+      <StepsCard date={dateForKey} calc={stepsCalc} entry={stepsEntry} onChange={saveSteps} baseline={stepsBase} onBaseline={saveStepsBase} baseTargets={baseTargets} avg={stepsAvg} bmr={bmrFloor} lb={bodyCompNow?.weight} plan={cardioPlan} included={cardioIncl} onIncluded={saveCardioIncl} nudge={isToday && !(Number(stepsEntry?.steps) > 0)} />
+      </FoodFold>
+      <FoodFold id="micros" keep icon={Pill} title="Vitamins and minerals" value={weakNow.length ? `Low: ${weakNow.slice(0, 2).map((w) => w.label).join(', ')}` : ''}>
+      <MicronutrientPanel entries={entries} personal calTarget={targets.cal} date={dateForKey} filling={microFilling} weekBust={microWeekBust} calEaten={totals.cal} />
+      <MicroTrends entries={entries} date={dateForKey} calTarget={targets.cal} bust={microWeekBust} />
+      </FoodFold>
+      <FoodFold id="log" icon={ListChecks} title={isToday ? "Today's log" : 'Food log'} value={entries.length ? `${entries.length} ${entries.length === 1 ? 'item' : 'items'}${totals.cost > 0 ? ` · ${fmtMoney(totals.cost)}` : ''}` : 'Nothing yet'}>
+      {entries.length === 0 && <div className="text-[14px] text-stone-400">Food you log shows here, where you can check or delete it.</div>}
       {/* Meal list */}
       {entries.length > 0 && (
-        <div className="flex items-baseline justify-between mb-2">
-          <div className="text-[11px] uppercase tracking-wider text-stone-500 mono">Today's Log</div>
+        <div className="flex items-baseline justify-end mb-2">
           {totals.cost > 0 && (
             <div className="text-[11px] mono text-emerald-400/80 tabular flex items-center gap-1.5">
               <span className="text-stone-600 uppercase tracking-wider">Food cost:</span>
@@ -40473,20 +40816,19 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
         );
       })}
 
-      {/* Micronutrients: their own card, with the ones furthest from target showing. */}
-      <MicronutrientPanel entries={entries} personal calTarget={targets.cal} date={dateForKey} filling={microFilling} weekBust={microWeekBust} calEaten={totals.cal} />
-      <MicroTrends entries={entries} date={dateForKey} calTarget={targets.cal} bust={microWeekBust} />
+      </FoodFold>
 
-      <details className="mt-4 rounded-xl border border-stone-800 bg-stone-900/60 px-3 py-2.5" data-food-more>
-        <summary className="flex items-center gap-2 text-[13px] text-stone-200 cursor-pointer list-none"><Target size={14} className="text-stone-400" /><span className="flex-1">Protein per meal guide</span><ChevronDown size={14} className="text-stone-600" /></summary>
-        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400 mt-3 mb-1">
+      <FoodFold id="guide" icon={Target} title="Protein per meal guide" value="">
+        <div data-food-more>
+        <div className="grid grid-cols-5 gap-2 text-[11px] mono text-stone-400 ">
           <div className="text-center"><div className="text-stone-500">B'fast</div><div>45-55g</div></div>
           <div className="text-center"><div className="text-stone-500">Lunch</div><div>40-50g</div></div>
           <div className="text-center"><div className="text-stone-500">Post-WO</div><div>30-40g</div></div>
           <div className="text-center"><div className="text-stone-500">Dinner</div><div>45-55g</div></div>
           <div className="text-center"><div className="text-stone-500">Snack</div><div>20-30g</div></div>
         </div>
-      </details>
+        </div>
+      </FoodFold>
     </div>
   );
 }
@@ -40495,11 +40837,12 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse }) {
 // Library opens over it from Browse.
 function FoodView({ day, activeDate, setActiveDate }) {
   const [browse, setBrowse] = useState(SHARE_INBOX);
+  const [details, setDetails] = useState(false); // the circles were tapped: floor, targets and allowed ranges
   useEffect(() => { document.body.style.overflow = browse ? 'hidden' : ''; return () => { document.body.style.overflow = ''; }; }, [browse]);
   return (
     <div data-food-view>
-      <NutritionView day={day} activeDate={activeDate} setActiveDate={setActiveDate} onBrowse={() => setBrowse(true)}
-        plan={<MealTreeView day={day} activeDate={activeDate} />} />
+      <NutritionView day={day} activeDate={activeDate} setActiveDate={setActiveDate} onBrowse={() => setBrowse(true)} details={details} setDetails={setDetails}
+        plan={<MealTreeView day={day} activeDate={activeDate} details={details} />} />
       {browse && (
         <div className="fixed inset-0 z-50 bg-stone-950 overflow-y-auto" data-library-sheet>
           <div className="sticky top-0 z-10 bg-stone-950/95 backdrop-blur border-b border-stone-800" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
@@ -42278,7 +42621,7 @@ function MealsLibrary({ externalQuery = '', compact = false } = {}) {
 
 // Activity-style ring: thick rounded stroke with a soft glow in its own colour.
 // tone 'accent' and 'green' follow the theme; pass `color` for a fixed colour.
-function ProgressRing({ pct, size = 72, stroke = 7, tone = 'accent', color, children }) {
+function ProgressRing({ pct, ghost = null, size = 72, stroke = 7, tone = 'accent', color, children }) {
   const r = (size - stroke) / 2;
   const C = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
@@ -42287,6 +42630,7 @@ function ProgressRing({ pct, size = 72, stroke = 7, tone = 'accent', color, chil
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90 overflow-visible">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeWidth={stroke} className="text-stone-500" opacity="0.22" />
+        {ghost > p && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={strokeColor} strokeWidth={stroke} strokeDasharray={C} strokeDashoffset={C - (Math.min(100, ghost) / 100) * C} strokeLinecap="round" opacity="0.38" />}
         {p > 0 && (
           <circle
             cx={size / 2} cy={size / 2} r={r}
@@ -42306,15 +42650,23 @@ function ProgressRing({ pct, size = 72, stroke = 7, tone = 'accent', color, chil
   );
 }
 
-function MacroRing({ label, current, target, color, unit = '' }) {
-  const pct = target > 0 ? Math.min(100, (current / target) * 100) : 0;
+function MacroRing({ label, current, target, color, unit = '', end = null, small = false }) {
+  const pct = (v) => (target > 0 ? Math.min(100, (v / target) * 100) : 0);
+  const left = Math.round(target) - Math.round(current); const n = (v) => Math.round(v).toLocaleString('en-US');
+  const leftText = left >= 0 ? `${n(left)}${unit} left` : `${n(-left)}${unit} over`;
+  if (small) return (
+    <div key="small" className="flex items-center gap-[5px] min-w-0">
+      <ProgressRing pct={pct(current)} size={22} stroke={3.5} color={color} />
+      <div className="min-w-0"><div className="text-[13px] font-semibold tabular leading-tight">{n(Math.abs(left))}{unit}</div><div className="text-[11px] text-stone-400 leading-tight truncate">{{ Protein: 'Prot', Carbs: 'Carb' }[label] || label} {left >= 0 ? 'left' : 'over'}</div></div>
+    </div>
+  );
   return (
-    <div className="flex flex-col items-center">
-      <ProgressRing pct={pct} size={70} stroke={7} color={color}>
-        <div className="text-sm font-semibold tabular leading-none">{Math.round(current)}{unit}</div>
+    <div key="full" className="flex flex-col items-center" data-macro-ring={label}>
+      <ProgressRing pct={pct(current)} ghost={end == null ? null : pct(end)} size={70} stroke={7} color={color}>
+        <div className="text-sm font-semibold tabular leading-none">{n(end ?? current)}{unit}</div>
       </ProgressRing>
-      <div className="text-[12px] font-semibold text-stone-200 mt-2">{label}</div>
-      <div className="text-[11px] text-stone-500 tabular">of {target}{unit}</div>
+      <div className="text-[13px] font-semibold text-stone-200 mt-2">{label}</div>
+      <div className="text-[12px] text-stone-400 tabular">{end == null ? leftText : mealLandText(end, target, unit)}</div>
     </div>
   );
 }

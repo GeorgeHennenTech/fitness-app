@@ -6,7 +6,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = read('../src/App.jsx');
 const a = src.indexOf('// >>> MEAL TREE ENGINE'), b = src.indexOf('// <<< MEAL TREE ENGINE');
 assert.ok(a >= 0 && b > a);
-const api = new Function(`${src.slice(a, b)}\nreturn { mealPinnedSlot, MEAL_PIN_MS, mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN, mealTargetsShift, mealTargetsFor };`)();
+const api = new Function(`${src.slice(a, b)}\nreturn { mealBuildAround, mealNowList, mealDeal, mealPrepOption, mealLandText, MEAL_NOW, mealPinnedSlot, MEAL_PIN_MS, mealSlotWants, mealClaimSlot, mealClaimSitting, MEAL_CLAIM, MEAL_SLOTS, MEAL_OPTIONS, parseFoodsCsv, mealFoodIndex, mealMacros, mealRoundGrams, mealTargetsFor, mealRemaining, mealBuildTree, mealInRange, mealSwaps, mealResolveParsed, mealTargetsFromGoals, mealBuildRoll, mealBuildLabel, mealFitsWant, MEAL_BUILDS, mealOtherMatch, mealMixedMacros, mealAdd, mealZero, MEAL_EFFORTS, MEAL_EFFORT_SLOTS, mealApplyVariant, mealSwapIndex, mealTier1Chips, mealIngredientOptions, mealCostText, mealOrderOptions, mealStallCheck, mealUnitText, mealShortName, mealFit, MEAL_UNITS, mealYield, mealCost, mealUrgency, MEAL_DISH_TYPES, mealDishType, mealLibOption, mealLibEffort, mealAllOptions, mealFolders, mealSlotList, mealSlotBase, MEAL_EXTRA_SLOTS, MEAL_EYE, mealEyeball, mealEyeFraction, MEAL_MAINS, mealMainOf, mealOptionMains, mealMainSwap, mealMainVariants, mealFilterByMain, mealSizeOption, mealApplyVariant, mealMissing, mealKitchenVariants, mealFilterByKitchen, MEAL_KITCHEN, mealTargetsShift, mealTargetsFor };`)();
 const foods = api.parseFoodsCsv(read('../src/data/foods.csv'));
 const ix = api.mealFoodIndex(foods);
 const targets = JSON.parse(read('../src/data/targets.json'));
@@ -768,6 +768,37 @@ test('the meal picked in Counts as (or Ate other) takes the food logged', () => 
   assert.equal(api.mealPinnedSlot({ ...pin, slot: 'snack_4' }, '2026-12-11', {}, slots, now), null, 'not on today\'s list');
   assert.equal(api.mealPinnedSlot({ ...pin, at: now - api.MEAL_PIN_MS }, '2026-12-11', {}, slots, now), null, 'expired');
   assert.equal(api.mealPinnedSlot(null, '2026-12-11', {}, slots, now), null);
+});
+
+test('a chosen meal keeps its size and the other meals make up the difference', () => {
+  const prep = api.mealPrepOption({ id: 'm1', name: 'Turkey chili', mode: 'prepped', status: 'active', servingsRemaining: 1, cal: 300, protein: 30, carbs: 25, fat: 8 });
+  const args = { tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: ['breakfast'], ix, optionsOf: api.mealAllOptions([], [prep]) };
+  const base = api.mealBuildTree(args), t = api.mealBuildAround(args, [['dinner', 'prep:m1']]);
+  assert.deepEqual(t.open, base.open);
+  const chili = t.slots.dinner.options.find((o) => o.id === 'prep:m1');
+  assert.equal(chili.macros.kcal, 300, 'one serving left is the most it can use'); assert.ok(chili.prep);
+  const want = (x) => x.open.filter((s) => s !== 'dinner').reduce((n, s) => n + x.slots[s].want.kcal, 0);
+  near(want(t) + 300, want(base) + base.slots.dinner.want.kcal, 1, 'the day still adds up');
+  assert.deepEqual(api.mealBuildAround(args, []).slots.lunch.want, base.slots.lunch.want);
+  assert.deepEqual(api.mealBuildAround(args, [['dinner', 'gone']]).slots.lunch.want, base.slots.lunch.want, 'a batch that ran out is ignored');
+});
+test('swap only offers what can be made now, and shows three at a time without repeats', () => {
+  const none = { mode: 'prepped', servingsRemaining: 0, id: 'x', cal: 400 };
+  assert.equal(api.mealPrepOption(none), null); assert.equal(api.mealPrepOption({ ...none, servingsRemaining: 2, mode: 'composed' }), null);
+  const t = api.mealBuildTree({ tree, targets, dayType: 'lift', stall: false, eaten: api.mealZero(), doneSlots: [], ix });
+  assert.equal(api.mealNowList(t.slots.dinner, {}).length, 0, 'empty kitchen, no meals');
+  const have = Object.fromEntries(foods.map((f) => [f.name, true]));
+  const all = api.mealNowList(t.slots.dinner, have);
+  assert.ok(all.length > 3); assert.ok(!api.mealNowList(t.slots.dinner, have, all[0].id).some((o) => o.id === all[0].id));
+  const less = { ...have }; delete less[all[0].items.find((i) => i.grams >= 15).food];
+  assert.ok(!api.mealNowList(t.slots.dinner, less).some((o) => o.id === all[0].id), 'a missing food rules it out');
+  const list = ['a', 'b', 'c', 'd', 'e', 'f', 'p'].map((id) => ({ id, prep: id === 'p' }));
+  const one = api.mealDeal(list, null), two = api.mealDeal(list, one), three = api.mealDeal(list, two);
+  assert.ok(one.ids.includes('p')); assert.equal(one.ids.length, 3);
+  assert.equal(new Set([...one.ids, ...two.ids]).size, 6); assert.equal(new Set(three.ids).size, 3);
+  assert.equal(new Set([...one.ids, ...two.ids, ...three.ids]).size, 7);
+  assert.equal(api.mealDeal(list.slice(0, 2), null).ids.length, 2); assert.deepEqual(api.mealDeal([], null).ids, []);
+  assert.equal(api.mealLandText(2454, 2460), '6 under'); assert.equal(api.mealLandText(250, 240, 'g'), '10g over'); assert.equal(api.mealLandText(5, 5.2), 'on target');
 });
 
 console.log(`\n${passed} tests passed`);
