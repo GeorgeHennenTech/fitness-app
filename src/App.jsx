@@ -20961,7 +20961,7 @@ function NotifySettings({ live }) {
           </div>
           {isOpen && <div className="pb-3 space-y-2.5">
             <div className="rounded-2xl bg-stone-800 px-3 py-2.5 flex gap-2.5" data-notify-preview={p.real ? 'real' : 'example'}>
-              <img src="/icon-192-v2.png" alt="" className="w-9 h-9 rounded-lg shrink-0" />
+              <img src="/icon-192-v3.png" alt="" className="w-9 h-9 rounded-lg shrink-0" />
               <div className="min-w-0"><div className="text-[13px] font-semibold text-stone-50 leading-snug">{p.title}</div><div className="text-[13px] text-stone-300 leading-snug break-words">{p.body}</div></div>
             </div>
             <div className="text-[12px] text-stone-500">{p.real ? `From your data, for ${fmtDate(routineDateOf(p.at))}.` : 'An example: nothing of yours fits this one in the next 3 days.'}</div>

@@ -5,8 +5,8 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 const show = (d) => self.registration.showNotification(d.title || 'Tracker', {
   body: d.body || '',
   tag: d.tag || undefined,
-  icon: '/icon-192-v2.png',
-  badge: '/icon-192-v2.png',
+  icon: '/icon-192-v3.png',
+  badge: '/icon-192-v3.png',
   // Only screens inside this app.
   data: { type: d.type || '', url: /^\/\?go=[a-z]+$/.test(d.url || '') ? d.url : '/' },
 });
