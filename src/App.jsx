@@ -382,7 +382,65 @@ function stepsOffKcal(off, lb) {
   const o = stepsOffPhone(off); if (!o) return 0;
   return (0.1 + 1.8 * (o.grade / 100)) * o.metres * (Number(lb) || 0) * 0.45359 / 1000 * 5;
 }
-// entry: { steps, incline, grade, inclineSteps, offPhone?: { on, mins, mph, grade } }. baseline: the steps your targets already allow for.
+// ---- A photo of the treadmill's screen ----
+const TREADMILL_PROMPT = `This should be a photo of the display on a treadmill, taken during or after a walk. Read the numbers on it.
+
+Return ONLY JSON, no other text:
+{"machine":"treadmill"|"other"|"none","time":string|null,"timeKind":"elapsed"|"remaining"|"unknown","distance":number|null,"distanceUnit":"mi"|"km"|null,"speed":number|null,"speedUnit":"mph"|"kph"|null,"incline":number|null,"steps":number|null,"calories":number|null}
+
+Rules:
+- Copy only what you can read on the display. Never work out, estimate or guess a value: use null when it is missing, cut off, blurred or hidden by glare.
+- "machine": "other" for a bike, rower, elliptical or stair machine, "none" when there is no exercise machine display.
+- "time": the workout time exactly as shown, like "32:45" or "1:02:10". "timeKind" is "remaining" when it is labelled as time left or counting down, "elapsed" when it is the time done.
+- "distance": the total distance covered, not a lap or a goal. "speed": the average speed if one is shown, else the current speed. Pace (minutes per mile) is not speed.
+- "incline": the incline in percent, average if one is shown, else current.
+- "steps": the step count only if the display shows one.
+- Do not confuse heart rate, METs, level or program numbers with any of these.`;
+// "32:45" → 32.75, "1:02:10" → 62.17, "45" → 45 minutes.
+function treadmillMins(v) {
+  const t = String(v ?? '').trim(), m = /^(?:(\d{1,2}):)?(\d{1,3}):(\d{2})$/.exec(t);
+  const mins = m ? (Number(m[1]) || 0) * 60 + Number(m[2]) + Number(m[3]) / 60 : /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+  return mins > 0 && mins <= 600 ? Math.round(mins * 100) / 100 : null;
+}
+// The AI's reply → { ok, machine, mins, miles, mph, grade, steps, kcal, left, odd }. Anything unreadable is null.
+// Speed is distance over time when both are there: the screen's own speed is only that moment's.
+function treadmillRead(text) {
+  let j = null; const t = String(text || ''), a = t.indexOf('{'), b = t.lastIndexOf('}');
+  try { j = JSON.parse(t.slice(a, b + 1)); } catch { /* not readable */ }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, machine: 'none' };
+  const num = (v, lo, hi) => { const n = v == null || v === '' || typeof v === 'boolean' ? NaN : Number(String(v).replace(/,/g, '').replace(/[^\d.]+$/, '')); return n >= lo && n <= hi ? n : null; };
+  const km = 0.621371, r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
+  const left = j.timeKind === 'remaining', mins = left ? null : treadmillMins(j.time);
+  let miles = num(j.distance, 0.01, 60); if (miles != null && j.distanceUnit === 'km') miles *= km;
+  let shown = num(j.speed, 0.3, 25); if (shown != null && j.speedUnit === 'kph') shown *= km;
+  const avg = mins && miles ? miles / (mins / 60) : null, odd = avg != null && (avg < 0.5 || avg > 13);
+  if (odd) miles = null;
+  const mph = avg != null && !odd ? avg : shown;
+  const steps = num(j.steps, 1, 100000), kcal = num(j.calories, 1, 5000);
+  const out = { mins, miles: r2(miles), mph: r2(mph), grade: num(j.incline, 0, 40), steps: steps && Math.round(steps), kcal: kcal && Math.round(kcal), left, odd };
+  const machine = ['treadmill', 'other'].includes(j.machine) ? j.machine : 'none';
+  return { ...out, machine, ok: machine === 'treadmill' && [out.mins, out.miles, out.mph, out.steps].some((v) => v != null) };
+}
+// Two walks as one that burns the same: total time, average speed, incline averaged over the distance.
+function stepsWalkSum(a, b) {
+  const x = stepsOffPhone(a), y = stepsOffPhone(b); if (!x || !y) return y ? b : a;
+  const mins = x.mins + y.mins, metres = x.metres + y.metres, r2 = (v) => Math.round(v * 100) / 100;
+  return { mins: r2(mins), mph: r2(metres / 1609.34 / (mins / 60)), grade: r2((x.grade * x.metres + y.grade * y.metres) / metres), ...(a.steps && b.steps ? { steps: a.steps + b.steps } : {}) };
+}
+// Steps in a treadmill walk: the machine's own count, else its distance over your stride.
+function stepsInWalk(walk, cm) { const o = stepsOffPhone(walk); return Number(walk?.steps) > 0 ? Math.round(Number(walk.steps)) : o ? Math.round(o.metres / stepsStrideM(cm)) : 0; }
+// Puts a treadmill walk on the day's entry. phone: your phone was on you, so its steps are already
+// in the phone's count and only the hill is new. add: on top of what is there, not instead of it.
+function treadmillEntry(entry, walk, { phone, add, planned, cm }) {
+  const e = { ...(entry || {}) }; delete e.cardio; delete e.cardioOff;
+  if (!phone) return { ...e, offPhone: { ...(add && e.offPhone?.on ? stepsWalkSum(e.offPhone, walk) : walk), on: true } };
+  if (planned && !(e.offPhone?.on && add)) e.cardio = 'phone';
+  if (e.offPhone?.on && !add) e.offPhone = { ...e.offPhone, on: false };
+  const grade = Math.min(STEPS.maxGrade, Math.max(0, Number(walk.grade) || 0)), n = stepsInWalk(walk, cm), had = add && e.incline && Number(e.inclineSteps) > 0 ? Number(e.inclineSteps) : 0;
+  if (!grade) { if (!add) { e.incline = false; } return e; }
+  return { ...e, incline: true, inclineSteps: had + n, grade: had ? Math.round((had * (Number(e.grade) || 0) + n * grade) / (had + n) * 100) / 100 : grade };
+}
+// entry: { steps, incline, grade, inclineSteps, offPhone?: { on, mins, mph, grade, steps? (the machine's own count) } }. baseline: the steps your targets already allow for.
 // → null with nothing logged, { ready: false } with no body weight, else the numbers.
 // cardio: { plan: { mins, mph, grade } | null, included } for the walk in today's session. When your
 // targets already include scheduled cardio, its calories come off, but only once you have said what
@@ -404,7 +462,7 @@ function stepsDayCalc(entry, lb, cm, baseline = STEPS.baseline, cardio = null) {
   const sched = takeSched ? stepsOffKcal(plan, lb) : 0;
   return { ready: true, steps, inclineSteps: inc, grade, kcal: Math.round(kcal), baseKcal: Math.round(base), extra: Math.round(kcal - base - sched), cardioState, sumSched: Math.round(sched),
     inclineExtra: Math.round(stepsKcal(inc, lb, cm, grade) - stepsKcal(inc, lb, cm, 0)),
-    offKcal: Math.round(offKcal), offMiles: off ? Math.round(off.metres / 1609.34 * 10) / 10 : 0,
+    offKcal: Math.round(offKcal), offMiles: off ? Math.round(off.metres / 1609.34 * 10) / 10 : 0, offSteps: off ? stepsInWalk(entry.offPhone, cm) : 0,
     // The parts, split so that phone + treadmill − baseline always adds up to extra on screen.
     phoneKcal: Math.round(kcal) - Math.round(offKcal), phoneMiles: Math.round(steps * stepsStrideM(cm) / 1609.34 * 10) / 10, sumBase: Math.round(kcal) - Math.round(sched) - Math.round(kcal - base - sched),
     miles: Math.round(((steps * stepsStrideM(cm)) + (off ? off.metres : 0)) / 1609.34 * 10) / 10 };
@@ -8380,7 +8438,7 @@ function OffPhoneCardio({ e, set: setRaw, calc, field, plan = null }) {
     set({ offPhone: { mins: off.mins ?? pre?.mins ?? last?.mins ?? '', mph: off.mph ?? pre?.mph ?? last?.mph ?? '', grade: off.grade ?? pre?.grade ?? last?.grade ?? '', on: true } });
   };
   const change = (k, v) => {
-    const next = { ...off, [k]: v, on: true }; set({ offPhone: next });
+    const next = { ...off, [k]: v, on: true }; delete next.steps; set({ offPhone: next });
     if (stepsOffPhone(next)) storage.set('steps:offphone-last', { mins: next.mins, mph: next.mph, grade: next.grade });
   };
   return (
@@ -8400,7 +8458,7 @@ function OffPhoneCardio({ e, set: setRaw, calc, field, plan = null }) {
               <input type="number" inputMode="decimal" value={off.grade ?? ''} onChange={(ev) => change('grade', ev.target.value)} placeholder="0" data-steps-off-grade className={`${field} w-full`} /></label>
           </div>
           <div className="text-[11px] text-stone-500 mt-1.5" data-steps-off-result>
-            {waiting ? 'From your plan. Nothing counts until you tap Did it as planned or change a number.' : calc?.offKcal > 0 ? `About ${calc.offMiles} mi and ${calc.offKcal} kcal, added to your steps.` : 'Enter minutes and speed.'}
+            {waiting ? 'From your plan. Nothing counts until you tap Did it as planned or change a number.' : calc?.offKcal > 0 ? `About ${calc.offSteps.toLocaleString('en-US')} steps, ${calc.offMiles} mi and ${calc.offKcal} kcal, added to your day.` : 'Enter minutes and speed.'}
             {Number(off.mph) > OFF_PHONE.maxMph && ' Counted as 4.5 mph: the walking formula stops there.'}
             {!waiting && ' Leave this off if your phone or watch was on you.'}
           </div>
@@ -8409,8 +8467,91 @@ function OffPhoneCardio({ e, set: setRaw, calc, field, plan = null }) {
     </div>
   );
 }
+// Take or pick a photo of the treadmill's screen. The AI reads the numbers, you check them, then it is logged.
+function TreadmillPhoto({ entry, plan = null, onSave, className = '' }) {
+  const [st, setSt] = useState(null); // { url, busy, err, read }
+  const [f, setF] = useState({});
+  const [phone, setPhone] = useState(false), [add, setAdd] = useState(false);
+  const input = useRef(null), turn = useRef(0);
+  const lb = useBodyComp()?.weight, cm = useHeightCm();
+  useEffect(() => () => { turn.current++; }, []);
+  const close = () => { turn.current++; setSt(null); };
+  const take = async (file) => {
+    if (!file) return;
+    const me = ++turn.current; setF({}); setAdd(false); setSt({ busy: true });
+    storage.get('steps:treadmill-phone').then((v) => { if (me === turn.current) setPhone(v === true); }).catch(() => {});
+    try {
+      const url = await compressImageFile(file, { maxDim: 1600, quality: 0.85 });
+      if (me !== turn.current) return; setSt({ busy: true, url });
+      const x = treadmillRead(await aiPrompt(TREADMILL_PROMPT, url.split(',')[1]));
+      if (me !== turn.current) return;
+      const s2 = (v) => (v == null ? '' : String(v));
+      if (x.ok) setF({ mins: s2(x.mins), miles: s2(x.miles), mph: s2(x.mph), grade: s2(x.grade), steps: x.steps });
+      setSt({ url, read: x, err: x.ok ? '' : x.machine === 'other' ? "That doesn't look like a treadmill. This only works for walking on one." : "I couldn't read a treadmill screen in that photo. Try again closer up and without glare, or type the numbers in." });
+    } catch (err) { if (me === turn.current) setSt((c) => ({ ...c, busy: false, err: `${err?.message || 'That photo did not work.'} You can type the numbers in instead.` })); }
+  };
+  const change = (k, v) => setF((c) => {
+    const n = { ...c, [k]: v }; if (k !== 'grade') delete n.steps;
+    if (k === 'mph') n.miles = '';
+    else if (k !== 'grade' && Number(n.miles) > 0 && Number(n.mins) > 0) n.mph = String(Math.round(Number(n.miles) / (Number(n.mins) / 60) * 100) / 100);
+    return n;
+  });
+  const walk = { mins: Number(f.mins) || 0, mph: Number(f.mph) || 0, grade: Number(f.grade) || 0, ...(f.steps ? { steps: f.steps } : {}) };
+  const ok = !!stepsOffPhone(walk), x = st?.read, n = ok ? stepsInWalk(walk, cm) : 0, kcal = ok ? Math.round(stepsOffKcal(walk, lb)) : 0;
+  const had = entry?.offPhone?.on && stepsOffPhone(entry.offPhone) ? entry.offPhone : null, hill = phone && entry?.incline && Number(entry.inclineSteps) > 0;
+  const planGrade = plan?.grade > 0 && !(Number(f.grade) > 0) ? Math.round(plan.grade * 10) / 10 : null;
+  const save = () => {
+    onSave(treadmillEntry(entry, walk, { phone, add: add && !!(had || hill), planned: !!plan, cm }));
+    storage.set('steps:treadmill-phone', phone); if (!phone) storage.set('steps:offphone-last', { mins: walk.mins, mph: walk.mph, grade: walk.grade });
+    close();
+  };
+  const seg = (on) => `flex-1 min-h-11 rounded-xl px-2 text-[14px] ${on ? 'bg-amber-400 text-stone-950 font-semibold' : 'bg-stone-800 text-stone-200'}`;
+  return (
+    <div className={className} data-treadmill>
+      <input ref={input} type="file" accept="image/*" className="hidden" data-treadmill-file onChange={(ev) => { const file = ev.target.files?.[0]; ev.target.value = ''; take(file); }} />
+      <button onClick={() => input.current?.click()} data-treadmill-open className="w-full min-h-11 rounded-xl bg-stone-800 px-3 flex items-center justify-center gap-2 text-[14px] text-stone-100"><Camera size={18} strokeWidth={1.75} />Photo of the treadmill</button>
+      {st && (
+        <DaySheet label={st.busy ? 'Reading the treadmill' : 'Treadmill walk'} top onClose={close}>
+          <div data-treadmill-sheet={st.busy ? 'busy' : 'ready'}>
+            {st.url && <img src={st.url} alt="Your treadmill's screen" className="w-full max-h-44 object-contain rounded-xl bg-stone-950 mb-3" />}
+            {st.busy ? <div className="flex items-center gap-2 text-[15px] text-stone-300 py-2"><Loader2 size={18} className="animate-spin" />Reading the numbers…</div> : (
+              <>
+                {st.err && <div className="text-[14px] text-amber-300 leading-snug mb-3" role="alert" data-treadmill-err>{st.err}</div>}
+                {x?.ok && (x.left || x.odd || !ok) && <div className="text-[14px] text-amber-300 leading-snug mb-3" data-treadmill-check>{x.left ? 'The screen shows time left, not time walked. Enter your minutes.' : x.odd ? "The time and distance don't fit together. Check them against the photo." : 'Some numbers were missing. Fill in the empty ones.'}</div>}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[['mins', 'Minutes', '45'], ['miles', 'Miles', '2.4'], ['mph', 'Average mph', '3.2'], ['grade', 'Incline %', '0']].map(([k, label, ph]) => (
+                    <label key={k} className="block"><span className="block text-[13px] text-stone-400 mb-1">{label}</span>
+                      <input type="number" inputMode="decimal" value={f[k] ?? ''} onChange={(ev) => change(k, ev.target.value)} placeholder={ph} data-treadmill-field={k} className="w-full h-11 rounded-xl bg-stone-950 border border-stone-800 px-3 text-[16px] text-stone-50 tabular placeholder-stone-600 focus:border-amber-400 focus:outline-none" /></label>
+                  ))}
+                </div>
+                <div className="text-[13px] text-stone-400 leading-snug mt-2">Check the incline. The screen only shows it at that moment.{planGrade && <> <button onClick={() => change('grade', String(planGrade))} data-treadmill-plan-grade className="text-stone-100 underline underline-offset-2">Use {planGrade}% from your plan</button></>}</div>
+                <div className="mt-4 text-[15px] text-stone-50">Was your phone on you?</div>
+                <div className="flex gap-2 mt-1.5" role="radiogroup" aria-label="Was your phone on you?">
+                  <button role="radio" aria-checked={!phone} onClick={() => setPhone(false)} data-treadmill-phone="no" className={seg(!phone)}>No</button>
+                  <button role="radio" aria-checked={phone} onClick={() => setPhone(true)} data-treadmill-phone="yes" className={seg(phone)}>Yes</button>
+                </div>
+                <div className="text-[13px] text-stone-400 leading-snug mt-1.5" data-treadmill-phone-note>{phone ? `Your phone already counted these steps, so ${Number(f.grade) > 0 ? 'only the incline is added' : 'there is nothing to add without an incline'}.${Number(entry?.steps) > 0 ? '' : " Enter your phone's steps too, or the incline can't be counted."}` : 'These steps are added to what your phone says.'}</div>
+                {(had || hill) && <>
+                  <div className="mt-4 text-[15px] text-stone-50">You already logged {had ? `a ${Math.round(Number(had.mins))} min walk` : 'an incline walk'} today</div>
+                  <div className="flex gap-2 mt-1.5" role="radiogroup" aria-label="Replace it or add to it">
+                    <button role="radio" aria-checked={!add} onClick={() => setAdd(false)} data-treadmill-add="no" className={seg(!add)}>Replace it</button>
+                    <button role="radio" aria-checked={add} onClick={() => setAdd(true)} data-treadmill-add="yes" className={seg(add)}>This is another one</button>
+                  </div>
+                </>}
+                {ok && <div className="mt-4 text-[15px] text-stone-50" data-treadmill-result>{walk.steps ? '' : 'About '}{n.toLocaleString('en-US')} steps{kcal > 0 ? ` · about ${kcal} kcal` : ''}
+                  <span className="block text-[13px] text-stone-400 leading-snug mt-0.5">{walk.steps ? 'Steps are from the screen.' : 'Steps are worked out from the distance and your height.'}{x?.kcal ? ` The treadmill said ${x.kcal} kcal. The app uses its own estimate.` : ''}{walk.mph > OFF_PHONE.maxMph ? ' Counted as 4.5 mph: the walking formula stops there.' : ''}</span></div>}
+                <button onClick={save} disabled={!ok || (phone && !(walk.grade > 0) && !had && !hill && !plan)} data-treadmill-save className="w-full h-12 mt-4 rounded-xl bg-amber-400 text-stone-950 text-[16px] font-semibold disabled:opacity-40">{ok ? 'Log it' : 'Add minutes and speed'}</button>
+                <button onClick={() => input.current?.click()} data-treadmill-again className="w-full h-11 mt-1 text-[14px] text-stone-300">Try another photo</button>
+              </>
+            )}
+          </div>
+        </DaySheet>
+      )}
+    </div>
+  );
+}
 // The "Log your steps" row at the end of a routine: one box, saved to the same place as Food's Steps card.
-function StepsQuick({ date, entry, pad = 76 }) {
+function StepsQuick({ date, entry, plan = null, pad = 76 }) {
   const [val, setVal] = useState(entry?.steps ? String(entry.steps) : '');
   const [saved, setSaved] = useState(false);
   useEffect(() => { setVal(entry?.steps ? String(entry.steps) : ''); }, [entry?.steps, date]);
@@ -8421,11 +8562,16 @@ function StepsQuick({ date, entry, pad = 76 }) {
     await storage.set(`steps:${date}`, stepsStamp(cur, { ...cur, steps: n }));
     setSaved(true); setTimeout(() => setSaved(false), 1500);
   };
+  const cm = useHeightCm(), walked = entry?.offPhone?.on ? stepsInWalk(entry.offPhone, cm) : 0;
   return (
-    <div className="pr-3 pb-2.5 flex items-center gap-2" style={{ paddingLeft: pad }} data-steps-quick>
+    <div style={{ paddingLeft: pad }} className="pr-3 pb-2.5">
+    <div className="flex items-center gap-2" data-steps-quick>
       <input type="number" inputMode="numeric" value={val} onChange={(e) => setVal(e.target.value)} placeholder="Steps from your phone" aria-label="Steps today" data-steps-quick-input
         className="flex-1 min-w-0 bg-stone-950 border border-stone-800 rounded-md px-2.5 py-2 text-sm mono text-stone-100 placeholder-stone-600" />
       <button onClick={save} disabled={!(n > 0)} data-steps-quick-save className={`shrink-0 rounded-md px-3 py-2 text-[13px] font-semibold disabled:opacity-40 ${saved ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-100'}`}>{saved ? 'Saved' : 'Save'}</button>
+    </div>
+    <TreadmillPhoto entry={entry || {}} plan={plan} onSave={(next) => storage.set(`steps:${date}`, stepsStamp(entry, next))} className="mt-2" />
+    {walked > 0 && <div className="text-[13px] text-stone-400 mt-1.5" data-steps-quick-walk>Treadmill: {Math.round(Number(entry.offPhone.mins))} min, about {walked.toLocaleString('en-US')} steps on top.</div>}
     </div>
   );
 }
@@ -8542,6 +8688,7 @@ function StepsCard({ date, calc, entry, onChange, baseline, onBaseline, baseTarg
       )}
       <StepsCardioSetup included={included} onIncluded={onIncluded} hasPlan={!!plan} />
       {plan && <ScheduledCardio e={e} set={set} plan={plan} lb={lb} calc={calc} included={included === true} />}
+      <TreadmillPhoto entry={e} plan={plan} onSave={(next) => onChange(next)} className="mt-3" />
       <OffPhoneCardio e={e} set={set} calc={calc} field={field} plan={plan} />
       {calc && !calc.ready && <div className="text-[12px] text-amber-300 mt-3">Log a weight on the Progress tab and the steps will be turned into calories.</div>}
       {calc?.ready && (
@@ -22308,7 +22455,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
             {L.at?.[openX.id] && openX.kind !== 'workout' && <button onClick={() => { unmove(openX.id); setOpen(null); }} data-day-unmove className="flex-1 h-11 rounded-xl bg-stone-800 text-[14px] text-stone-100">Usual time</button>}
           </div>
           {openX.kind === 'supps' && !openX.skipped && <SupplementsCard inline editable date={date} onChange={suppSet} />}
-          {openX.kind === 'stepslog' && !openX.skipped && <StepsQuick date={date} entry={fuel?.steps} pad={0} />}
+          {openX.kind === 'stepslog' && !openX.skipped && <StepsQuick date={date} entry={fuel?.steps} plan={fuel?.cardio?.plan} pad={0} />}
           {openX.steps?.length > 0 && !openX.skipped && (
             <div className="pb-3" data-day-steps={openX.id}>
               {openX.steps.map((st) => { const on = (L.steps?.[openX.id] || []).includes(st.id); return (
@@ -24105,7 +24252,7 @@ const TOUR_CHAPTERS = [
   { id: 'food', title: 'Food', about: 'Logging meals and reading your targets', steps: [
     { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Each circle fills as you eat. The number inside is what you have had, and under it is what is left. Tap the circles for your targets, your calorie floor and where the day will land.' },
     { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a line here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
-    { tab: 'food', go: ['[data-food-fold="steps"]'], target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it.' },
+    { tab: 'food', go: ['[data-food-fold="steps"]'], target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it. For a treadmill walk, take a photo of the screen.' },
     { tab: 'food', target: '[data-food-plan]', title: 'Your meals', text: 'The line runs down your day: green where you have eaten, then the next meal, then the rest. Each is sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
     { tab: 'food', target: '[data-tour="food-add"]', title: 'Add food', text: 'This bar stays in reach. Add food opens your usual foods, search, restaurant orders and ideas for what to eat. The mic is a chat for weighing food out loud. Beside it are the camera and the barcode scanner.' },
     { tab: 'food', go: ['[data-food-fold="micros"]'], target: '[data-micro-panel]', title: 'Vitamins and minerals', text: 'Vitamins, minerals and other micronutrients from what you logged. The ones you are lowest on show first.' },

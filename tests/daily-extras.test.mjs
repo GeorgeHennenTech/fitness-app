@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const a = src.indexOf('// >>> DAILY EXTRAS'), b = src.indexOf('// <<< DAILY EXTRAS');
 assert.ok(a >= 0 && b > a, 'could not find the DAILY EXTRAS block');
-const D = new Function(`${src.slice(a, b)}\nreturn { STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, stepsStamp, stepsFlatEq, stepsAverage, stepsAverageDiffers, bmrFloorStatus, stepsEveryday, cardioFromText, stepsCardioPlan, stepsCardioAsk, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed, skipIsoAdd };`)();
+const D = new Function(`${src.slice(a, b)}\nreturn { treadmillRead, treadmillMins, treadmillEntry, stepsWalkSum, stepsInWalk, STEPS, STEPS_SHARES, OFF_PHONE, stepsOffPhone, stepsOffKcal, stepsShare, stepsStrideM, stepsKcal, stepsDayCalc, stepsApply, stepsStamp, stepsFlatEq, stepsAverage, stepsAverageDiffers, bmrFloorStatus, stepsEveryday, cardioFromText, stepsCardioPlan, stepsCardioAsk, suppClean, suppProgress, SUPP_DEFAULT, SKIP, skipMove, skipMissed, skipIsoAdd };`)();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -204,5 +204,34 @@ test('everyday average leaves scheduled cardio out', () => {
   assert.ok(D.stepsEveryday({ steps: 12000, cardio: 'phone' }, CM, plan) < 12000);
   const by = {}, plans = {}; for (let i = 1; i <= 12; i++) { const k = D.skipIsoAdd('2026-12-25', -i); by[k] = { steps: 8000, ...(i % 3 ? {} : { offPhone: did() }) }; plans[k] = i % 3 ? null : plan; }
   assert.equal(D.stepsAverage(by, '2026-12-25', CM, plans).steps, 8000);
+});
+test('treadmill photo: reads the reply, and never makes a number up', () => {
+  const read = (o) => D.treadmillRead(JSON.stringify({ machine: 'treadmill', timeKind: 'elapsed', ...o }));
+  assert.equal(D.treadmillMins('32:45'), 32.75); assert.equal(D.treadmillMins('1:02:30'), 62.5); assert.equal(D.treadmillMins('45'), 45); assert.equal(D.treadmillMins('0:00'), null); assert.equal(D.treadmillMins('--'), null);
+  const a = D.treadmillRead('Here:\n```json\n' + JSON.stringify({ machine: 'treadmill', time: '45:00', timeKind: 'elapsed', distance: 2.4, distanceUnit: 'mi', speed: 0, speedUnit: 'mph', incline: 12, steps: null, calories: '412 kcal' }) + '\n```');
+  assert.deepEqual([a.ok, a.mins, a.miles, a.mph, a.grade, a.steps, a.kcal], [true, 45, 2.4, 3.2, 12, null, 412]); // average speed, though the belt had stopped
+  assert.equal(read({ time: '60:00', distance: 5, distanceUnit: 'km' }).mph, 3.11); assert.equal(read({ time: '30:00', speed: 5, speedUnit: 'kph' }).mph, 3.11);
+  assert.equal(read({ time: '30:00', distance: 1.5, speed: 3.4 }).mph, 3); // the distance beats the speed of that moment
+  const left = read({ time: '12:00', timeKind: 'remaining', distance: 1.5, speed: 3 }); assert.deepEqual([left.mins, left.left, left.mph, left.ok], [null, true, 3, true]);
+  const odd = read({ time: '3:00', distance: 24, speed: 3.2 }); assert.deepEqual([odd.odd, odd.miles, odd.mph], [true, null, 3.2]);
+  assert.equal(read({ time: '30:00', speed: 3, incline: null }).grade, null); assert.equal(read({ time: '30:00', speed: 3, incline: 0 }).grade, 0);
+  assert.equal(D.treadmillRead('{"machine":"other","time":"20:00"}').ok, false); assert.equal(read({}).ok, false); assert.equal(D.treadmillRead('sorry').ok, false); assert.equal(D.treadmillRead('').machine, 'none');
+});
+test('treadmill photo: logging it with and without the phone', () => {
+  const walk = { mins: 45, mph: 3.2, grade: 12 }, n = D.stepsInWalk(walk, CM); assert.equal(n, 4768); assert.equal(D.stepsInWalk({ ...walk, steps: 5010 }, CM), 5010);
+  const off = D.treadmillEntry({ steps: 6000, cardio: 'missed', cardioOff: true, use: 'eat' }, walk, { phone: false, cm: CM });
+  assert.deepEqual(off, { steps: 6000, use: 'eat', offPhone: { ...walk, on: true } }); assert.equal(D.stepsDayCalc(off, 227, CM).offSteps, n);
+  // on you: the phone has the steps, so only the hill is new, and nothing is counted twice
+  const on = D.treadmillEntry({ steps: 9000 }, walk, { phone: true, planned: true, cm: CM });
+  assert.deepEqual(on, { steps: 9000, cardio: 'phone', incline: true, inclineSteps: n, grade: 12 });
+  const c = D.stepsDayCalc(on, 227, CM); assert.equal(c.offKcal, 0); near(c.kcal, D.stepsKcal(9000 - n, 227, CM) + D.stepsKcal(n, 227, CM, 12), 1, 'hill only');
+  // switching the answer takes the earlier version off
+  assert.equal(D.treadmillEntry(off, walk, { phone: true, cm: CM }).offPhone.on, false);
+  // a second walk adds up to the same calories as the two apart
+  const w2 = { mins: 20, mph: 2.5, grade: 3 }, two = D.treadmillEntry(off, w2, { phone: false, add: true, cm: CM });
+  assert.equal(two.offPhone.mins, 65); near(D.stepsOffKcal(two.offPhone, 227), D.stepsOffKcal(walk, 227) + D.stepsOffKcal(w2, 227), 2, 'sum');
+  assert.equal(D.treadmillEntry(off, w2, { phone: false, cm: CM }).offPhone.mins, 20);
+  const hills = D.treadmillEntry(on, w2, { phone: true, add: true, cm: CM }); assert.equal(hills.inclineSteps, n + D.stepsInWalk(w2, CM)); assert.ok(hills.grade > 3 && hills.grade < 12);
+  assert.equal(D.treadmillEntry({ steps: 9000 }, { mins: 30, mph: 3, grade: 0 }, { phone: true, cm: CM }).incline, false);
 });
 console.log(`\n${n} daily extras tests passed`);
