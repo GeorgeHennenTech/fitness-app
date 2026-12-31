@@ -34,6 +34,9 @@ await test('your own average needs 7 counted days and takes training out', () =>
   assert.equal(W.waterLearn([...Array(6).fill(d(100, 0)), d(5, 0, { skip: true }), W.waterDayClean({})], cfg).oz, null);
   assert.equal(W.waterLearn([...Array(4).fill(d(100, 0)), ...Array(4).fill(d(116, 60))], cfg).oz, 100);
 });
+await test('a widget with no id yet is told it is not linked', async () => {
+  const r = await get('none', D); assert.equal(r.code, 200); assert.deepEqual(r.body, { linked: false });
+});
 await test('which blocks are water', () => {
   for (const t of ['Water', 'Drink water', 'Hydrate', '24 oz water']) assert.ok(W.waterIsItem({ kind: 'task', title: t }), t);
   for (const t of ['Water the plants', 'Water bill', 'Watering my garden', 'Read']) assert.ok(!W.waterIsItem({ kind: 'task', title: t }), t);

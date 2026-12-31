@@ -6,6 +6,7 @@
 //
 //   POST { water: { pair: true } }                → the widget: { id, code }, the code works for 15 minutes, once
 //   GET  ?water=<id>&date=<day>                   → the widget: { linked, total, need, oz }
+//   GET  ?water=none                              → a widget with no id yet: { linked: false }
 //   POST { water: { id, add: { k, date, oz } } }  → the widget logs a drink. The same k twice is one drink.
 //   POST { water: { id, undo: { k, date } } }     → the widget takes a drink back
 //   POST { water: { claim: code } }               → the app: { id }
@@ -50,6 +51,7 @@ async function view(id, v, date) {
 
 export async function waterHandler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
+  if (req.method === 'GET' && req.query?.water === 'none') return res.status(200).json({ linked: false });
   if (!DB_URL() || !DB_TOKEN()) return res.status(503).json({ error: "Water syncing isn't set up on the server: the database isn't connected to this project." });
   const bad = (code, error) => res.status(code).json({ error });
   try {
