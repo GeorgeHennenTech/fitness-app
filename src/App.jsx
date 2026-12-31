@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sunrise, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square, ChefHat, Refrigerator, Send, Pill, Ellipsis, RotateCcw } from 'lucide-react';
+import { Sunrise, ChevronUp, Moon, Eye, ArrowUpDown, Pencil, CalendarCheck, Snowflake, Dumbbell, TrendingUp, Camera, Apple, Activity, Calendar, Target, ChevronRight, ChevronLeft, Plus, Check, Trash2, Save, Image as ImageIcon, ArrowUp, ArrowDown, Flame, BookMarked, FileImage, X, Copy, CalendarDays, Edit3, Search, Sparkles, Settings, Loader2, AlertCircle, Info, Play, ChevronDown, Clock, Receipt, Upload, FileText, Download, RefreshCw, Star, Minus, GitBranch, ScanBarcode, Images, ThumbsDown, Palette, Database, Utensils, User, SlidersHorizontal, Footprints, PillBottle, GripVertical, ListChecks, Lock, LockOpen, Trophy, Lightbulb, Shuffle, Hourglass, Goal, Flag, ListTodo, Wand2, Bed as IcBed, Bike as IcBike, BookOpen as IcBookOpen, Brain as IcBrain, Briefcase as IcBriefcase, Car as IcCar, Coffee as IcCoffee, CupSoda as IcCupSoda, Dog as IcDog, Droplet as IcDroplet, Gamepad2 as IcGamepad2, HeartPulse as IcHeartPulse, Home as IcHome, Laptop as IcLaptop, Music as IcMusic, PersonStanding as IcPersonStanding, Phone as IcPhone, ShoppingCart as IcShoppingCart, ShowerHead as IcShowerHead, Tv as IcTv, Users as IcUsers, Bell as IcBell, StickyNote, Sun as IcSun, Medal as IcMedal, Repeat as IcRepeat, BatteryLow as IcBatteryLow, BatteryFull as IcBatteryFull, ClipboardCheck as IcReview, UtensilsCrossed, Mic, Square, ChefHat, Refrigerator, Send, Pill, Ellipsis, RotateCcw } from 'lucide-react';
 import mammoth from 'mammoth';
 import { NOTIFY_TYPES, notifyClean, notifyPlan, notifyText, notifyQuiet, notifyInQuiet } from '../scripts/reminders/rules.mjs';
 import MEAL_FOODS_CSV from './data/foods.csv?raw';
@@ -707,6 +707,7 @@ function routineItemClean(raw) {
   if (kind === 'workout' && routineMin(raw?.lateAt) != null) out.lateAt = routineHHMM(routineMin(raw.lateAt));
   if (typeof raw?.type === 'string' && raw.type) out.type = raw.type;
   if (routineIconOk(raw?.icon)) out.icon = raw.icon;
+  if (typeof raw?.guide === 'string' && raw.guide && (kind === 'task' || kind === 'supps')) out.guide = raw.guide; // shows that guide's steps
   const steps = (Array.isArray(raw?.steps) ? raw.steps : []).map((st) => ({ id: String(st?.id || routineUid('s')), text: String(st?.text ?? '').trim() })).filter((st) => st.text).slice(0, 12);
   if (steps.length) out.steps = steps;
   if (out.lock && raw?.block) out.block = true;
@@ -843,9 +844,11 @@ function routineStateClean(raw) {
     const t = tpls.find((x) => x.items.some((it) => it.kind === 'supps'));
     if (t) t.items.find((it) => it.kind === 'supps').daily = true;
   }
+  const guides = (Array.isArray(raw?.guides) ? raw.guides : []).map(routineGuideClean).filter(Boolean).slice(0, ROUTINE_GUIDE.guides), gids = new Set(guides.map((g) => g.id));
+  for (const t of tpls) t.items = t.items.map((it) => { if (!it.guide || gids.has(it.guide)) return it; const { guide, ...r } = it; return r; });
   let out = { wakeRow: true, stepsRow: true, notifySet: true, ...(raw?.notifyNews || (raw?.tpls && !raw.notifySet) ? { notifyNews: true } : {}), tpls, week, rules: (Array.isArray(raw?.rules) ? raw.rules : []).map(routineRuleClean).filter(Boolean),
     types: (Array.isArray(raw?.types) ? raw.types : []).map(routineTypeClean).filter(Boolean), look: routineLookClean(raw?.look),
-    icons: routineIconsClean(raw?.icons) };
+    icons: routineIconsClean(raw?.icons), guides, waits: (Array.isArray(raw?.waits) ? raw.waits : []).map((w) => routineWaitClean(w, guides)).filter(Boolean) };
   for (const t of tpls) if (t.items.some((it) => it.daily)) out = routineDailySync(null, out, t.id);
   return out;
 }
@@ -1246,7 +1249,10 @@ function routineReviewWeek(todayStr) { const wd = new Date(`${todayStr}T12:00:00
 // The routine a date uses: the one picked for that day, else the one set for its weekday.
 function routineTplFor(state, dateStr, log) {
   const id = log?.tpl && state.tpls.some((t) => t.id === log.tpl) ? log.tpl : state.week[routineWeekday(dateStr)];
-  return state.tpls.find((t) => t.id === id) || state.tpls[0];
+  const tpl = state.tpls.find((t) => t.id === id) || state.tpls[0];
+  if (!tpl.items.some((it) => it.guide)) return tpl;
+  // A guide's block carries the guide's steps, so they tick like any other steps.
+  return { ...tpl, items: tpl.items.map((it) => { const g = it.guide && (state.guides || []).find((q) => q.id === it.guide), st = (g?.steps || []).filter((q) => String(q.text).trim()); return st.length ? { ...it, steps: st } : it; }) };
 }
 // What is true today. dayType comes from the workout plan; ws is 'on' | 'moved' | 'off'.
 // extra: { done (the workout is done), rough (rough morning check-in), wake (minutes), weekday (1..7), date }
@@ -2091,6 +2097,123 @@ function routineReviewStory(w) {
   const ideas = order.map((k) => all[k]).filter(Boolean);
   if (!ideas.length) ideas.push({ text: 'Do the same again', why: mean == null ? 'Log a few days and next week has something to go on.' : 'It worked.' });
   return { head, circles, lines: lines.slice(0, 4), ideas };
+}
+// ---- Guides: step-by-step routines (hair, skin) you can look up, and put on the calendar as a block ----
+// state.guides: [{ id, name, about?, steps: [{ id, text, note? }] }]. An item with guide: id shows that guide's steps.
+const ROUTINE_GUIDE = { guides: 20, steps: 40 };
+function routineGuideClean(raw) {
+  const name = String(raw?.name ?? '').trim(), about = String(raw?.about ?? '').trim();
+  const steps = (Array.isArray(raw?.steps) ? raw.steps : []).map((st) => { const note = String(st?.note ?? '').trim(); return { id: String(st?.id || routineUid('s')), text: String(st?.text ?? '').trim(), ...(note ? { note } : {}) }; }).filter((st) => st.text).slice(0, ROUTINE_GUIDE.steps);
+  if (!name && !steps.length) return null;
+  return { id: String(raw?.id || routineUid('g')), name: name || 'Guide', ...(about ? { about } : {}), steps };
+}
+// Pasted text → steps. One line is one step; in a numbered list, lines without a number are the note of the step above.
+function routineGuideSteps(text) {
+  const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim()), num = /^\s*(?:step\s*)?\d{1,2}\s*[.):-]\s+/i, out = [];
+  const listed = lines.filter((l) => num.test(l)).length >= 2;
+  for (const l of lines) {
+    const t = l.replace(num, '').replace(/^\s*[-*•–]\s+/, '').trim(); if (!t) continue;
+    if (listed && !num.test(l)) { const last = out[out.length - 1]; if (last) last.note = last.note ? `${last.note}\n${t}` : t; continue; }
+    out.push({ id: routineUid('s'), text: t });
+  }
+  return out.slice(0, ROUTINE_GUIDE.steps);
+}
+// ---- Waits: "at least 4 hours after minoxidil, before moisturizer" ----
+// state.waits: [{ id, after, then, mins, off? }]. A ref is 'g:<guide>', 's:<guide>:<step>' or 't:<item name>'.
+function routineRefText(ref, guides) {
+  const [k, gid, sid] = String(ref || '').split(':'), g = (guides || []).find((q) => q.id === gid);
+  if (k === 't') return String(ref).slice(2);
+  return k === 'g' ? g?.name || '' : k === 's' ? g?.steps.find((st) => st.id === sid)?.text || '' : '';
+}
+function routineWaitClean(raw, guides) {
+  const after = String(raw?.after ?? ''), then = String(raw?.then ?? ''), mins = Math.round(Number(raw?.mins));
+  if (after === then || !(mins >= 5 && mins <= 2880) || !routineRefText(after, guides) || !routineRefText(then, guides)) return null;
+  return { id: String(raw.id || routineUid('w')), after, then, mins, ...(raw.off ? { off: true } : {}) };
+}
+// A guide deleted: its blocks stay as plain blocks, its waits go.
+function routineDropGuide(state, id) {
+  const guides = (state.guides || []).filter((g) => g.id !== id);
+  return { ...state, guides, waits: (state.waits || []).filter((w) => routineRefText(w.after, guides) && routineRefText(w.then, guides)), tpls: state.tpls.map((t) => ({ ...t, items: t.items.map((it) => { if (it.guide !== id) return it; const { guide, ...r } = it; return r; }) })) };
+}
+function routineWaitSpan(mins) { const h = mins / 60; return mins >= 60 && mins % 30 === 0 ? `${h} hour${h === 1 ? '' : 's'}` : routineSpan(mins); }
+// Is this the thing the ref names, or the block that has that step in it?
+function routineRefOn(ref, x) {
+  const [k, gid] = String(ref || '').split(':');
+  return k === 't' ? routineKey(x?.title) === routineKey(String(ref).slice(2)) : !!gid && x?.guide === gid;
+}
+// When it was ticked that day (ms), or null.
+function routineRefTick(ref, x, log) {
+  if (!routineRefOn(ref, x)) return null;
+  const d = Number(log?.done?.[x.id]?.at) || null, sid = ref[0] === 's' ? ref.split(':')[2] : null;
+  if (!sid) return d;
+  return Number(log?.stepAt?.[x.id]?.[sid]) || (d && (log?.steps?.[x.id] || []).includes(sid) ? d : null);
+}
+// The last time it was really done: minutes from today's midnight (yesterday's are negative), or null.
+// days: [{ items, log }] for today and yesterday; mid: today's midnight in ms.
+function routineRefLast(ref, days, mid) {
+  const all = (days || []).flatMap(({ items, log }) => (items || []).map((x) => routineRefTick(ref, x, log))).filter((t) => t != null);
+  return all.length ? (Math.max(...all) - mid) / 60000 : null;
+}
+const routineWaitUp = (m) => Math.ceil(Math.round(m) / 5) * 5;
+// Every block today that starts before its wait is over: [{ wait, id, title, start, mins, ready, ticked }].
+// The wait counts from the tick; until then, from the end of the block before it in the plan.
+function routineWaitEarly({ timed, waits, days, mid, done }) {
+  const live = (timed || []).filter((x) => !x.skipped && !x.anytime && x.kind !== 'divider' && x.kind !== 'free'), log = days?.[0]?.log, out = [];
+  for (const w of waits || []) {
+    if (w.off || log?.waitOff?.[w.id]) continue;
+    const last = routineRefLast(w.after, days, mid);
+    for (const x of live) {
+      if (x.kind === 'workout' || done?.[x.id] || !routineRefOn(w.then, x) || routineRefTick(w.then, x, log) != null) continue;
+      if (w.then[0] === 's' && (log?.steps?.[x.id] || []).includes(w.then.split(':')[2])) continue;
+      const plan = live.filter((y) => y !== x && routineRefOn(w.after, y) && routineRefTick(w.after, y, log) == null && y.start <= x.start).map((y) => y.end);
+      const from = Math.max(last ?? -Infinity, ...plan); if (!Number.isFinite(from)) continue;
+      const ready = routineWaitUp(from + w.mins);
+      if (x.start < ready) out.push({ wait: w, id: x.id, title: x.title, start: x.start, mins: x.mins || 0, ready, ticked: from === last });
+    }
+  }
+  return out.sort((a, b) => b.ready - a.ready).filter((e, i, l) => l.findIndex((q) => q.id === e.id) === i);
+}
+// One of those to move by itself, and where to: the first open time once the wait is over. Not one you gave a
+// time yourself, not one you have started, and not past midnight.
+function routineWaitMove(early, timed, log, now = 0) {
+  for (const e of early || []) {
+    if (e.ready <= now) continue; // long enough already: do it whenever
+    const mine = log?.at?.[e.id];
+    if ((mine && !mine.keep && !mine.wait) || log?.steps?.[e.id]?.length || e.ready + e.mins > 1435) continue;
+    const o = routineOpenTimes(timed, e.ready, e.mins, e.id, 1440)[0];
+    if (o && o.at + e.mins <= 1440 && o.at <= 1435) return { ...e, at: o.at, in: o.in, off: o.off };
+  }
+  return null;
+}
+// That move made. What came after it stays where it was.
+function routineWaitApply(log, timed, mv, retime) {
+  const n = { ...log, at: { ...(log?.at || {}), [mv.id]: { at: routineHHMM(mv.at), wait: mv.wait.id, ...(mv.in ? { in: mv.in, off: mv.off || 0 } : {}) } }, delays: (log?.delays || []).filter((q) => q.hold !== mv.id) };
+  const was = (timed || []).find((x) => x.id === mv.id), h = was?.lock && was.at ? null : routineHold(timed, [mv.id], Infinity, retime(n));
+  if (h) n.delays = [...n.delays, h];
+  if (!n.delays.length) delete n.delays;
+  return n;
+}
+// The same check on a routine as written: [{ wait, id, title, start, at, tooLate }].
+function routineWaitTpl(tpl, waits) {
+  const rows = routineTimes(routineLine(tpl?.items || []), tpl?.start, []).filter((x) => x.kind !== 'divider' && x.kind !== 'free'), days = (x) => x.days || [1, 2, 3, 4, 5, 6, 7], out = [];
+  for (const w of waits || []) for (const x of w.off ? [] : rows) {
+    if (x.kind === 'workout' || !routineRefOn(w.then, x)) continue;
+    const ends = rows.filter((y) => y !== x && routineRefOn(w.after, y) && y.start <= x.start && days(y).some((d) => days(x).includes(d))).map((y) => y.end);
+    const ready = ends.length ? routineWaitUp(Math.max(...ends) + w.mins) : null;
+    if (ready == null || x.start >= ready) continue;
+    const at = routineOpenTimes(rows, ready, x.mins || 0, x.id, 1440)[0]?.at;
+    out.push({ wait: w, id: x.id, title: x.title, start: x.start, at: at ?? null, tooLate: at == null || at + (x.mins || 0) > 1435 });
+  }
+  return out;
+}
+// What to say next to a guide or one of its steps. → [{ id, text, until }] (until: minutes, only while you still have to wait)
+function routineWaitNotes(ref, { waits, guides, days, mid, now }) {
+  return (waits || []).filter((w) => !w.off && w.then === ref).map((w) => {
+    const last = days ? routineRefLast(w.after, days, mid) : null, name = routineRefText(w.after, guides), until = last == null ? null : routineWaitUp(last + w.mins);
+    if (until != null && until > now) return { id: w.id, until, text: `Wait until ${routineClock(until)}${until >= 1440 ? ' tomorrow' : ''}, ${routineWaitSpan(w.mins)} after ${name}` };
+    if (until != null) return { id: w.id, until: null, ok: true, text: `Long enough after ${name}` };
+    return { id: w.id, until: null, text: `At least ${routineWaitSpan(w.mins)} after ${name}` };
+  });
 }
 // Lifts whose best weight in the last 7 days beat the 5 weeks before. sessions: [{ date, sets: { name: [{ weight, reps }] } }]
 function routineLiftsUp(sessions, todayStr) {
@@ -22062,6 +22185,20 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     const anchor = free.find((t) => t.start <= now && now < t.end) || free.filter((t) => t.end <= now).pop();
     if (anchor) saveLog((cur) => ({ ...cur, workout: 'moved', after: anchor.id, auto: 'late' }));
   }, [lateKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Waits: something that would come too soon after something else moves later by itself (with Undo).
+  const waitMid = new Date(`${date}T00:00:00`).getTime(), yest = past[addDays(date, -1)];
+  const waitDays = [{ items: both, log: L }, { items: state.tpls.flatMap((t) => t.items), log: yest }];
+  const waitEarly = log && isToday && state.waits?.length ? routineWaitEarly({ timed, waits: state.waits, days: waitDays, mid: waitMid, done }) : [];
+  const waitMv = waitEarly.length ? routineWaitMove(waitEarly, timed, L, now) : null;
+  const waitKey = waitMv && !arrange ? `${waitMv.id}:${waitMv.at}` : '';
+  useEffect(() => {
+    if (!waitKey) return;
+    const was = log, mv = waitMv;
+    saveLog((cur) => routineWaitApply(cur, timed, mv, retime));
+    setToast({ text: `${mv.title} moved to ${routineClock(mv.at)}`, undo: () => { saveLog((cur) => ({ ...was, done: cur.done, undone: cur.undone, steps: cur.steps, stepAt: cur.stepAt, waitOff: { ...(cur.waitOff || {}), [mv.wait.id]: true } })); setToast(null); } });
+  }, [waitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waitWarn = waitEarly.filter((e) => e.ready > now && e.id !== waitMv?.id);
+  const waitNotes = (ref) => routineWaitNotes(ref, { waits: state.waits, guides: state.guides, days: isToday ? waitDays : null, mid: waitMid, now });
   // How much of the day got done, kept on the day so the review can compare mornings.
   const liveNow = both.filter((x) => !x.skipped && x.kind !== 'divider');
   const scoreKey = log && date <= today() ? `${liveNow.filter((x) => done[x.id]).length}/${liveNow.length}` : '';
@@ -22144,7 +22281,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     saveLog((cur) => {
       const d = { ...(cur.done || {}) }, u = { ...(cur.undone || {}) }; if (d[x.id]) { delete d[x.id]; u[x.id] = Date.now(); } else { d[x.id] = { at: Date.now(), title: x.title }; delete u[x.id]; }
       const n = { ...cur, done: d, undone: u };
-      if (x.steps?.length) { n.steps = { ...(cur.steps || {}) }; if (d[x.id]) n.steps[x.id] = x.steps.map((st) => st.id); else delete n.steps[x.id]; }
+      if (x.steps?.length) { n.steps = { ...(cur.steps || {}) }; if (d[x.id]) n.steps[x.id] = x.steps.map((st) => st.id); else delete n.steps[x.id];
+        n.stepAt = { ...(cur.stepAt || {}) }; if (d[x.id]) n.stepAt[x.id] = { ...Object.fromEntries(x.steps.map((st) => [st.id, Date.now()])), ...(cur.stepAt?.[x.id] || {}) }; else delete n.stepAt[x.id]; }
       return skipPast ? { ...n, workout: 'moved', after: x.id, auto: 'tick' } : n;
     });
   };
@@ -22156,7 +22294,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     saveLog((cur) => {
       const st = { ...(cur.steps || {}), [x.id]: [...on] }; const d = { ...(cur.done || {}) }, u = { ...(cur.undone || {}) };
       if (all && !d[x.id]) { d[x.id] = { at: Date.now(), title: x.title }; delete u[x.id]; } else if (!all && d[x.id]) { delete d[x.id]; u[x.id] = Date.now(); }
-      return { ...cur, steps: st, done: d, undone: u };
+      const sa = { ...(cur.stepAt?.[x.id] || {}) }; if (on.has(sid)) sa[sid] = Date.now(); else delete sa[sid]; // a wait counts from here
+      return { ...cur, steps: st, stepAt: { ...(cur.stepAt || {}), [x.id]: sa }, done: d, undone: u };
     });
   };
   const setWorkout = (w, after) => saveLog((cur) => { const n = { ...cur }; delete n.auto;
@@ -22202,7 +22341,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     saveLog((cur) => withHold(x.todo ? { ...cur, plan: (cur.plan || []).map((p) => { if (p.id !== x.id) return p; const { in: _i, off: _o, ...r } = p; return { ...r, ...spot }; }) } : { ...cur, at: { ...(cur.at || {}), [x.id]: spot } }, [x.id]));
     setPop(null); setOpen(null);
   };
-  const unmove = (id) => saveLog((cur) => { const a2 = { ...(cur.at || {}) }; delete a2[id]; for (const k of Object.keys(a2)) if (a2[k].with === id) delete a2[k]; return { ...cur, at: a2, delays: (cur.delays || []).filter((q) => q.hold !== id) }; });
+  const unmove = (id) => saveLog((cur) => { const a2 = { ...(cur.at || {}) }; delete a2[id]; for (const k of Object.keys(a2)) if (a2[k].with === id) delete a2[k]; const w = cur.at?.[id]?.wait; return { ...cur, at: a2, delays: (cur.delays || []).filter((q) => q.hold !== id), ...(w ? { waitOff: { ...(cur.waitOff || {}), [w]: true } } : {}) }; });
   // The workout takes what is tied to it (the shake, the shower) along.
   const workoutGroup = (x) => [x, ...timed.filter((q) => q.stick && !q.skipped)];
   const moveWorkout = (x, at, slot = {}) => {
@@ -22255,6 +22394,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           const sub = [];
           if (x.skipped) sub.push('skipped today');
           else if (x.swappedFrom) sub.push(`instead of ${x.swappedFrom}`);
+          else if (x.moved && L.at?.[x.id]?.wait && state.waits.some((w) => w.id === L.at[x.id].wait)) { const w = state.waits.find((q) => q.id === L.at[x.id].wait); sub.push(`${routineWaitSpan(w.mins)} after ${routineRefText(w.after, state.guides)}`); }
           else if (x.moved || (x.kind === 'workout' && L.workout === 'moved')) sub.push('moved later');
           else if (x.kind === 'workout' && session) sub.push([x.ownName ? session.name : null, linked.woTotal ? (linked.workout === 'part' ? `${linked.woDone}/${linked.woTotal} done` : `${linked.woTotal} exercises`) : null].filter(Boolean).join(' · ') || routineSpan(x.mins));
           else if (x.kind === 'supps') sub.push(linked.suppN);
@@ -22315,7 +22455,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   const from0 = isToday ? now : 0;
   const fixes = isToday ? routineFixes({ timed, now, done, big: bigTasks.map((t) => t.id), bed: routineBedtime(tpl.start, ck.goal) }) : [];
   const fixLog = (f) => routineApplyStarts(L, timed, f.starts, f.skip, retime);
-  const saveArrange = (next, text) => { undoTo(text); saveLog((cur) => { const out = { ...next }; for (const k of ['done', 'undone', 'steps', 'score', 'review']) { if (cur[k]) out[k] = cur[k]; else delete out[k]; } return out; }); setDrafts([]); setArrange(false); setPop(null); window.scrollTo(0, 0); };
+  const saveArrange = (next, text) => { undoTo(text); saveLog((cur) => { const out = { ...next }; for (const k of ['done', 'undone', 'steps', 'stepAt', 'score', 'review']) { if (cur[k]) out[k] = cur[k]; else delete out[k]; } return out; }); setDrafts([]); setArrange(false); setPop(null); window.scrollTo(0, 0); };
   const startArrange = (first) => { setPop(null); setOpen(null); setDrafts(first ? [first] : []); setArrange(true); window.scrollTo(0, 0); };
   const arrLog = drafts.length ? drafts[drafts.length - 1].log : L, arrTimed = arrange ? retime(arrLog) : timed;
   const arrRows = routineLive(arrTimed).filter((x) => x.end > from0 || (!done[x.id] && x.start >= from0 - ROUTINE_FIX.back)), wasAt = new Map(routineLive(timed).map((x) => [x.id, x]));
@@ -22599,6 +22739,15 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           </div>
         );
       })()}
+      {waitWarn.map((e) => { const late2 = e.ready + e.mins > 1435; return (
+        <div key={e.id} className="mb-3 rounded-2xl bg-stone-900 px-3.5 py-3" data-day-wait-warn={e.id}>
+          <div className="text-[15px] text-stone-100 leading-snug">{e.title} is at {routineClock(e.start)}. {routineWaitSpan(e.wait.mins)} after {routineRefText(e.wait.after, state.guides)} is {routineClock(e.ready)}{e.ready >= 1440 ? ' tomorrow' : ''}.</div>
+          <div className="flex gap-2 mt-2.5">
+            {late2 ? <button onClick={() => { undoTo(`Skipped ${e.title}`); skip(e.id, true); }} data-day-wait-skip className="flex-1 h-11 rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold">Skip it today</button>
+              : <button onClick={() => { const x = timed.find((q) => q.id === e.id), o = routineOpenTimes(timed, e.ready, e.mins, e.id, 1440)[0]; moveTo(x, o?.at ?? e.ready, o || {}); }} data-day-wait-move className="flex-1 h-11 rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold">Move it later</button>}
+            <button onClick={() => saveLog((cur) => ({ ...cur, waitOff: { ...(cur.waitOff || {}), [e.wait.id]: true } }))} data-day-wait-leave className="flex-1 h-11 rounded-xl bg-stone-800 text-stone-100 text-[15px]">Leave it</button>
+          </div>
+        </div>); })}
       {guards.length > 0 && (
         <div className="mb-3 rounded-lg border border-amber-500/50 bg-amber-500/5 px-3 py-2 text-[12px] text-stone-200 space-y-1" data-day-guards>
           {guards.map((g, gi) => <div key={gi} className="flex gap-1.5 leading-snug" data-day-guard={g.kind}><AlertCircle size={13} className="text-amber-400 shrink-0 mt-0.5" /><span>{g.text}</span></div>)}
@@ -22694,8 +22843,12 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           {openX.kind === 'stepslog' && !openX.skipped && <StepsQuick date={date} entry={fuel?.steps} plan={fuel?.cardio?.plan} pad={0} />}
           {openX.steps?.length > 0 && !openX.skipped && (
             <div className="pb-3" data-day-steps={openX.id}>
+              {openX.guide && waitNotes(`g:${openX.guide}`).map((q) => <GuideWait key={q.id} q={q} />)}
               {openX.steps.map((st) => { const on = (L.steps?.[openX.id] || []).includes(st.id); return (
-                <button key={st.id} onClick={() => tickStep(openX, st.id)} role="checkbox" aria-checked={on} data-day-step={st.id} className="w-full min-h-11 flex items-center gap-3 text-left border-b border-stone-800/70"><DayTick on={on} /><span className={`text-[15px] ${on ? 'text-stone-500 line-through' : 'text-stone-100'}`}>{st.text}</span></button>
+                <div key={st.id} className="border-b border-stone-800/70 py-1">
+                  <button onClick={() => tickStep(openX, st.id)} role="checkbox" aria-checked={on} data-day-step={st.id} className="w-full min-h-11 flex items-center gap-3 text-left"><DayTick on={on} /><span className={`text-[15px] leading-snug ${on ? 'text-stone-500 line-through' : 'text-stone-100'}`}>{st.text}</span></button>
+                  {!on && (st.note || openX.guide) && <div className="pl-9 pb-1 space-y-1">{st.note && <div className="text-[14px] text-stone-400 leading-snug whitespace-pre-line">{st.note}</div>}{openX.guide && waitNotes(`s:${openX.guide}:${st.id}`).map((q) => <GuideWait key={q.id} q={q} />)}</div>}
+                </div>
               ); })}
             </div>
           )}
@@ -24035,9 +24188,121 @@ const WEEK_KEY = [['workout', 'Workout', '249 115 22'], ['meal', 'Meals', '20 18
 const weekKind = (x) => (x.kind === 'workout' ? 'workout' : x.kind === 'meal' ? 'meal' : x.block || x.icon === 'work' || /\bwork\b/i.test(x.title || '') ? 'work' : 'habit');
 const weekRgb = (x) => WEEK_KEY.find(([k]) => k === weekKind(x))[2];
 
+// A wait, next to the guide or step it holds back.
+const GuideWait = ({ q }) => <div className={`flex items-start gap-1.5 text-[14px] leading-snug ${q.ok ? 'text-stone-400' : 'text-amber-300'}`} data-guide-wait={q.until != null ? 'wait' : q.ok ? 'ok' : 'plan'}><Clock size={15} strokeWidth={1.75} className="shrink-0 mt-0.5" /><span>{q.text}</span></div>;
+// One guide: read it, change it, put it on the calendar.
+function GuidePage({ guide, state, setState, edit: startEdit, onOpenItem, onGone }) {
+  const [edit, setEdit] = useState(!!startEdit), [paste, setPaste] = useState(startEdit ? '' : null), [put, setPut] = useState(null), [gone, setGone] = useState(false);
+  const change = (fn) => setState((cur) => ({ ...cur, guides: cur.guides.map((g) => { if (g.id !== guide.id) return g; const c = JSON.parse(JSON.stringify(g)); fn(c); return c; }) }));
+  const rename = (name) => setState((cur) => ({ ...cur, guides: cur.guides.map((g) => (g.id === guide.id ? { ...g, name } : g)), tpls: cur.tpls.map((t) => ({ ...t, items: t.items.map((it) => (it.guide === guide.id && it.title === guide.name && name.trim() ? { ...it, title: name } : it)) })) }));
+  const on = state.tpls.flatMap((t) => routineTimes(t.items, t.start, []).filter((x) => x.guide === guide.id).map((x) => ({ t, x })));
+  const notes = (ref) => routineWaitNotes(ref, { waits: state.waits, guides: state.guides });
+  const steps = guide.steps || [];
+  const addPaste = () => { const more = routineGuideSteps(paste); if (more.length) change((g) => { g.steps = [...g.steps, ...more].slice(0, ROUTINE_GUIDE.steps); }); setPaste(null); };
+  const move = (i, d) => change((g) => { const [st] = g.steps.splice(i, 1); g.steps.splice(i + d, 0, st); });
+  const finish = () => { if (paste?.trim()) addPaste(); else setPaste(null); if (!guide.name.trim()) rename('Guide'); change((g) => { g.steps = g.steps.filter((st) => st.text.trim()); }); setEdit(false); window.scrollTo(0, 0); };
+  const place = () => {
+    const at = routineMin(put.at), t0 = state.tpls.find((t) => t.id === put.tpl); if (at == null || !t0) return;
+    const item = routineItemClean({ id: routineUid('i'), kind: 'task', title: guide.name.trim() || 'Guide', mins: put.mins, guide: guide.id, icon: 'shower', days: put.days, notify: true });
+    setState((cur) => ({ ...cur, tpls: cur.tpls.map((t) => { if (t.id !== t0.id) return t; const items = routineMoveTo([...t.items, item], t.start, item.id, routineHHMM(at)); return { ...t, items: [...routineFlow(routinePairs(routineLine(items)), t.start, []), ...routineAnys(items)] }; }) }));
+    setPut(null);
+  };
+  const remove = () => { setState((cur) => routineDropGuide(cur, guide.id)); onGone(); };
+  const field = `${DAY_FIELD} text-[16px]`, gray = 'h-12 rounded-xl bg-stone-800 text-stone-100 text-[15px]', gold = 'h-12 rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold disabled:opacity-40';
+  if (edit) return (
+    <div className="pb-24 space-y-4" data-guide-edit={guide.id}>
+      <label className="block"><span className={DAY_LABEL}>Name</span><input value={guide.name} onChange={(e) => rename(e.target.value)} placeholder="Hair routine" data-guide-name className={field} /></label>
+      <label className="block"><span className={DAY_LABEL}>About (optional)</span><textarea value={guide.about || ''} onChange={(e) => change((g) => { g.about = e.target.value; })} rows={2} placeholder="Anything to remember" data-guide-about className={field} /></label>
+      <div>
+        <span className={DAY_LABEL}>Steps</span>
+        {steps.map((st, i) => (
+          <div key={st.id} className="rounded-2xl bg-stone-900 p-3 mb-2.5" data-guide-edit-step={i}>
+            <div className="flex items-center gap-1 mb-1.5"><span className="flex-1 text-[13px] text-stone-400">Step {i + 1}</span>
+              <button onClick={() => move(i, -1)} disabled={!i} aria-label={`Move step ${i + 1} up`} data-guide-up className="w-11 h-9 flex items-center justify-center text-stone-300 disabled:opacity-30"><ChevronUp size={18} /></button>
+              <button onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={`Move step ${i + 1} down`} className="w-11 h-9 flex items-center justify-center text-stone-300 disabled:opacity-30"><ChevronDown size={18} /></button>
+              <button onClick={() => change((g) => { g.steps.splice(i, 1); })} aria-label={`Remove step ${i + 1}`} data-guide-step-remove className="w-11 h-9 -mr-2 flex items-center justify-center text-stone-400"><Trash2 size={16} strokeWidth={1.75} /></button></div>
+            <input value={st.text} onChange={(e) => change((g) => { g.steps[i].text = e.target.value; })} placeholder="What to do" aria-label={`Step ${i + 1}`} data-guide-step-text className={field} />
+            <textarea value={st.note || ''} onChange={(e) => change((g) => { g.steps[i].note = e.target.value; })} rows={st.note ? Math.min(5, st.note.split('\n').length + 1) : 1} placeholder="Notes: how much, how long" aria-label={`Notes for step ${i + 1}`} data-guide-step-note className={`${DAY_FIELD} text-[16px] mt-2`} />
+          </div>
+        ))}
+        {paste != null && <div className="mb-2.5"><textarea autoFocus={!startEdit} value={paste} onChange={(e) => setPaste(e.target.value)} rows={6} placeholder={'Paste or type your steps, one per line.\n\n1. Wash with cool water\n2. Towel dry\n3. Minoxidil'} aria-label="Your steps, one per line" data-guide-paste className={field} /><button onClick={addPaste} disabled={!paste.trim()} data-guide-paste-add className={`w-full mt-2 ${gray} disabled:opacity-40`}>Make these steps</button></div>}
+        {steps.length < ROUTINE_GUIDE.steps && <div className="flex gap-2">
+          <button onClick={() => change((g) => { g.steps.push({ id: routineUid('s'), text: '' }); })} data-guide-step-add className={`flex-1 ${gray} flex items-center justify-center gap-2`}><Plus size={16} />Add a step</button>
+          {paste == null && <button onClick={() => setPaste('')} data-guide-paste-open className={`flex-1 ${gray}`}>Paste a list</button>}
+        </div>}
+      </div>
+      <button onClick={() => (gone ? remove() : setGone(true))} data-guide-delete className="w-full h-11 text-[15px] text-rose-300">{gone ? `Tap again to delete ${guide.name || 'this guide'}` : 'Delete this guide'}</button>
+      <FoodDock name="guide"><button onClick={finish} data-guide-done className={`w-full ${gold}`}>Done</button></FoodDock>
+    </div>
+  );
+  return (
+    <div className="pb-24" data-guide={guide.id}>
+      {guide.about?.trim() && <div className="text-[15px] text-stone-300 leading-snug whitespace-pre-line mb-3">{guide.about}</div>}
+      {notes(`g:${guide.id}`).map((q) => <GuideWait key={q.id} q={q} />)}
+      <ol data-guide-steps>{steps.map((st, i) => (
+        <li key={st.id} className="flex gap-3.5 py-3 border-b border-stone-800" data-guide-step={st.id}><span className="w-7 h-7 shrink-0 rounded-full bg-stone-800 text-[14px] font-semibold text-stone-100 flex items-center justify-center tabular">{i + 1}</span>
+          <span className="flex-1 min-w-0 pt-0.5 space-y-1"><span className="block text-[17px] leading-6 text-stone-50 break-words">{st.text}</span>{st.note && <span className="block text-[15px] text-stone-400 leading-snug whitespace-pre-line break-words">{st.note}</span>}{notes(`s:${guide.id}:${st.id}`).map((q) => <GuideWait key={q.id} q={q} />)}</span></li>
+      ))}</ol>
+      {!steps.length && <div className="text-[15px] text-stone-400 py-4">No steps yet. Tap Edit to add them.</div>}
+      <div className="text-[17px] font-semibold text-stone-50 mt-6 mb-1">On your calendar</div>
+      {on.map(({ t, x }) => <button key={`${t.id}${x.id}`} onClick={() => onOpenItem(t.id, x.id)} data-guide-on={x.id} className="w-full min-h-[52px] flex items-center gap-3 border-b border-stone-800 text-left"><span className="flex-1 min-w-0"><span className="block text-[15px] text-stone-50">{t.name}{x.start != null ? `, ${routineClock(x.start)}` : ', any time'}</span><span className="block text-[13px] text-stone-400">{x.days ? routineDaysText(x.days) : `Every day ${t.name} is used`} · {routineSpan(x.mins)}</span></span><ChevronRight size={18} className="text-stone-500 shrink-0" /></button>)}
+      {!on.length && !put && <div className="text-[15px] text-stone-400 py-2">Not on it yet.</div>}
+      {put && <div className="rounded-2xl bg-stone-900 p-3.5 mt-3 space-y-3" data-guide-put>
+        {state.tpls.length > 1 && <label className="block"><span className={DAY_LABEL}>Routine</span><select value={put.tpl} onChange={(e) => setPut({ ...put, tpl: e.target.value })} data-guide-put-tpl className={field}>{state.tpls.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+        <div className="flex gap-3"><label className="block flex-1"><span className={DAY_LABEL}>Starts</span><input type="time" value={put.at} onChange={(e) => setPut({ ...put, at: e.target.value })} data-guide-put-at className={field} /></label>
+          <label className="block w-28"><span className={DAY_LABEL}>Minutes</span><input type="number" inputMode="numeric" value={put.mins} onChange={(e) => setPut({ ...put, mins: e.target.value })} data-guide-put-mins className={field} /></label></div>
+        <DayItemDaysRow it={put} edit={(fn) => { const c = { ...put }; fn(c); setPut(c); }} />
+        <div className="flex gap-2"><button onClick={place} disabled={routineMin(put.at) == null} data-guide-put-save className={`flex-[1.7] ${gold}`}>Put it there</button><button onClick={() => setPut(null)} className={`flex-1 ${gray}`}>Cancel</button></div>
+      </div>}
+      {!put && <FoodDock name="guide"><button onClick={() => setPut({ tpl: state.tpls[0].id, at: '08:00', mins: 15 })} data-guide-put-open className={`flex-[1.7] ${gold}`}>{on.length ? 'Add another time' : 'Put it on my calendar'}</button><button onClick={() => setEdit(true)} data-guide-edit-open className={`flex-1 ${gray}`}>Edit</button></FoodDock>}
+    </div>
+  );
+}
+// The waits, and the sentence that makes one.
+function DayWaits({ state, setState }) {
+  const blank = { after: '', then: '', mins: 240 }, [w, setW] = useState(blank);
+  const guides = state.guides || [], waits = state.waits || [], seen = new Set();
+  const items = state.tpls.flatMap((t) => t.items).filter((it) => it.kind !== 'divider' && it.kind !== 'free' && !it.guide && !it.anytime && String(it.title).trim() && !seen.has(routineKey(it.title)) && seen.add(routineKey(it.title)));
+  const opts = (then) => [['', 'Which one?'], ...guides.flatMap((g) => [[`g:${g.id}`, `All of ${g.name}`], ...g.steps.filter((st) => st.text.trim()).map((st) => [`s:${g.id}:${st.id}`, `${g.name}: ${st.text}`])]), ...items.filter((it) => !then || it.kind !== 'workout').map((it) => [`t:${it.title}`, it.title])];
+  const set = (id, fn) => setState((cur) => ({ ...cur, waits: cur.waits.map((q) => (q.id === id ? fn({ ...q }) : q)) }));
+  const ok = routineWaitClean({ ...w, id: 'x' }, guides);
+  const same = w.after[0] !== 't' && w.then[0] !== 't' && w.after.split(':')[1] === w.then.split(':')[1];
+  const holder = w.then[0] === 's' && !same ? guides.find((g) => g.id === w.then.split(':')[1]) : null;
+  const fix = (tid, c) => setState((cur) => routineDailySync(cur, { ...cur, tpls: cur.tpls.map((t) => (t.id === tid ? { ...t, items: routineTplEdit(t.items, t.start, c.id, { at: c.at }) } : t)) }, tid));
+  const text = (q) => `Wait ${routineWaitSpan(q.mins)} after ${routineRefText(q.after, guides)}`;
+  return (
+    <div className="mt-6" data-day-waits>
+      <div className="text-[17px] font-semibold text-stone-50 mb-1">Waits</div>
+      {waits.filter((q) => routineRefText(q.after, guides) && routineRefText(q.then, guides)).map((q) => (
+        <div key={q.id} className="border-b border-stone-800 py-1.5" data-day-wait={q.id}>
+          <div className="flex items-center gap-2">
+            <span className={`flex-1 min-w-0 leading-snug ${q.off ? 'opacity-50' : ''}`}><span className="block text-[13px] text-stone-400">{text(q)}</span><span className="block text-[15px] text-stone-50">Then {routineRefText(q.then, guides)}</span></span>
+            <button onClick={() => setState((cur) => ({ ...cur, waits: cur.waits.filter((y) => y.id !== q.id) }))} aria-label={`Delete: ${text(q)}`} data-day-wait-delete className="w-10 h-11 flex items-center justify-center text-stone-500 shrink-0"><Trash2 size={16} strokeWidth={1.75} /></button>
+            <DaySwitch on={!q.off} onClick={() => set(q.id, (y) => { if (y.off) delete y.off; else y.off = true; return y; })} label={text(q)} data={{ 'data-day-wait-switch': '' }} />
+          </div>
+          {state.tpls.flatMap((t) => routineWaitTpl(t, [q]).map((c) => (
+            <div key={`${t.id}${c.id}`} className="flex items-center gap-3 pb-1.5" data-day-wait-clash={c.id}><span className="flex-1 min-w-0 text-[13px] text-amber-300 leading-snug">{c.title} is too soon in {t.name}, at {routineClock(c.start)}.{c.tooLate ? ' There is no room for it that day.' : ''}</span>
+              {!c.tooLate && <button onClick={() => fix(t.id, c)} data-day-wait-fix className="h-10 px-3 rounded-xl bg-stone-800 text-[14px] text-stone-100 shrink-0">Move to {routineClock(c.at)}</button>}</div>)))}
+        </div>
+      ))}
+      <div className="rounded-2xl bg-stone-900 px-3.5 py-3 mt-3" data-day-wait-new>
+        <div className="text-[13px] text-stone-400">New wait · tap a word to change it</div>
+        <div className="text-[18px] leading-9 text-stone-50 mt-1">
+          Wait at least <DayWord text={routineWaitSpan(w.mins)} value={w.mins} onChange={(v) => setW({ ...w, mins: Number(v) })} options={[10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720, 1440].map((m) => [m, routineWaitSpan(m)])} label="How long" data={{ 'data-day-wait-mins': '' }} />
+          after <DayWord text={routineRefText(w.after, guides) || 'what?'} empty={!w.after} value={w.after} onChange={(v) => setW({ ...w, after: v })} options={opts(false)} label="After" data={{ 'data-day-wait-after': '' }} />
+          before <DayWord text={routineRefText(w.then, guides) || 'what?'} empty={!w.then} value={w.then} onChange={(v) => setW({ ...w, then: v })} options={opts(true)} label="Before" data={{ 'data-day-wait-then': '' }} />
+        </div>
+        {ok && <div className="text-[13px] text-stone-400 leading-snug mt-1" data-day-wait-say>{same ? 'Both are in the same guide, so nothing moves. The step tells you what time you can do it.' : `The clock starts when you tick it. If it's too soon, ${holder ? `all of ${holder.name} moves` : 'it moves'} later that day.`}</div>}
+        <div className="flex gap-2 mt-2"><button onClick={() => { if (!ok) return; setState((cur) => ({ ...cur, waits: [...(cur.waits || []), { ...ok, id: routineUid('w') }] })); setW(blank); }} disabled={!ok} data-day-wait-add className="flex-[1.7] h-12 rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold disabled:opacity-40">Turn it on</button><button onClick={() => setW(blank)} className="flex-1 h-12 rounded-xl bg-stone-800 text-stone-100 text-[15px]">Clear</button></div>
+      </div>
+    </div>
+  );
+}
 function DayRoutines({ state, setState, editTpl, setEditTpl, onBack }) {
   useSchedule();
   const anchor = useCycleAnchor(), fromDay = useRef(!!editTpl);
+  const [guideOpen, setGuideOpen] = useState(null); // { id, edit } while one guide is open
+  const guide = guideOpen ? (state.guides || []).find((g) => g.id === guideOpen.id) : null;
   const [selDay, setSelDay] = useState(routineWeekday(today())), [splitDay, setSplitDay] = useState(null), [gapAdd, setGapAdd] = useState(null);
   const hist = useRef([]), [histN, setHistN] = useState(0); // the routine before each change, for Undo
   const tpl = state.tpls.find((t) => t.id === editTpl) || state.tpls[0];
@@ -24223,7 +24488,10 @@ function DayRoutines({ state, setState, editTpl, setEditTpl, onBack }) {
                         </div>
                       </div>
                     )}
-                    {it.kind !== 'supps' && (
+                    {(it.kind === 'task' || it.kind === 'supps') && (state.guides || []).length > 0 && <label className="block"><span className={DAY_LABEL}>Guide</span>
+                      <select value={it.guide || ''} onChange={(e) => editItem(it.id, (r) => { if (e.target.value) r.guide = e.target.value; else delete r.guide; })} data-day-item-guide className={`${DAY_FIELD} text-[13px]`}><option value="">None</option>{state.guides.map((g) => <option key={g.id} value={g.id}>{g.name || 'Guide'}</option>)}</select>
+                      {it.guide && <span className="block text-[12px] text-stone-500 mt-1 leading-snug">Its steps show when you tap this on Day.</span>}</label>}
+                    {it.kind !== 'supps' && !it.guide && (
                       <div data-day-item-steps>
                         <span className={DAY_LABEL}>Steps inside it (it ticks itself when all are done)</span>
                         {(it.steps || []).map((st, si) => (
@@ -24271,15 +24539,16 @@ function DayRoutines({ state, setState, editTpl, setEditTpl, onBack }) {
           <span className="truncate">Removed {undo.item.title || (undo.item.kind === 'divider' ? 'divider' : 'item')}</span>
           <button onClick={undoRemove} data-day-undo-btn className="font-semibold text-amber-300 px-2 py-1">Undo</button>
         </div>, document.body)}
-      <div className="flex items-center gap-1 mb-2 -ml-2" {...(inTpl ? {} : { 'data-day-tab': 'routines', 'aria-selected': 'true' })}>
-        <button onClick={inTpl ? backToList : onBack} aria-label={inTpl && !fromDay.current ? 'Back to your week' : 'Back to your day'} {...(inTpl ? { 'data-day-tpl-back': '' } : { 'data-day-tab': 'today' })} className="w-10 h-11 flex items-center justify-center text-stone-300"><ChevronLeft size={22} strokeWidth={1.75} /></button>
-        <span className="flex-1 min-w-0 truncate text-[20px] font-semibold text-stone-50" data-day-tpl-title>{inTpl ? tpl.name || 'Routine' : 'Your week'}</span>
+      <div className="flex items-center gap-1 mb-2 -ml-2" {...(inTpl || guide ? {} : { 'data-day-tab': 'routines', 'aria-selected': 'true' })}>
+        <button onClick={inTpl ? backToList : guide ? () => { if (!guide.name.trim() && !guide.steps.length) setState((cur) => routineDropGuide(cur, guide.id)); setGuideOpen(null); window.scrollTo(0, 0); } : onBack} aria-label={(inTpl && !fromDay.current) || guide ? 'Back to your week' : 'Back to your day'} {...(inTpl ? { 'data-day-tpl-back': '' } : guide ? { 'data-guide-back': '' } : { 'data-day-tab': 'today' })} className="w-10 h-11 flex items-center justify-center text-stone-300"><ChevronLeft size={22} strokeWidth={1.75} /></button>
+        <span className="flex-1 min-w-0 truncate text-[20px] font-semibold text-stone-50" data-day-tpl-title>{inTpl ? tpl.name || 'Routine' : guide ? guide.name || 'New guide' : 'Your week'}</span>
         {inTpl && <button onClick={() => setDetailsOpen(true)} data-day-tpl-details-toggle className="h-11 px-2 text-[15px] text-stone-300">Details</button>}
         {inTpl && <button onClick={undoLast} disabled={!histN} data-day-tpl-undo className="h-11 pl-2 text-[15px] text-stone-300 disabled:text-stone-600">Undo</button>}
-        {inTpl && <button onClick={onBack} tabIndex={-1} data-day-tab="today" className="sr-only">Back to your day</button>}
+        {(inTpl || guide) && <button onClick={onBack} tabIndex={-1} data-day-tab="today" className="sr-only">Back to your day</button>}
       </div>
 
-      {!inTpl && (
+      {!inTpl && guide && <GuidePage key={guide.id} guide={guide} state={state} setState={setState} edit={guideOpen.edit} onGone={() => { setGuideOpen(null); window.scrollTo(0, 0); }} onOpenItem={(tid, iid) => { fromDay.current = false; openTpl(tid); setOpen(iid); }} />}
+      {!inTpl && !guide && (
       <div className="pb-24">
         <div className="flex gap-1.5" data-day-week>
           <div className="relative w-7 shrink-0 mt-9" style={{ height: wkH }} aria-hidden="true">{wkTicks.map((m) => <span key={m} className="absolute left-0 -translate-y-1/2 text-[12px] text-stone-400 tabular" style={{ top: wkY(m) }}>{short(m)}</span>)}</div>
@@ -24320,6 +24589,15 @@ function DayRoutines({ state, setState, editTpl, setEditTpl, onBack }) {
             </button>); })}
         </div>
 
+        <div className="mb-6" data-day-guides>
+          <div className="text-[17px] font-semibold text-stone-50 mb-1">Guides</div>
+          {!(state.guides || []).length && <div className="text-[15px] text-stone-400 leading-snug mb-2.5">Step-by-step routines like hair or skin. Look one up any time, or put it on your calendar.</div>}
+          {(state.guides || []).map((g) => { const nOn = state.tpls.filter((t) => t.items.some((y) => y.guide === g.id)).map((t) => t.name); return (
+            <button key={g.id} onClick={() => { setGuideOpen({ id: g.id }); window.scrollTo(0, 0); }} data-guide-pick={g.id} className="w-full min-h-[60px] flex items-center gap-3 border-b border-stone-800 text-left"><IcBookOpen size={19} strokeWidth={1.75} className="text-stone-400 shrink-0" />
+              <span className="flex-1 min-w-0"><span className="block text-[16px] text-stone-50 truncate">{g.name || 'Guide'}</span><span className="block text-[13px] text-stone-400 truncate">{g.steps.length} step{g.steps.length === 1 ? '' : 's'}{nOn.length ? ` · in ${nOn.join(', ')}` : ' · not on your calendar'}</span></span><ChevronRight size={18} className="text-stone-500 shrink-0" /></button>); })}
+          {(state.guides || []).length < ROUTINE_GUIDE.guides && <button onClick={() => { const id = routineUid('g'); setState((cur) => ({ ...cur, guides: [...(cur.guides || []), { id, name: '', steps: [] }] })); setGuideOpen({ id, edit: true }); window.scrollTo(0, 0); }} data-guide-new className="w-full h-12 mt-3 rounded-xl bg-stone-900 text-[15px] text-stone-100 flex items-center justify-center gap-2"><Plus size={16} />New guide</button>}
+        </div>
+
         <div data-day-rules>
           <div className="flex items-baseline justify-between mb-1"><span className="text-[17px] font-semibold text-stone-50">Automatic changes</span><span className="text-[13px] text-stone-400" data-day-rules-on>{(state.rules || []).filter((q) => !q.off).length} on</span></div>
           {(state.rules || []).map((q) => { const [when, then] = routineRuleParts(q); return (
@@ -24347,6 +24625,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl, onBack }) {
             {ruleHelp && <div className="text-[13px] text-stone-400 leading-snug mt-2.5" data-day-rule-help-text>These change Day by themselves, in every routine. An item with a "show" change stays hidden until it's true, so add the item to a routine first. "Make bigger" or "smaller" resizes that meal on Food, and your other meals make up the difference.</div>}
           </div>
         </div>
+        <DayWaits state={state} setState={setState} />
         <FoodDock name="routines"><button onClick={() => setNewMenu(true)} data-day-tpl-new className="w-full h-12 px-4 flex items-center gap-3 text-[16px] text-stone-300"><Plus size={18} className="text-amber-400" />New routine</button></FoodDock>
         {newMenu && <DaySheet label="New routine" onClose={() => setNewMenu(false)}><div data-day-tpl-new-menu>
 {[['build', Sparkles, 'Build my day', 'Answer a few questions: wake, bed, work, workout. It lays out the day with times.'],
@@ -24449,6 +24728,7 @@ const TOUR_CHAPTERS = [
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="goals"]'], target: '[data-day-goals]', title: 'Your goals', text: 'Each goal shows how far along it is and its next step. The next step can become a to-do, and ticking that to-do moves the goal on.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]'], target: '[data-day-tpl-list]', title: 'Routines', text: 'A routine is the plan for a day. Tap one to open its calendar. Hold a block and drag to move it, or tap it to change its length, days and reminder.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]'], target: '[data-day-week]', title: 'Your week', text: 'Every day at real size, by colour. Tap a day to see what is in it and when. You can also change its routine or its workout there.' },
+    { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]'], target: '[data-day-guides]', title: 'Guides', text: 'Step-by-step routines, like hair or skin. Open one when you need a refresher, or put it on your calendar and tick the steps there. Below, Waits keep two things far enough apart.' },
     { tab: 'day', go: ['[data-day-tab="today"]', '[data-day-menu]', '[data-day-tab="routines"]'], target: '[data-day-rules]', title: 'Automatic changes', text: 'These change Day on their own. For example: if the workout moves later, show a snack before it. Tap the words in the sentence to make one.' },
     { tab: 'day', target: '[data-tour="settings"]', title: 'Notifications', text: 'They are in Settings now: tap the gear, then Day. Turn them on and choose which of the eight kinds you want and when. How Day looks, the Home Screen widget and your home location are there too.' },
   ] },
