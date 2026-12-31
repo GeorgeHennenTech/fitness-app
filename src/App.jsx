@@ -707,6 +707,7 @@ function routineItemClean(raw) {
   if (kind === 'workout' && routineMin(raw?.lateAt) != null) out.lateAt = routineHHMM(routineMin(raw.lateAt));
   if (typeof raw?.type === 'string' && raw.type) out.type = raw.type;
   if (routineIconOk(raw?.icon)) out.icon = raw.icon;
+  if (kind === 'task' && raw?.oz != null && raw.oz !== '' && Number(raw.oz) >= 0 && Number(raw.oz) <= 200) out.oz = Number(raw.oz); // a Water block: the ounces a tick logs, 0 = none
   if (typeof raw?.guide === 'string' && raw.guide && (kind === 'task' || kind === 'supps')) out.guide = raw.guide; // shows that guide's steps
   const steps = (Array.isArray(raw?.steps) ? raw.steps : []).map((st) => ({ id: String(st?.id || routineUid('s')), text: String(st?.text ?? '').trim() })).filter((st) => st.text).slice(0, 12);
   if (steps.length) out.steps = steps;
@@ -21374,6 +21375,328 @@ async function remindPlan() {
   const cfg = notifyClean(raw);
   return { items: notifyPlan(days, cfg, Date.now()), quiet: notifyQuiet(cfg.quiet, days.map((d) => d.date)), cap: cfg.cap };
 }
+// ---- Water ----
+// >>> WATER (pure; tests/water.test.mjs reads this block)
+// water:settings = { sizes: [{ id, name, oz }], main (the size a Water block and the widget log), base (ounces on a
+//   rest day, null until you set it), perHour (extra ounces per hour of training), since ('YYYY-MM-DD'), link? (the widget's id) }
+// water:{date}   = { drinks: [{ k, oz, at, item? (the Day block it ticked), src: 'app'|'day'|'voice'|'widget' }], need?, mins?, skip? (don't count this day) }
+const WATER = { sizes: [['Glass', 8], ['Small bottle', 16], ['Bottle', 24]], perHour: 16, near: 60, learn: 7, max: 200 };
+const WATER_ML = 29.5735;
+const waterOz = (v) => { const n = Math.round(Number(v) * 10) / 10; return n > 0 && n <= WATER.max ? n : null; };
+function waterSettingsClean(raw) {
+  const sizes = (Array.isArray(raw?.sizes) ? raw.sizes : WATER.sizes.map(([name, oz], i) => ({ id: `s${i + 1}`, name, oz })))
+    .map((s, i) => ({ id: String(s?.id || `s${i + 1}`), name: String(s?.name || '').trim().slice(0, 20), oz: waterOz(s?.oz) })).filter((s) => s.oz).slice(0, 4);
+  if (!sizes.length) sizes.push({ id: 's1', name: 'Glass', oz: 8 });
+  const base = Number(raw?.base), per = Number(raw?.perHour);
+  const out = { sizes, main: sizes.some((s) => s.id === raw?.main) ? raw.main : sizes[Math.min(1, sizes.length - 1)].id, base: raw?.base != null && raw.base !== '' && base >= 16 && base <= 300 ? Math.round(base) : null,
+    perHour: raw?.perHour != null && raw.perHour !== '' && per >= 0 && per <= 60 ? Math.round(per) : WATER.perHour };
+  if (/^\d{4}-\d\d-\d\d$/.test(raw?.since || '')) out.since = raw.since;
+  if (/^[0-9a-f]{32}$/.test(raw?.link || '')) out.link = raw.link;
+  return out;
+}
+const waterMain = (cfg) => (cfg.sizes.find((s) => s.id === cfg.main) || cfg.sizes[0]).oz;
+function waterDayClean(raw) {
+  const out = { drinks: (Array.isArray(raw?.drinks) ? raw.drinks : []).filter((d) => d?.k && waterOz(d.oz)).map((d) => ({ ...d, oz: waterOz(d.oz), at: Number(d.at) || 0 })).sort((a, b) => a.at - b.at) };
+  if (Number(raw?.need) > 0) out.need = Math.round(raw.need);
+  if (Number(raw?.mins) >= 0 && raw?.mins != null) out.mins = Math.round(raw.mins);
+  if (raw?.skip) out.skip = true;
+  return out;
+}
+const waterTotal = (day) => Math.round((day?.drinks || []).reduce((n, d) => n + d.oz, 0) * 10) / 10;
+// Minutes of training in a day's session: its length on a lift day, or its walks on any other day.
+function waterTrainMins(session, walkMins, off) {
+  if (off || !session) return 0;
+  const lift = session.type === 'lift' ? Math.max(0, Number(session.duration) || 60) : 0;
+  return Math.round(Math.min(240, session.type === 'lift' ? Math.max(lift, Number(walkMins) || 0) : session.type === 'cardio' ? Math.max(Number(walkMins) || 0, Number(session.duration) || 0) : Number(walkMins) || 0));
+}
+const waterExtra = (cfg, mins) => Math.round(((Number(mins) || 0) / 60) * cfg.perHour);
+// What a day calls for: your rest-day amount, plus the training. null until you have set a rest-day amount.
+const waterNeed = (cfg, mins) => (cfg.base == null ? null : cfg.base + waterExtra(cfg, mins));
+// Days that need different amounts, made comparable: how much of that day's need you drank. 100 = all of it.
+const waterPct = (oz, need) => (need > 0 ? Math.round((oz / need) * 100) : null);
+// Your own rest-day amount from the days you logged: each day's total less its training extra.
+function waterLearn(days, cfg) {
+  const ok = days.filter((d) => d && !d.skip && waterTotal(d) > 0);
+  const n = ok.length; if (n < WATER.learn) return { n, need: WATER.learn, oz: null };
+  const avg = ok.reduce((s, d) => s + Math.max(0, waterTotal(d) - waterExtra(cfg, d.mins)), 0) / n;
+  return { n, need: WATER.learn, oz: Math.max(16, Math.round(avg)) };
+}
+// A Day block that means drinking water. "Water the plants" and "Water bill" are not.
+function waterIsItem(x) {
+  if (!x || (x.kind && x.kind !== 'task') || x.oz === 0) return false;
+  const t = String(x.title || '');
+  if (/\bwater(?:ing)?\s+(?:the|my|our|plants?|flowers?|garden|lawn|grass|bill|heater|filters?|softener|jugs?|aerobics|polo)\b/i.test(t)) return false;
+  return x.icon === 'water' || /\bwater\b|\bhydrate\b/i.test(t);
+}
+const waterItemOz = (x, cfg) => (x?.oz > 0 ? x.oz : waterMain(cfg));
+// Day → water. A ticked Water block is one drink: the one already logged around that time, or a new one.
+// Unticking takes a drink the tick made away, and only unlinks one you logged yourself.
+function waterFromTicks(day, log, items, cfg) {
+  const by = new Map((items || []).filter(waterIsItem).map((x) => [x.id, x]));
+  let drinks = day.drinks, changed = false;
+  const put = (list) => { drinks = list; changed = true; };
+  for (const d of day.drinks) {
+    if (!d.item || log?.done?.[d.item]) continue;
+    if (d.src === 'day') put(drinks.filter((q) => q !== d)); else put(drinks.map((q) => { if (q !== d) return q; const { item: _i, ...r } = q; return r; }));
+  }
+  for (const [id, t] of Object.entries(log?.done || {})) {
+    const x = by.get(id); if (!x || drinks.some((d) => d.item === id)) continue;
+    const at = Number(t?.at) || 0;
+    const free = drinks.filter((d) => !d.item);
+    const mine = t?.water ? free.find((d) => d.k === t.water) : free.filter((d) => Math.abs(d.at - at) <= WATER.near * 60000).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+    if (mine) put(drinks.map((d) => (d === mine ? { ...d, item: id } : d)));
+    else if (!t?.water) put([...drinks, { k: `day-${id}`, oz: waterItemOz(x, cfg), at, item: id, src: 'day' }]);
+  }
+  return changed ? waterDayClean({ ...day, drinks }) : day;
+}
+// Water → Day. A drink logged within an hour of a Water block that isn't ticked ticks it. One drink, one block.
+// timed: the day's items with start minutes. mid: that day's midnight in ms. → [{ id, title, at, water }]
+function waterTicks(day, timed, log, mid) {
+  const out = [], used = new Set(day.drinks.filter((d) => d.item).map((d) => d.k));
+  for (const x of Object.values(log?.done || {})) if (x?.water) used.add(x.water);
+  for (const x of (timed || []).filter((y) => waterIsItem(y) && !y.skipped && y.start != null && !log?.done?.[y.id] && !log?.undone?.[y.id])) {
+    const at = mid + x.start * 60000;
+    const d = day.drinks.filter((q) => !used.has(q.k) && Math.abs(q.at - at) <= WATER.near * 60000).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+    if (d) { used.add(d.k); out.push({ id: x.id, title: x.title, at: d.at, water: d.k }); }
+  }
+  return out;
+}
+// "I drank 20 ounces of water", "had two glasses of water", "drank my bottle". → { oz } or null.
+// loose: outside the food mic a bare "20 oz of water" counts too. In a recipe it is an ingredient.
+const WATER_NUMS = { a: 1, an: 1, my: 1, one: 1, another: 1, two: 2, three: 3, four: 4, five: 5, six: 6, eight: 8, ten: 10, twelve: 12, sixteen: 16, twenty: 20, 'twenty four': 24, thirty: 30, 'thirty two': 32, forty: 40, half: 0.5 };
+function waterSay(raw, cfg, loose = false) {
+  const t = String(raw || '').toLowerCase().replace(/[’‘]/g, "'").replace(/twenty[- ]four/g, 'twenty four').replace(/thirty[- ]two/g, 'thirty two').replace(/[.!?,]+/g, (m, i, s) => (/\d/.test(s[i - 1] || '') && /\d/.test(s[i + 1] || '') ? m : ' ')).replace(/half an? /, 'half ').replace(/\s+/g, ' ').trim();
+  if (/\b(?:don'?t|didn'?t|haven'?t|need to|have to|should|remind|remember|at \d|tomorrow|tonight)\b/.test(t)) return null;
+  const said = /^(?:i |i've |ive |just |i just |log |logged |and )*(?:drank|drunk|drink|had|finished|downed|chugged|log|logged)\b/.test(t);
+  const names = cfg.sizes.filter((s) => s.name).map((s) => [s.name.toLowerCase(), s.oz]).sort((a, b) => b[0].length - a[0].length);
+  const named = names.find(([n]) => new RegExp(`\\b${n.replace(/[^a-z0-9 ]/g, '.')}s?\\b`).test(t));
+  if (!/\bwater\b/.test(t) && !(said && (named || /\b(?:bottle|glass)(?:e?s)?\b/.test(t)) && !/\bof (?!water)/.test(t) && !/\b(?:milk|juice|soda|coffee|tea|wine|beer|shake)\b/.test(t))) return null;
+  if (!said && !(loose && /^(?:\d|half|an? |one |two |three )/.test(t) && /\bwater$/.test(t))) return null;
+  const num = '(\\d+(?:\\.\\d+)?|' + Object.keys(WATER_NUMS).sort((a, b) => b.length - a.length).join('|') + ')';
+  const val = (s) => (s in WATER_NUMS ? WATER_NUMS[s] : parseFloat(s));
+  const u = new RegExp(`\\b${num} ?(fluid ounces?|fl oz|ounces?|oz|milliliters?|millilitres?|mls?|liters?|litres?|l|cups?)\\b`).exec(t);
+  let oz = null;
+  if (u) oz = val(u[1]) * (/^(fl|o)/.test(u[2]) ? 1 : /^m/.test(u[2]) ? 1 / WATER_ML : /^l/.test(u[2]) ? 1000 / WATER_ML : 8);
+  else {
+    const c = new RegExp(`\\b${num} (?:[a-z]+ )??(?:[a-z]+ )??(?:bottles?|glass(?:es)?)\\b`).exec(t);
+    const kind = named ? named[1] : /\bglass/.test(t) ? (names.find(([n]) => /glass/.test(n)) || [0, 8])[1] : /\bbottle/.test(t) ? (names.find(([n]) => /bottle/.test(n)) || [0, waterMain(cfg)])[1] : null;
+    if (kind) oz = kind * (c ? val(c[1]) : 1);
+  }
+  oz = waterOz(oz);
+  return oz ? { oz } : null;
+}
+// The drinks made and taken back on the Lock Screen widget, put on a day. A drink is only ever added once.
+function waterApply(day, changes) {
+  let drinks = day.drinks;
+  for (const c of changes || []) {
+    if (c.gone) { if (drinks.some((d) => d.k === c.k)) drinks = drinks.filter((d) => d.k !== c.k); }
+    else if (!drinks.some((d) => d.k === c.k) && waterOz(c.oz)) drinks = [...drinks, { k: c.k, oz: waterOz(c.oz), at: Number(c.at) || 0, src: 'widget' }];
+  }
+  return drinks === day.drinks ? day : waterDayClean({ ...day, drinks });
+}
+// <<< WATER
+const waterMid = (date) => new Date(`${date}T00:00:00`).getTime();
+const loadWaterCfg = async () => waterSettingsClean(await storage.get('water:settings'));
+const saveWaterCfg = async (patch) => { await storage.set('water:settings', waterSettingsClean({ ...((await storage.get('water:settings')) || {}), ...patch })); };
+async function waterMinsFor(date) {
+  const session = SCHEDULE[await resolveScheduleDay(date)], l = await storage.get(`routine:day:${date}`);
+  return waterTrainMins(session, stepsCardioPlan(session)?.mins, l?.workout === 'off');
+}
+// Every change to a day's water goes through here, one at a time. A finished day keeps the amount it was
+// given, so changing your settings later doesn't rewrite it.
+let waterChain = Promise.resolve();
+function waterWrite(date, fn) {
+  const run = async () => {
+    const cfg = await loadWaterCfg(), raw = await storage.get(`water:${date}`), was = waterDayClean(raw);
+    let day = fn(was, cfg); if (day && typeof day.then === 'function') day = await day;
+    day = { ...day };
+    if (date >= today() || day.mins == null) { day.mins = await waterMinsFor(date); }
+    if (date >= today() || day.need == null) { const n = waterNeed(cfg, day.mins); if (n) day.need = n; else delete day.need; }
+    day = waterDayClean(day);
+    if (!raw && !day.drinks.length && !day.skip) return day;
+    if (JSON.stringify(day) !== JSON.stringify(raw)) await storage.set(`water:${date}`, day);
+    return day;
+  };
+  waterChain = waterChain.then(run, run); return waterChain;
+}
+// One drink. A past day's drink has no time, so it never ticks a block.
+async function waterAdd(date, oz, src = 'app') {
+  const k = routineUid('w'), at = date === today() ? Date.now() : 0;
+  await waterWrite(date, (d) => ({ ...d, drinks: [...d.drinks, { k, oz, at, src }] }));
+  return k;
+}
+// Taking a drink away also unticks the Day block it stood for.
+async function waterRemove(date, k) {
+  const d = waterDayClean(await storage.get(`water:${date}`)).drinks.find((x) => x.k === k); if (!d) return;
+  await waterWrite(date, (day) => ({ ...day, drinks: day.drinks.filter((x) => x.k !== k) }));
+  if (!d.item) return;
+  const key = `routine:day:${date}`, l = await storage.get(key); if (!l?.done?.[d.item]) return;
+  const done = { ...l.done }; delete done[d.item];
+  await storage.set(key, { ...l, done, undone: { ...(l.undone || {}), [d.item]: Date.now() } });
+}
+// Ticks on Day become drinks. Only from the day this started, so old ticks don't turn into water.
+async function waterFromDay(date) {
+  const raw = await storage.get('water:settings');
+  if (!raw?.since) await saveWaterCfg({ since: today() });
+  if (date > today() || date < (raw?.since || today())) return;
+  const [st, l] = await Promise.all([storage.get('routine:state'), storage.get(`routine:day:${date}`)]);
+  const items = (Array.isArray(st?.tpls) ? st.tpls : routineStateClean(st).tpls).flatMap((t) => t.items || []);
+  await waterWrite(date, (d, cfg) => waterFromTicks(d, l || {}, items, cfg));
+}
+// The Lock Screen widget: drinks made there come in first, then today and the next days go out.
+let waterSent = { json: '', at: 0 };
+async function waterSyncNow() {
+  const cfg = await loadWaterCfg(); if (!cfg.link) return;
+  let got; try { got = await apiJson('/api/weekly-review', { water: { id: cfg.link, pull: true } }); }
+  catch (e) { if (/unknown water log/i.test(e.message)) { await saveWaterCfg({ link: undefined }); await storage.set('water:sync', { lost: true }); return; } throw e; }
+  const changes = got?.changes || [];
+  for (const date of [...new Set(changes.map((c) => c.date))]) await waterWrite(date, (d) => waterApply(d, changes.filter((c) => c.date === date)));
+  const days = {};
+  for (let i = -1; i < 4; i++) { const date = addDays(today(), i), d = waterDayClean(await storage.get(`water:${date}`)); days[date] = { need: i < 0 ? d.need : waterNeed(cfg, await waterMinsFor(date)), list: d.drinks.map((x) => [x.k, x.oz]) }; }
+  const body = { id: cfg.link, days, oz: waterMain(cfg) }, json = JSON.stringify(body);
+  if (!changes.length && json === waterSent.json && Date.now() - waterSent.at < 3600e3) return;
+  if ((await loadWaterCfg()).link !== cfg.link) return; // unlinked meanwhile
+  await apiJson('/api/weekly-review', { water: { ...body, applied: changes.map((c) => c.f) } });
+  waterSent = { json, at: Date.now() };
+  await storage.set('water:sync', { at: Date.now() });
+}
+let waterSyncChain = Promise.resolve(), waterTimer = null;
+function waterSync() { waterSyncChain = waterSyncChain.then(waterSyncNow).catch(async (e) => { await storage.set('water:sync', { err: e.message }); }); return waterSyncChain; }
+function waterSoon(ms = 2000) { clearTimeout(waterTimer); waterTimer = setTimeout(waterSync, ms); }
+function waterHear(k) {
+  const m = /^routine:day:(\d{4}-\d\d-\d\d)$/.exec(k);
+  if (m) waterFromDay(m[1]).catch(() => {});
+  else if (/^(schedule:active|cycle:anchor|water:settings)/.test(k)) waterWrite(today(), (d) => d).catch(() => {});
+  if (/^(water:(2|settings)|schedule:active|cycle:anchor|routine:day:)/.test(k)) waterSoon();
+}
+function useWater(date) {
+  const [v, setV] = useState(null);
+  useEffect(() => {
+    let on = true;
+    const load = async () => { const [c, d, mins] = await Promise.all([loadWaterCfg(), storage.get(`water:${date}`), waterMinsFor(date)]); const day = waterDayClean(d), past = date < today(); if (on) setV({ date, cfg: c, day, total: waterTotal(day), mins: past && day.mins != null ? day.mins : mins, need: (past && day.need) || waterNeed(c, mins) }); };
+    setV((x) => (x?.date === date ? x : null)); load();
+    const h = (ev) => { if ([`water:${date}`, 'water:settings', `routine:day:${date}`, 'schedule:active', 'cycle:anchor'].includes(ev.detail)) load(); };
+    window.addEventListener('sft:write', h);
+    return () => { on = false; window.removeEventListener('sft:write', h); };
+  }, [date]);
+  return v?.date === date ? v : null;
+}
+const WATER_BLUE = '#32ADE6';
+const waterNum = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 });
+// Water under the macro circles: what you've had, and one tap per bottle.
+function WaterRow({ date }) {
+  const w = useWater(date);
+  const [open, setOpen] = useState(false);
+  const [last, setLast] = useState(null); // { k, oz } just added
+  useEffect(() => { if (!last) return undefined; const t = setTimeout(() => setLast(null), 6000); return () => clearTimeout(t); }, [last]);
+  useEffect(() => { setLast(null); }, [date]);
+  if (!w) return <div className="h-[65px] border-t border-stone-800" />;
+  const add = async (oz) => { const k = await waterAdd(date, oz); setLast({ k, oz }); };
+  return (
+    <div className="border-t border-stone-800 px-3 py-2.5 flex items-center gap-2" data-water={w.total}>
+      <button onClick={() => setOpen(true)} aria-label="Water: details" data-water-open className="flex-1 min-w-0 flex items-center gap-2.5 text-left">
+        <ProgressRing pct={w.need ? (w.total / w.need) * 100 : 0} size={44} stroke={5} color={WATER_BLUE}><IcDroplet size={17} strokeWidth={1.75} style={{ color: WATER_BLUE }} /></ProgressRing>
+        <span className="min-w-0"><span className="block text-[15px] font-semibold tabular leading-tight text-stone-50">{waterNum(w.total)} oz</span>
+          {!last && <span className="block text-[12px] text-stone-400 leading-tight truncate" data-water-sub>{w.need ? (w.total >= w.need ? `of ${w.need}, done` : `of ${w.need}`) : 'Set an amount'}</span>}</span>
+      </button>
+      {last ? <button onClick={async () => { const k = last.k; setLast(null); await waterRemove(date, k); }} data-water-undo className="shrink-0 min-h-[44px] px-3 rounded-xl bg-stone-800 text-[14px] text-stone-100">Undo {waterNum(last.oz)} oz</button> : null}
+      {w.cfg.sizes.slice(0, last ? 1 : 3).map((x) => (last ? w.cfg.sizes.find((s) => s.oz === last.oz) || x : x)).map((s) => (
+        <button key={s.id} onClick={() => add(s.oz)} aria-label={`Add ${s.name || 'water'}, ${s.oz} ounces`} data-water-add={s.oz} className="shrink-0 min-w-[52px] min-h-[44px] px-2 rounded-xl bg-stone-800 text-[15px] font-semibold tabular text-stone-100">+{waterNum(s.oz)}</button>
+      ))}
+      {open && <WaterSheet date={date} w={w} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+function WaterSheet({ date, w, onClose }) {
+  const { cfg, day } = w;
+  const [hist, setHist] = useState([]);
+  const [base, setBase] = useState(cfg.base ?? '');
+  const [other, setOther] = useState('');
+  const [setup, setSetup] = useState(false);
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState('');
+  const [linkMsg, setLinkMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sync, setSync] = useState(null);
+  const dayKey = JSON.stringify(day);
+  useEffect(() => { let on = true; (async () => { const out = []; for (let i = 27; i >= 0; i--) { const d = addDays(today(), -i), v = await storage.get(`water:${d}`); out.push({ date: d, ...waterDayClean(v) }); } if (on) setHist(out); })(); return () => { on = false; }; }, [dayKey]);
+  useEffect(() => { let on = true; const load = () => storage.get('water:sync').then((v) => { if (on) setSync(v); }); load(); const h = (e) => { if (e.detail === 'water:sync') load(); }; window.addEventListener('sft:write', h); return () => { on = false; window.removeEventListener('sft:write', h); }; }, []);
+  useEffect(() => { setBase(cfg.base ?? ''); }, [cfg.base]);
+  const learn = waterLearn(hist.filter((d) => d.date < today()), cfg), extra = waterExtra(cfg, w.mins);
+  const field = `${DAY_FIELD_FIT} h-11 text-[16px]`, head = 'text-[15px] font-semibold text-stone-50';
+  const saveBase = (v) => { const n = Number(v); if (n >= 16 && n <= 300) { saveWaterCfg({ base: n }); setMsg(''); } else setMsg('Enter 16 to 300 oz.'); };
+  const sizeEdit = (id, p) => saveWaterCfg({ sizes: cfg.sizes.map((s) => (s.id === id ? { ...s, ...p } : s)) });
+  const link = async () => {
+    setBusy(true); setLinkMsg('');
+    try { const r = await apiJson('/api/weekly-review', { water: { claim: code } }); await storage.set('water:sync', {}); await saveWaterCfg({ link: r.id }); setCode(''); await waterSync(); } catch (e) { setLinkMsg(e.message); }
+    setBusy(false);
+  };
+  const unlink = async () => { const id = cfg.link; await saveWaterCfg({ link: undefined }); await storage.set('water:sync', {}); try { await apiJson('/api/weekly-review', { water: { id, off: true } }); } catch { /* it empties by itself after 60 days */ } };
+  const bars = hist.slice(-14), pcts = bars.map((d) => (d.skip || !d.drinks.length ? null : waterPct(waterTotal(d), d.need))), any = pcts.some((p) => p != null);
+  return (
+    <DaySheet label="Water" top onClose={onClose}>
+      <div className="space-y-6" data-water-sheet>
+        <div>
+          <div className="text-[32px] leading-9 font-semibold tabular text-stone-50">{waterNum(w.total)} oz{w.need ? <span className="text-[17px] text-stone-400 font-normal"> of {w.need}</span> : null}</div>
+          {w.need ? <div className="text-[14px] text-stone-400 mt-1 leading-snug" data-water-why>{cfg.base == null ? `${w.need} oz was that day's amount.` : extra > 0 ? `${w.need - extra} for a rest day, plus ${extra} for about ${w.mins} minutes of training.` : `${w.need} for a day with no training.`}</div>
+            : <div className="mt-3 rounded-xl bg-stone-800 p-3" data-water-base-ask>
+              <div className="text-[14px] text-stone-100 leading-snug">About how much water do you drink on a day with no training?</div>
+              <div className="flex gap-2 mt-2"><input type="number" inputMode="numeric" value={base} onChange={(e) => setBase(e.target.value)} aria-label="Ounces on a rest day" placeholder="oz" data-water-base className={`${field} w-24`} /><button onClick={() => saveBase(base)} data-water-base-save className="h-11 px-5 rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold">Save</button></div>
+              <div className="text-[13px] text-stone-400 mt-2 leading-snug">Not sure? Just log. After {learn.need} days I'll work out your average ({learn.n} so far).</div>
+            </div>}
+          {learn.oz && Math.abs(learn.oz - (cfg.base ?? 0)) >= 10 ? <div className="mt-3 rounded-xl bg-stone-800 p-3 flex items-center gap-3" data-water-learn><span className="flex-1 text-[14px] text-stone-100 leading-snug">Over {learn.n} days you averaged {learn.oz} oz, not counting training.</span><button onClick={() => saveWaterCfg({ base: learn.oz })} data-water-learn-use className="shrink-0 h-10 px-3 rounded-xl bg-stone-700 text-[14px] text-stone-50">Use it</button></div> : null}
+          {msg && <div className="text-[13px] text-rose-300 mt-2" data-water-msg>{msg}</div>}
+        </div>
+        <div>
+          <div className={head}>{date === today() ? 'Today' : fmtDate(date)}</div>
+          {day.drinks.map((d) => (
+            <div key={d.k} className="flex items-center gap-2 min-h-[52px] border-b border-stone-800" data-water-drink={d.src}>
+              <span className="flex-1 min-w-0"><span className="block text-[15px] text-stone-50 tabular">{waterNum(d.oz)} oz</span><span className="block text-[12px] text-stone-400 truncate">{[d.at >= waterMid(date) && d.at < waterMid(addDays(date, 1)) ? remindClock(d.at) : null, d.item ? 'ticked on Day' : null, d.src === 'widget' ? 'Lock Screen' : d.src === 'voice' ? 'said' : null].filter(Boolean).join(' · ') || 'No time'}</span></span>
+              <button onClick={() => waterWrite(date, (x) => ({ ...x, drinks: x.drinks.map((q) => (q.k === d.k ? { ...q, oz: Math.max(1, q.oz - 1) } : q)) }))} aria-label="One ounce less" className="w-10 h-10 rounded-lg bg-stone-800 flex items-center justify-center"><Minus size={15} /></button>
+              <button onClick={() => waterWrite(date, (x) => ({ ...x, drinks: x.drinks.map((q) => (q.k === d.k ? { ...q, oz: Math.min(WATER.max, q.oz + 1) } : q)) }))} aria-label="One ounce more" className="w-10 h-10 rounded-lg bg-stone-800 flex items-center justify-center"><Plus size={15} /></button>
+              <button onClick={() => waterRemove(date, d.k)} aria-label="Remove this drink" data-water-remove className="w-10 h-10 -mr-2 flex items-center justify-center text-stone-400"><X size={17} /></button>
+            </div>))}
+          <form onSubmit={(e) => { e.preventDefault(); const oz = waterOz(other); if (oz) { waterAdd(date, oz); setOther(''); } }} className="flex gap-2 mt-3"><input type="number" inputMode="decimal" step="any" value={other} onChange={(e) => setOther(e.target.value)} aria-label="Another amount in ounces" placeholder="Another amount, oz" data-water-other className={`${field} flex-1`} /><button type="submit" disabled={!waterOz(other)} data-water-other-add className="h-11 px-5 rounded-xl bg-stone-800 text-[15px] text-stone-100 disabled:opacity-40">Add</button></form>
+          <div className="flex items-center gap-3 mt-3"><span className="flex-1 text-[14px] text-stone-200 leading-snug">Forgot to log some<span className="block text-[12px] text-stone-400">Leaves this day out of averages and comparisons</span></span><DaySwitch on={!!day.skip} onClick={() => waterWrite(date, (x) => { const { skip, ...r } = x; return skip ? r : { ...r, skip: true }; })} label="Forgot to log some" data={{ 'data-water-skip': '' }} /></div>
+        </div>
+        {any && <div data-water-history>
+          <div className={head}>Last 14 days</div>
+          <div className="text-[13px] text-stone-400 mt-0.5 leading-snug">How much of each day's amount you drank. The line is all of it, so rest days and hard days compare fairly.</div>
+          <div className="relative h-24 mt-3 flex items-end gap-1">
+            <div className="absolute inset-x-0 border-t border-dashed border-stone-500" style={{ bottom: `${100 / 1.5}%` }} />
+            {bars.map((d, i) => <div key={d.date} className="flex-1 h-full flex items-end" title={pcts[i] == null ? `${fmtDate(d.date)}: not counted` : `${fmtDate(d.date)}: ${pcts[i]}%`} data-water-bar={pcts[i] ?? ''}><div className={`w-full rounded-t ${pcts[i] == null ? 'bg-stone-800' : ''}`} style={{ height: pcts[i] == null ? 3 : `${Math.max(3, Math.min(150, pcts[i]) / 1.5)}%`, ...(pcts[i] == null ? {} : { background: WATER_BLUE }) }} /></div>)}
+          </div>
+          <div className="flex justify-between text-[12px] text-stone-400 mt-1"><span>{fmtDate(bars[0].date)}</span><span>Today</span></div>
+        </div>}
+        <div>
+          <button onClick={() => setSetup(!setup)} aria-expanded={setup} data-water-setup className="w-full min-h-[44px] flex items-center text-left"><span className={`flex-1 ${head}`}>Bottles and amounts</span><ChevronDown size={16} className={`text-stone-400 transition-transform ${setup ? 'rotate-180' : ''}`} /></button>
+          {setup && <div className="space-y-4 pt-1">
+            <div className="space-y-2">
+              {cfg.sizes.map((s) => <div key={s.id} className="flex items-center gap-2" data-water-size={s.id}>
+                <input defaultValue={s.name} onBlur={(e) => sizeEdit(s.id, { name: e.target.value })} aria-label="Name" placeholder="Name" className={`${field} flex-1`} />
+                <input type="number" inputMode="decimal" step="any" defaultValue={s.oz} onBlur={(e) => (waterOz(e.target.value) ? sizeEdit(s.id, { oz: waterOz(e.target.value) }) : (e.target.value = s.oz))} aria-label="Ounces" data-water-size-oz className={`${field} w-20`} />
+                {cfg.sizes.length > 1 && <button onClick={() => saveWaterCfg({ sizes: cfg.sizes.filter((x) => x.id !== s.id) })} aria-label={`Remove ${s.name || 'size'}`} className="w-10 h-10 -mr-2 flex items-center justify-center text-stone-400"><X size={17} /></button>}
+              </div>)}
+              {cfg.sizes.length < 4 && <button onClick={() => saveWaterCfg({ sizes: [...cfg.sizes, { id: routineUid('z'), name: '', oz: 20 }] })} data-water-size-add className="min-h-[40px] text-[14px] text-stone-300 flex items-center gap-1.5"><Plus size={15} /> Add a size</button>}
+            </div>
+            <label className="block"><span className={DAY_LABEL}>A Water block on Day, and the Lock Screen widget, log</span><select value={cfg.main} onChange={(e) => saveWaterCfg({ main: e.target.value })} data-water-main className={`${DAY_FIELD} h-11 text-[16px]`}>{cfg.sizes.map((s) => <option key={s.id} value={s.id}>{[s.name, `${waterNum(s.oz)} oz`].filter(Boolean).join(', ')}</option>)}</select></label>
+            <div className="flex gap-3">
+              <label className="flex-1 min-w-0"><span className={DAY_LABEL}>Rest day, oz</span><input type="number" inputMode="numeric" value={base} onChange={(e) => setBase(e.target.value)} onBlur={(e) => { if (e.target.value === '') saveWaterCfg({ base: null }); else if (Number(e.target.value) !== cfg.base) saveBase(e.target.value); }} data-water-base-set className={`${field} w-full`} /></label>
+              <label className="flex-1 min-w-0"><span className={DAY_LABEL}>Extra per training hour, oz</span><input type="number" inputMode="numeric" defaultValue={cfg.perHour} onBlur={(e) => saveWaterCfg({ perHour: e.target.value })} data-water-perhour className={`${field} w-full`} /></label>
+            </div>
+            <div className="text-[13px] text-stone-400 leading-snug">{WATER.perHour} oz an hour is this app's starting point, not a medical number. In <a href="https://doi.org/10.1080/02640414.2019.1633159" target="_blank" rel="noreferrer" className="underline underline-offset-2">a study of 1,303 athletes</a> the average sweat loss ran from 28 to 51 oz an hour, depending on the sport. If a doctor gave you a limit on fluids, follow that instead.</div>
+          </div>}
+        </div>
+        <div data-water-link={cfg.link ? 'on' : 'off'}>
+          <div className={head}>Lock Screen widget</div>
+          {cfg.link ? <div className="flex items-center gap-3 mt-1"><span className="flex-1 text-[14px] text-stone-400 leading-snug">{sync?.err ? `Not syncing: ${sync.err}` : sync?.at ? `Linked. Synced ${remindClock(sync.at)}.` : 'Linked.'}</span><button onClick={unlink} data-water-unlink className="shrink-0 h-10 px-3 rounded-xl bg-stone-800 text-[14px] text-stone-200">Unlink</button></div>
+            : <><div className="text-[14px] text-stone-400 mt-1 leading-snug">{sync?.lost ? 'The link ran out. ' : ''}Tap Link on the widget, then type the code it shows.</div>
+              <form onSubmit={(e) => { e.preventDefault(); link(); }} className="flex gap-2 mt-2"><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoCorrect="off" autoComplete="off" aria-label="Code from the widget" placeholder="ABCD-2345" data-water-code className={`${field} flex-1 mono`} /><button type="submit" disabled={busy || code.replace(/[^A-Z0-9]/g, '').length !== 8} data-water-code-go className="h-11 px-5 rounded-xl bg-amber-400 text-stone-950 text-[15px] font-semibold disabled:opacity-40">{busy ? 'Linking…' : 'Link'}</button></form>{linkMsg && <div className="text-[13px] text-rose-300 mt-2 leading-snug" data-water-link-msg>{linkMsg}</div>}</>}
+        </div>
+      </div>
+    </DaySheet>
+  );
+}
 // ---- Home Screen widget: today and the next 3 days on the server, and the ticks made there (api/_widget.js) ----
 // >>> WIDGET FEED (pure; tests/widget-feed.test.mjs reads this block)
 const WIDGET_DAYS = 4;
@@ -22018,7 +22341,7 @@ function DayBigSheet({ t, ranked, date, off, planned, onUse, onTick, onTime, onR
   );
 }
 // Add anything: type it or say it. Dates, times, lengths and "running late" are picked out of the words.
-function DayAddSheet({ date, now, mic, canLate, onAdd, onLate, onClose }) {
+function DayAddSheet({ date, now, mic, canLate, onAdd, onLate, onWater, onClose }) {
   const [text, setText] = useState('');
   const [mine, setMine] = useState({}); // what you set by hand wins over what the words say
   const before = useRef('');
@@ -22027,12 +22350,14 @@ function DayAddSheet({ date, now, mic, canLate, onAdd, onLate, onClose }) {
   const on = v.status === 'on' || v.status === 'starting';
   const said = routineSay(text, today(), date === today() ? now : 0), isLate = canLate && said.late != null;
   const words = said.late != null && !canLate ? { text: text.trim() } : said;
+  const wcfg = useWater(date)?.cfg, drank = wcfg && date <= today() ? waterSay(text, wcfg, true) : null; // "I drank 20 oz of water"
   const f = { ...words, ...mine };
   const due = f.due || (f.at ? date : '');
   const pickDue = (d) => setMine((m) => ({ ...m, due: due === d ? '' : d, ...(due === d ? { at: '' } : {}) }));
   const submit = async () => {
     if (on) await v.stop();
     if (isLate) { onLate(said.late); return; }
+    if (drank) { onWater(drank.oz); return; }
     const t = routineTodoClean({ text: f.text, due: due || undefined, star: !!f.star, mins: f.mins, added: today() });
     if (t) onAdd(t, f.at || '');
   };
@@ -22046,7 +22371,7 @@ function DayAddSheet({ date, now, mic, canLate, onAdd, onLate, onClose }) {
           <button type="button" onClick={() => (on ? v.stop() : (before.current = text, v.start()))} aria-label={on ? 'Stop listening' : 'Say it'} aria-pressed={on} data-day-add-mic className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${on ? 'bg-amber-400 text-stone-950' : 'bg-stone-800 text-stone-100'}`}>{on ? <Square size={18} fill="currentColor" /> : <Mic size={20} strokeWidth={1.75} />}</button>
         </div>
         {v.hint && <div className="text-[13px] text-stone-400 mt-1.5" data-day-add-hint>{v.hint === 'quiet' ? "I can't hear anything yet. You can type instead." : v.hint}</div>}
-        {isLate ? <div className="mt-4 text-[15px] text-stone-200 leading-snug" data-day-add-late>{said.late ? `Push the rest of today back ${routineSpan(said.late)}.` : 'Push the rest of today back. You pick how far next.'}</div> : (
+        {isLate ? <div className="mt-4 text-[15px] text-stone-200 leading-snug" data-day-add-late>{said.late ? `Push the rest of today back ${routineSpan(said.late)}.` : 'Push the rest of today back. You pick how far next.'}</div> : drank ? <div className="mt-4 text-[15px] text-stone-200 leading-snug" data-day-add-water>Log {waterNum(drank.oz)} oz of water.</div> : (
           <div className="mt-4 space-y-4">
             {f.text && f.text !== text.trim() && <div className="text-[15px] text-stone-50" data-day-add-name>{f.text}</div>}
             <div className="flex flex-wrap items-center gap-2">
@@ -22061,7 +22386,7 @@ function DayAddSheet({ date, now, mic, canLate, onAdd, onLate, onClose }) {
             <div className="text-[13px] text-stone-400 leading-snug">{f.at ? `Goes on your calendar at ${routineClock(routineMin(f.at) ?? 0)}.` : 'Goes on your to-do list. Set a time to put it on your calendar.'}</div>
           </div>
         )}
-        <button type="submit" disabled={!isLate && !f.text} data-day-add-save className="w-full h-12 mt-5 rounded-xl bg-amber-400 text-stone-950 text-[16px] font-semibold disabled:opacity-40">{isLate ? 'Push it back' : 'Add it'}</button>
+        <button type="submit" disabled={!isLate && !f.text} data-day-add-save className="w-full h-12 mt-5 rounded-xl bg-amber-400 text-stone-950 text-[16px] font-semibold disabled:opacity-40">{isLate ? 'Push it back' : drank ? 'Log it' : 'Add it'}</button>
       </form>
     </DaySheet>
   );
@@ -22175,6 +22500,14 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
     if (!syncKey) return;
     saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const x of both) if ((linkedDone(x) || (x.todo && todoDone(x))) && !d[x.id]) d[x.id] = { at: Date.now(), title: x.title, auto: true }; return { ...cur, done: d }; });
   }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Water logged around a Water block's time ticks it (the tick then counts as that same drink).
+  const waterDay = useWater(date);
+  const waterHits = log && waterDay ? waterTicks(waterDay.day, timed, L, new Date(`${date}T00:00:00`).getTime()) : [];
+  const waterKey = waterHits.map((q) => `${q.id}:${q.water}`).join(',');
+  useEffect(() => {
+    if (!waterKey) return;
+    saveLog((cur) => { const d = { ...(cur.done || {}) }; for (const q of waterHits) if (!d[q.id]) d[q.id] = { at: q.at, title: q.title, auto: true, water: q.water }; return { ...cur, done: d }; });
+  }, [waterKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The workout has a "not started by" time and it has passed: move it after what you're on now.
   const wItem = timed.find((t) => t.kind === 'workout' && !t.skipped);
   const lateMin = wItem?.lateAt ? routineMin(wItem.lateAt) : null;
@@ -22399,6 +22732,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           else if (x.kind === 'workout' && session) sub.push([x.ownName ? session.name : null, linked.woTotal ? (linked.workout === 'part' ? `${linked.woDone}/${linked.woTotal} done` : `${linked.woTotal} exercises`) : null].filter(Boolean).join(' · ') || routineSpan(x.mins));
           else if (x.kind === 'supps') sub.push(linked.suppN);
           else if (x.kind === 'stepslog') sub.push(stepsToday > 0 ? `${stepsToday.toLocaleString()} steps logged` : 'How many steps today?');
+          else if (waterDay && waterIsItem(x) && !x.steps?.length) { const q = waterDay.day.drinks.find((d) => d.item === x.id); sub.push(`${waterNum(q ? q.oz : waterItemOz(x, waterDay.cfg))} oz`); }
           else if (x.steps?.length) { const sd = routineStepsDone(x, L.steps?.[x.id]); sub.push(isDone ? 'all steps done' : `${sd.n}/${sd.total} steps`); }
           else if (x.kind === 'meal' && x.slot && !look.kcal) sub.push(linked.meals[x.slot] ? 'logged' : null);
           else if (x.kind === 'meal' && x.slot && (mealLine(x.slot) || (sizes[x.slot] && sizes[x.slot] !== 1))) sub.push([mealLine(x.slot), !linked.meals[x.slot] && sizes[x.slot] && sizes[x.slot] !== 1 ? `${sizes[x.slot] > 1 ? 'bigger' : 'smaller'} today` : null].filter(Boolean).join(' · '));
@@ -22430,6 +22764,8 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
   };
   const swapBig = (from, to) => { saveLog((cur) => ({ ...cur, big: bigTasks.map((t) => (t.id === from ? { id: to.id, text: to.text } : { id: t.id, text: t.text })) })); setPop(null); };
   const dueRest = routineTodosDueOn(todos, date).filter((t) => !bigTasks.some((q) => q.id === t.id) && !(L.plan || []).some((p) => p.todo === t.id));
+  // This screen holds its own copy of the day, so a block the drink ticked is unticked here.
+  const waterUndo = (k) => { saveLog((cur) => { const d = { ...(cur.done || {}) }, u = { ...(cur.undone || {}) }; for (const [id, x] of Object.entries(d)) if (x?.water === k) { delete d[id]; u[id] = Date.now(); } return { ...cur, done: d, undone: u }; }); waterWrite(date, (d) => ({ ...d, drinks: d.drinks.filter((x) => x.k !== k) })); };
   const addThing = async (t, at) => {
     setPop(null); undoTo(`Added ${t.text}`);
     setTodos((cur) => [...cur, t]);
@@ -22899,7 +23235,7 @@ function DayToday({ date, setActiveDate, day, state, setState, goals, setGoals, 
           onUse={(to) => swapBig(pop.id, to)} onTick={() => { tickTodo(pop.id, date); setPop(null); }} onTime={isToday ? () => { const t = todos.find((y) => y.id === pop.id); setPop({ k: 'move', x: { fresh: t, title: t.text, mins: t.mins, kind: 'todo' } }); } : null}
           onRename={(text) => { setTodos((cur) => cur.map((x) => (x.id === pop.id ? routineTodoClean({ ...x, text }) || x : x))); setPop(null); }} onDrop={() => { undoTo('Dropped it'); setTodos((cur) => cur.filter((x) => x.id !== pop.id)); setPop(null); }} onAll={todosAt} onClose={() => setPop(null)} />
       )}
-      {pop?.k === 'add' && <DayAddSheet date={date} now={isToday ? now : 0} mic={!!pop.mic} canLate={isToday && !!lateFrom} onAdd={addThing} onLate={(m) => (m > 0 ? late(m) : setPop({ k: 'late' }))} onClose={() => setPop(null)} />}
+      {pop?.k === 'add' && <DayAddSheet date={date} now={isToday ? now : 0} mic={!!pop.mic} canLate={isToday && !!lateFrom} onAdd={addThing} onWater={async (oz) => { setPop(null); const k = await waterAdd(date, oz, 'voice'); setToast({ text: `Logged ${waterNum(oz)} oz of water`, undo: () => { waterUndo(k); setToast(null); } }); }} onLate={(m) => (m > 0 ? late(m) : setPop({ k: 'late' }))} onClose={() => setPop(null)} />}
     </div>
   );
 }
@@ -24441,6 +24777,7 @@ function DayRoutines({ state, setState, editTpl, setEditTpl, onBack }) {
                         {/^snack_[3-6]$/.test(it.slot || '') && <span className="block text-[12px] text-stone-500 mt-1 leading-snug">Snacks 3 to 6 only get food on days you add them on the Food tab (Add a snack).</span>}</label>
                     )}
           {it.kind !== 'workout' && !more && <DayItemDaysRow it={it} edit={(fn) => editItem(it.id, fn)} />}
+          {(waterIsItem(it) || (it.oz === 0 && waterIsItem({ ...it, oz: undefined }))) && <label className="flex items-center gap-3" data-day-item-water><span className="flex-1 text-[15px] text-stone-200 leading-snug">Ounces a tick logs<span className="block text-[13px] text-stone-400">Empty uses your usual bottle. 0 logs nothing.</span></span><input type="number" inputMode="decimal" step="any" value={it.oz ?? ''} onChange={(e) => editItem(it.id, (r) => { if (e.target.value === '') delete r.oz; else r.oz = Math.min(200, Math.max(0, Number(e.target.value))); })} data-day-item-oz className={`${DAY_FIELD_FIT} w-20 h-11 text-[16px]`} /></label>}
           {!it.anytime && <div className="flex items-center gap-3"><span className="flex-1 text-[15px] text-stone-200">Remind me before it starts</span><DaySwitch on={!!it.notify} onClick={() => editItem(it.id, (r) => { if (r.notify) delete r.notify; else r.notify = true; })} label="Remind me before it starts" data={{ 'data-day-item-notify': '' }} /></div>}
           {more && (<div className="space-y-3 pt-1" data-day-item-more-panel>
             {!it.anytime && <div data-day-item-start><span className={DAY_LABEL}>When it starts</span><div className="ios-seg" role="radiogroup" aria-label="When it starts">
@@ -24745,6 +25082,7 @@ const TOUR_CHAPTERS = [
   ] },
   { id: 'food', title: 'Food', about: 'Logging meals and reading your targets', steps: [
     { tab: 'food', target: '[data-tour="food-totals"]', title: 'Today\'s numbers', text: 'Each circle fills as you eat. The number inside is what you have had, and under it is what is left. Tap the circles for your targets, your calorie floor and where the day will land.' },
+    { tab: 'food', target: '[data-water-open]', title: 'Water', text: 'One tap logs a bottle. Tap the circle for today\'s drinks, your bottle sizes and the Lock Screen widget. Days with more training call for more, and ticking a Water block on Day logs one too.' },
     { tab: 'food', target: '[data-cal-check]', title: 'Weekly calorie check', text: 'When you have enough weigh-ins and logged days, a line here compares your weight trend with what you ate and may suggest a change. Nothing changes unless you tap Accept.', miss: 'Not showing yet. It needs enough weigh-ins and logged food days, shows on today only, and goes away once you answer it for the week.' },
     { tab: 'food', go: ['[data-food-fold="steps"]'], target: '[data-steps-card]', title: 'Steps', text: 'Enter the day\'s step count here. It works out the distance and calories from it. For a treadmill walk, take a photo of the screen.' },
     { tab: 'food', target: '[data-food-plan]', title: 'Your meals', text: 'The line runs down your day: green where you have eaten, then the next meal, then the rest. Each is sized to fit your targets. Tap I ate this on a meal to log it. The Meal tree and Inside a meal lessons go through it.' },
@@ -24980,9 +25318,9 @@ export default function FitnessTracker() {
   // whenever the app opens or the Day changes (no-op until reminders are turned on).
   useEffect(() => {
     try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch {}
-    remindSoon(1500); widgetSoon(1200);
-    const h = (ev) => { const k = String(ev.detail || ''); if (/^(routine:|checkin:|nutrition:2|mealtree:2|workout:2|supplements:|steps:|pantry:|goals:active|training:phase|schedule:active|cycle:anchor|notify:settings)/.test(k)) remindSoon(); if (/^(routine:(state|day:)|checkin:|mealtree:2|workout:2|supplements:|steps:2|schedule:active|cycle:anchor)/.test(k)) widgetSoon(); };
-    const v = () => { if (document.visibilityState === 'visible') { remindSoon(1000); widgetSoon(200); } };
+    remindSoon(1500); widgetSoon(1200); waterSoon(900); waterFromDay(today()).catch(() => {});
+    const h = (ev) => { const k = String(ev.detail || ''); waterHear(k); if (/^(routine:|checkin:|nutrition:2|mealtree:2|workout:2|supplements:|steps:|pantry:|goals:active|training:phase|schedule:active|cycle:anchor|notify:settings)/.test(k)) remindSoon(); if (/^(routine:(state|day:)|checkin:|mealtree:2|workout:2|supplements:|steps:2|schedule:active|cycle:anchor)/.test(k)) widgetSoon(); };
+    const v = () => { if (document.visibilityState === 'visible') { remindSoon(1000); widgetSoon(200); waterSoon(100); } };
     window.addEventListener('sft:write', h); document.addEventListener('visibilitychange', v);
     return () => { window.removeEventListener('sft:write', h); document.removeEventListener('visibilitychange', v); };
   }, []);
@@ -40211,7 +40549,7 @@ function useVoiceListen({ onText, onCommit }) {
 // Talk while you weigh, as a chat. What you say is on the right, the meal builds on the
 // left. Typing, or the keyboard's own mic, does the same as talking.
 // est: the estimate on screen { mode, error, items, meal, range, note, confidence, busy }.
-function VoiceFoodScreen({ est, slotPick, addLabel, onEstimate, onClear, onLog, onEdit, onClose }) {
+function VoiceFoodScreen({ date, est, slotPick, addLabel, onEstimate, onClear, onLog, onEdit, onClose }) {
   const [base, setBase] = useState(voiceDraftLoad);
   const baseRef = useRef(base);
   const resumed = useRef(base.items.length > 0);
@@ -40225,14 +40563,22 @@ function VoiceFoodScreen({ est, slotPick, addLabel, onEstimate, onClear, onLog, 
   const [phase, setPhase] = useState('talk'); // talk | result
   const [sentKey, setSentKey] = useState('');
   const put = (next) => { baseRef.current = next; setBase(next); };
-  const take = (parts) => { const from = baseRef.current; setLog((l) => [...l, ...voiceTalk(from, parts)]); put(voiceHear(from, parts)); };
+  const wcfg = useWater(today())?.cfg, drinkIn = (p) => (wcfg ? waterSay(p, wcfg) : null);
+  const take = (all) => {
+    // "I drank 20 oz of water" goes to your water, not into the meal.
+    const parts = all.filter((p) => !drinkIn(p));
+    for (const p of all) { const q = drinkIn(p); if (q) { waterAdd(date, q.oz, 'voice'); setLog((l) => [...l, { me: p }, { ai: `Logged ${waterNum(q.oz)} oz of water.` }]); } }
+    if (!parts.length) return;
+    const from = baseRef.current; setLog((l) => [...l, ...voiceTalk(from, parts)]); put(voiceHear(from, parts));
+  };
   const endTimer = useRef(null);
   const finishRef = useRef(null);
   const { status, hint, start, stop } = useVoiceListen({
-    onText: (parts, final) => {
+    onText: (raw, final) => {
+      const parts = raw.filter((p) => !drinkIn(p));
       setLive(parts); setSettledLive(final);
       clearTimeout(endTimer.current);
-      if (voiceEnds(parts[parts.length - 1])) endTimer.current = setTimeout(() => finishRef.current?.(), 900);
+      if (parts.length && voiceEnds(parts[parts.length - 1])) endTimer.current = setTimeout(() => finishRef.current?.(), 900);
     },
     onCommit: (parts) => { take(parts); setLive([]); },
   });
@@ -41126,6 +41472,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse, details
           </div>
           {trying && <div className="text-[12px] text-stone-400 text-center mt-2.5 truncate" data-food-trying>Faded: where today ends with {trying.label.toLowerCase()}</div>}
         </button>
+        {!compact && !trying && <WaterRow date={dateForKey} />}
       </div>
       {details && (
         <div className="-mt-1 mb-3 text-[13px] text-stone-400 leading-relaxed space-y-1" data-food-details>
@@ -41169,7 +41516,7 @@ function NutritionView({ day, activeDate, setActiveDate, plan, onBrowse, details
         </FoodDock>
       )}
       {addOpen && addTab === 'voice' && (
-        <VoiceFoodScreen slotPick={slotPick} addLabel={addTo && addTo !== 'none' ? `Add to ${mealShort(addTo)}` : 'Add to log'}
+        <VoiceFoodScreen date={dateForKey} slotPick={slotPick} addLabel={addTo && addTo !== 'none' ? `Add to ${mealShort(addTo)}` : 'Add to log'}
           est={{ mode: estimateMode, error: estimateError, items: voiceLogged.current ? estimateItems : [], meal, range: estimateRange, confidence: estimateConfidence, busy: brandBusy }}
           onEstimate={(body, name) => { if (name) setMeal((m) => ({ ...m, name: capFirst(name) })); runMealEstimate(body); }}
           onClear={() => { setEstimateMode(null); setEstimateItems([]); }}
